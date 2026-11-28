@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { screen, cleanup, fireEvent } from "@testing-library/react";
 import type { ConventionList } from "@devdigest/shared";
 import { ERROR_RULE, ROUTE_RULE, renderWithIntl } from "../test-utils";
@@ -33,8 +33,11 @@ vi.mock("@/components/app-shell", () => ({
 
 import { ConventionsView } from "./ConventionsView";
 
+// A fixed clock: "started 20 seconds ago" must not depend on how long the suite takes to reach the test.
+const NOW = new Date("2026-11-28T12:00:00.000Z");
+
 const SCAN = {
-  at: new Date().toISOString(),
+  at: NOW.toISOString(),
   sampling: "spread" as const,
   files_sampled: 14,
   proposed: 6,
@@ -45,13 +48,19 @@ const SCAN = {
 };
 
 const RUNNING = {
-  started_at: new Date(Date.now() - 20_000).toISOString(),
+  started_at: new Date(NOW.getTime() - 20_000).toISOString(),
   sampling: "spread" as const,
   files_sampled: 23,
   model: "openrouter/deepseek/deepseek-v4-flash",
 };
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   extractMutate.mockClear();
   updateMutate.mockClear();

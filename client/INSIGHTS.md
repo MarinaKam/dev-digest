@@ -66,6 +66,7 @@ only if it is not obvious from reading the code.
 
 ## Recurring Errors & Fixes
 <!-- Errors seen more than once, with the fix. -->
+- **2026-11-28** — A fixture that computes a time at module load (`started_at: new Date(Date.now() - 20_000)`) makes a relative-time assertion flaky: under load the suite took 24 s to collect and the test saw "21 seconds ago". Freeze the clock for the file with `vi.useFakeTimers({ toFake: ["Date"] })` + `vi.setSystemTime(NOW)` and build fixtures from `NOW`; faking only `Date` leaves the timers `waitFor` needs real. Evidence: `src/app/conventions/_components/ConventionsView/ConventionsView.test.tsx`.
 
 ## Session Notes
 <!-- What a session accomplished or decided, one line per point, under a `### YYYY-MM-DD` subheading. -->
