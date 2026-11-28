@@ -155,8 +155,14 @@ export function readCapped(res: IncomingMessage, maxBytes: number, deadline: num
     res.on('end', () =>
       finish(() => {
         const buf = Buffer.concat(chunks);
-        if (buf.includes(0)) reject(new ValidationError('The file is not text'));
-        else resolve(buf.toString('utf8'));
+        if (buf.includes(0)) return reject(new ValidationError('The file is not text'));
+        // Strict decoding: a file in another encoding fails here instead of
+        // turning into replacement characters in the skill body.
+        try {
+          resolve(new TextDecoder('utf-8', { fatal: true }).decode(buf));
+        } catch {
+          reject(new ValidationError('The file is not UTF-8 text'));
+        }
       }),
     );
     res.on('error', (err) => finish(() => reject(new ExternalServiceError(`The download failed: ${err.message}`))));

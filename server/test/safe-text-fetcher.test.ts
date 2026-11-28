@@ -95,4 +95,21 @@ describe('readCapped', () => {
     res.end('# skill');
     await expect(read).resolves.toBe('# skill');
   });
+
+  it.each([
+    ['UTF-16LE text without a zero byte', Buffer.from([0xff, 0xfe, 0x23, 0x20])],
+    ['bytes that are not valid UTF-8', Buffer.from([0x23, 0x20, 0xc3, 0x28])],
+  ])('refuses %s instead of returning garbled text', async (_name, bytes) => {
+    const res = stream();
+    const read = readCapped(res, 1024, Date.now() + 5000);
+    res.end(bytes);
+    expect(await statusOf(read)).toBe(422);
+  });
+
+  it('keeps UTF-8 text with non-ASCII characters', async () => {
+    const res = stream();
+    const read = readCapped(res, 1024, Date.now() + 5000);
+    res.end(Buffer.from('# Правило — ✓', 'utf8'));
+    await expect(read).resolves.toBe('# Правило — ✓');
+  });
 });
