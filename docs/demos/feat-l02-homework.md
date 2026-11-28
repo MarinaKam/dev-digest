@@ -15,12 +15,14 @@ sidebar is a cloned repo (`MarinaKam/dev-digest`). Spec:
 
 ## Video 1 — Conventions → skill → review with the skill
 
-**Status:** ❌ failed 2026-11-28 — step 7: agent-browser wait used the flow timeout (20 s) instead of the step timeout; flow timeout raised to 240 s
+**Status:** ✅ recorded 2026-11-28 · [01-conventions-to-skill.mp4](../../demo/feat-l02-homework/01-conventions-to-skill.mp4) · 47 s
 
 **Preconditions:** no scan of the active repo yet (the empty state shows);
 the model of the `conventions` feature is the default
 (`openrouter` / `deepseek/deepseek-v4-flash`) or another cheap one; no skill
 named `<repo>-conventions` yet.
+Reset the scan data with `./scripts/demo-reset-conventions.sh <repo-id>`;
+delete a leftover `repo-conventions` skill in the Skills page.
 **Changes data:** one extraction run (paid, one model call), three decisions,
 one new skill, one link on General Reviewer, one review run (paid).
 

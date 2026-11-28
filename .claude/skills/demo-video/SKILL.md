@@ -71,6 +71,9 @@ Skip this section when the scenario file exists and the user asked to record it.
   the missing one. Installing them is the user's action.
 - Check each video's **Preconditions** against the API. Data that has to be created, reset
   or deleted first is the user's decision: report it and ask.
+- A project script that resets demo data (`scripts/demo-*.sh`) may be run by the agent
+  when the scenario's Preconditions name it: it is limited to the demo data it names.
+  Anything else that resets data stays the user's action.
 
 ## 4. Compile a video into its flow file
 

@@ -57,6 +57,8 @@ only if it is not obvious from reading the code.
 <!-- Errors seen more than once, with the fix. -->
 - **2026-11-27** — An integration test that creates a skill (or agent) with a fixed name gets `409` once the seed starts creating one with the same name; `seed()` runs in every `*.it.test.ts` `beforeAll`. Name test fixtures so they cannot collide with seed data (`version-kept`, not `edge-case-coverage`). Evidence: `server/test/reviews-skills.it.test.ts:174`.
 
+- **2026-11-28** — A demo recording of the Conventions Extractor needs the empty state, but every take leaves a scan and candidates behind, and there is no API to delete them (on purpose: a "delete all candidates" route would be API surface only a demo needs). Reset with `./scripts/demo-reset-conventions.sh <repo-id>`: it deletes only that repo's `conventions` and `convention_scans` rows, the id passed as a psql variable. The scan row and the candidates are written in one transaction at the end of a run (`src/modules/conventions/repository.ts:126`), so a reset during a running extraction does not corrupt it. Evidence: `scripts/demo-reset-conventions.sh`.
+
 ## Session Notes
 <!-- What a session accomplished or decided, one line per point, under a `### YYYY-MM-DD` subheading. -->
 
