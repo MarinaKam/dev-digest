@@ -208,8 +208,16 @@ test('an agent may add a sibling worktree on a new branch from main, and nothing
   const project = makeProject(t);
   const sib = `../${project.split('/').pop()}`;
   assert.equal(bash(project, `git worktree add ${sib}-followups -b fix/pr17-followups main`), 'allow');
-  assert.equal(bash(project, `git worktree add ${sib}-followups -b fix/pr17-followups origin/main`), 'allow');
+  // From a subfolder `../` points inside the project; without a cwd nothing is proven.
+  mkdirSync(join(project, 'server'));
+  const fromServer = payload(join(project, 'server'), 'Bash', { command: `git worktree add ${sib}-x -b fix/x main` });
+  assert.equal(decide(project, fromServer), 'deny', 'shell in a subfolder');
+  const noCwd = JSON.parse(payload(project, 'Bash', { command: `git worktree add ${sib}-x -b fix/x main` }));
+  delete noCwd.cwd;
+  assert.equal(decide(project, JSON.stringify(noCwd)), 'deny', 'no cwd');
   for (const command of [
+    `git worktree add ${sib}-x -b fix/x origin/main`,
+    'git update-ref refs/remotes/origin/main HEAD',
     'git worktree add .claude/worktrees/x -b fix/x main',
     'git worktree add ../other-repo-x -b fix/x main',
     `git worktree add ${sib}-x main`,
@@ -245,7 +253,13 @@ test('an agent may remove a sibling worktree only once its branch is merged into
   run(project, 'merge', '-q', '--ff-only', 'fix/done');
   run(project, 'push', '-q', 'origin', 'HEAD:main');
   run(project, 'fetch', '-q', 'origin');
-  assert.equal(bash(project, 'git worktree remove ../proj-done'), 'allow');
+  mkdirSync(join(root, 'proj-done', 'node_modules'));
+  writeFileSync(join(root, 'proj-done', 'node_modules', 'x.js'), '');
+  writeFileSync(join(project, '.git', 'info', 'exclude'), 'node_modules/\n.env\n');
+  assert.equal(bash(project, 'git worktree remove ../proj-done'), 'allow', 'only node_modules is ignored');
+  writeFileSync(join(root, 'proj-done', '.env'), 'SECRET=x\n');
+  assert.equal(bash(project, 'git worktree remove ../proj-done'), 'deny', 'an ignored .env would be lost');
+  rmSync(join(root, 'proj-done', '.env'));
   assert.equal(bash(project, 'git worktree remove ../proj-open'), 'deny', 'branch not merged');
   assert.equal(bash(project, 'git worktree remove ../proj-missing'), 'deny', 'not a worktree');
   assert.equal(bash(project, 'git worktree remove --force ../proj-done'), 'deny', 'force');
