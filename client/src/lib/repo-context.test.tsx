@@ -20,6 +20,8 @@ const repo = (id: string): Repo => ({
   clone_path: null,
   last_polled_at: null,
   created_by: null,
+  clone_status: "ready",
+  access_problem: null,
 });
 
 function Probe() {
