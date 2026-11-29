@@ -64,6 +64,8 @@ only if it is not obvious from reading the code.
 - **2026-11-27** — next-intl has no global `timeZone` here, and `useFormatter().dateTime` logs an error for every date formatted without one. The versions tab passes the browser's zone; a global `timeZone` in `src/i18n/request.ts` would fix it for every screen. Evidence: `client/src/app/skills/_components/SkillVersions/helpers.ts:60`.
 - **2026-11-28** — After a route folder is deleted, `pnpm typecheck` keeps failing on `.next/types/app/<old route>/page.ts` until the dev server regenerates its types (restart `pnpm dev`); the error is in generated files, not in `src/`.
 
+- **2026-11-28** — A failed mutation is not silent in this app even without an `onError` in the hook: the `MutationCache` in `src/lib/providers.tsx` toasts every mutation error. Adding a per-call error toast shows two. The UI kit's `Dropdown` rendered its trailing remove action as a `<span role="button">` inside the row `<button>`: invalid markup and unreachable from the keyboard, although a mouse click did reach the handler in Chrome. It is now a sibling native button. Evidence: `client/src/lib/providers.tsx:44`, `client/src/vendor/ui/kit/Dropdown.tsx:5`.
+
 ## Recurring Errors & Fixes
 <!-- Errors seen more than once, with the fix. -->
 - **2026-11-28** — A fixture that computes a time at module load (`started_at: new Date(Date.now() - 20_000)`) makes a relative-time assertion flaky: under load the suite took 24 s to collect and the test saw "21 seconds ago". Freeze the clock for the file with `vi.useFakeTimers({ toFake: ["Date"] })` + `vi.setSystemTime(NOW)` and build fixtures from `NOW`; faking only `Date` leaves the timers `waitFor` needs real. Evidence: `src/app/conventions/_components/ConventionsView/ConventionsView.test.tsx`.
