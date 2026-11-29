@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ShellContext } from "@devdigest/ui";
+import type { RepoAccessCode } from "@devdigest/shared";
 import { useTheme } from "@/lib/theme";
 import { useActiveRepo } from "@/lib/repo-context";
 import { usePulls } from "@/lib/hooks/pulls";
@@ -59,13 +60,15 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
     [repos, repoId, t, deleteRepo, router],
   );
 
+  const accessLabel = React.useCallback((code: RepoAccessCode) => t(`repoAccess.${code}`), [t]);
+
   return React.useMemo<ShellContext>(
     () => ({
       Link,
       activeKey: activeKeyFor(pathname),
       repoId,
-      repos: repos.map(toShellRepo),
-      activeRepo: activeRepo ? toShellRepo(activeRepo) : null,
+      repos: repos.map((r) => toShellRepo(r, accessLabel)),
+      activeRepo: activeRepo ? toShellRepo(activeRepo, accessLabel) : null,
       theme,
       onToggleTheme: toggle,
       onOpenCommandPalette,
@@ -88,6 +91,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
       onAddRepo,
       onRemoveRepo,
       pulls,
+      accessLabel,
     ],
   );
 }

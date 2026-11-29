@@ -1,0 +1,57 @@
+/* RepoAccessBanner — why GitHub cannot be reached for this repo, and what to do
+   about it (spec 005). Presentational: the view passes the problem and the retry. */
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { Button, Icon } from "@devdigest/ui";
+import type { RepoAccessProblem } from "@devdigest/shared";
+import { SETTINGS_HREF } from "../../constants";
+import { s } from "./styles";
+
+interface RepoAccessBannerProps {
+  repoFullName: string;
+  /** The repo's access problem; nothing is rendered when it is null. */
+  problem: RepoAccessProblem | null;
+  onRetry: () => void;
+  /** A retry was sent, or the clone it started still runs. */
+  retrying: boolean;
+  /** Stored pull requests are listed under the banner. */
+  stale?: boolean;
+}
+
+export function RepoAccessBanner({ repoFullName, problem, onRetry, retrying, stale }: RepoAccessBannerProps) {
+  const t = useTranslations("prReview.access");
+  const titleId = React.useId();
+  if (!problem) return null;
+  const { code } = problem;
+
+  return (
+    <section aria-labelledby={titleId} style={s.banner}>
+      <Icon.AlertTriangle size={18} style={s.icon} aria-hidden />
+      <div style={s.body}>
+        <h2 id={titleId} style={s.title}>
+          {t(`${code}.title`, { repo: repoFullName })}
+        </h2>
+        <p style={s.text}>
+          <span style={s.label}>{t("whyLabel")}: </span>
+          <span>{t(`${code}.why`)}</span>
+        </p>
+        <p style={s.text}>
+          <span style={s.label}>{t("fixLabel")}: </span>
+          <span>{t(`${code}.fix`)}</span>
+        </p>
+        {stale && <p style={s.text}>{t("staleNote")}</p>}
+        <div style={s.actions}>
+          <Button kind="secondary" icon="RefreshCw" onClick={onRetry} loading={retrying}>
+            {retrying ? t("retrying") : t("retry")}
+          </Button>
+          <Link href={SETTINGS_HREF} style={s.link}>
+            {t("openSettings")}
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}

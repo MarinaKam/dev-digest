@@ -159,5 +159,38 @@
     "blockers": " · {count, plural, one {# blocker} other {# blockers}}",
     "deleteTitle": "Delete this review run",
     "deleteConfirm": "Delete this \"{agent}\" review run and its findings?"
+  },
+  "access": {
+    "whyLabel": "Why",
+    "fixLabel": "What to do",
+    "retry": "Retry",
+    "retrying": "Retrying…",
+    "openSettings": "Open Settings",
+    "staleNote": "The pull requests below are the last ones DevDigest stored.",
+    "no_access": {
+      "title": "DevDigest can’t read {repo} on GitHub",
+      "why": "The GitHub token in Settings has no access to this private repository.",
+      "fix": "Give the fine-grained token access to this repository with Contents: Read and Pull requests: Read and write, then retry."
+    },
+    "not_found": {
+      "title": "GitHub can’t find {repo}",
+      "why": "The repository was renamed or deleted, or it is private and the GitHub token in Settings can’t see it.",
+      "fix": "Give the fine-grained token access to this repository with Contents: Read and Pull requests: Read and write, then retry."
+    },
+    "auth_failed": {
+      "title": "GitHub rejected the token",
+      "why": "The GitHub token in Settings is missing, invalid or expired.",
+      "fix": "Create a new fine-grained token with Contents: Read and Pull requests: Read and write, save it in Settings, then retry."
+    },
+    "network": {
+      "title": "DevDigest can’t reach GitHub",
+      "why": "The network or GitHub is unavailable right now.",
+      "fix": "Retry in a moment."
+    },
+    "unknown": {
+      "title": "DevDigest couldn’t sync {repo}",
+      "why": "GitHub returned an error DevDigest doesn’t recognise. The server log has the details.",
+      "fix": "Retry in a moment."
+    }
   }
 }

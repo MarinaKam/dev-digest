@@ -84,3 +84,6 @@ export type SizeInfo = { size: PrSize; lines: number };
 
 /** Re-exported for helpers that consume PrMeta. */
 export type { PrMeta };
+
+/** Where the GitHub token is set (the repo access banner links here, spec 005). */
+export const SETTINGS_HREF = "/settings/api-keys";

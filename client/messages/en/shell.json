@@ -42,5 +42,12 @@
     "postedToGitHub": "Posts to GitHub immediately",
     "outdatedTitle": "{count} comment(s) on older revisions",
     "addComment": "Add a comment on this line"
+  },
+  "repoAccess": {
+    "no_access": "no access",
+    "not_found": "not found",
+    "auth_failed": "token rejected",
+    "network": "unreachable",
+    "unknown": "sync failed"
   }
 }
