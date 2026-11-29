@@ -268,4 +268,22 @@ describe("Run Trace drawer — a run still in progress", () => {
     expect(screen.getByText("Citation grounding: 2/2 passed")).toBeInTheDocument();
     expect(refreshRuns).not.toHaveBeenCalled();
   });
+
+  it("never refreshes the run history for a drawer opened on a finished run, across re-renders", () => {
+    runsData = [run("done")];
+    // A stream would report itself open if the drawer subscribed; then it closes.
+    streamOpen = true;
+    const view = renderWithIntl(drawer());
+    for (const open of [true, false, false]) {
+      streamOpen = open;
+      view.rerender(
+        <NextIntlClientProvider locale="en" messages={{ runs: messages }}>
+          <div data-theme="dark">{drawer()}</div>
+        </NextIntlClientProvider>,
+      );
+    }
+    expect(screen.getByText("PR #4 · completed")).toBeInTheDocument();
+    expect(subscribed.every((ids) => ids.length === 0)).toBe(true);
+    expect(refreshRuns).not.toHaveBeenCalled();
+  });
 });

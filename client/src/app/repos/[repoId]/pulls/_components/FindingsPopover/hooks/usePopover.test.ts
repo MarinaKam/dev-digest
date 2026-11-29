@@ -56,6 +56,19 @@ describe("usePopover", () => {
     expect(hook.result.current.open).toBe(false);
   });
 
+  it("measures the trigger only while open: never when closed, not again on close", () => {
+    const { hook, root } = setup();
+    const measure = vi.spyOn(root, "getBoundingClientRect");
+    hook.rerender();
+    expect(measure).not.toHaveBeenCalled();
+    expect(hook.result.current.place).toBeNull();
+    act(() => hook.result.current.setHovered(true));
+    expect(measure).toHaveBeenCalledTimes(1);
+    act(() => hook.result.current.setHovered(false));
+    hook.rerender();
+    expect(measure).toHaveBeenCalledTimes(1);
+  });
+
   it("close shuts a pinned and hovered list", () => {
     const { hook } = setup();
     act(() => {

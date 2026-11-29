@@ -123,6 +123,9 @@ function budgetError(budget: AbortSignal | undefined, attempts: LlmAttempt[]): E
 function classify(err: unknown, limit: AbortSignal, budget: AbortSignal | undefined): Classified {
   if (budget?.aborted) return { outcome: 'budget', reason: 'cut by the budget', retryable: false };
   if (limit.aborted || err instanceof OpenAI.APIConnectionTimeoutError) {
+    // Defensive re-check: a real AbortSignal cannot flip between these two synchronous
+    // reads, but if a signal reports the budget as aborted here, the budget wins.
+    if (budget?.aborted) return { outcome: 'budget', reason: 'cut by the budget', retryable: false };
     return { outcome: 'stalled', reason: 'stalled', retryable: true };
   }
   if (err instanceof OpenAI.APIError && typeof err.status === 'number') {

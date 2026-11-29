@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { SKILL_BODY_MAX } from "../../../constants";
+import { SKILL_BODY_MAX, SKILL_DESCRIPTION_MAX } from "../../../constants";
 import { ERROR_RULE, ROUTE_RULE } from "../../test-utils";
 import { useConventionsSkillForm } from "./useConventionsSkillForm";
 
@@ -51,6 +51,24 @@ describe("useConventionsSkillForm", () => {
     act(() => result.current.setBody("fine"));
     act(() => result.current.toggle("c1", false));
     act(() => result.current.toggle("c2", false));
+    expect(result.current.valid).toBe(false);
+  });
+
+  it("is invalid with an empty or blank description, valid again once one is typed", () => {
+    const { result } = setup();
+    act(() => result.current.setDescription(""));
+    expect(result.current.valid).toBe(false);
+    act(() => result.current.setDescription("   "));
+    expect(result.current.valid).toBe(false);
+    act(() => result.current.setDescription("Route conventions"));
+    expect(result.current.valid).toBe(true);
+  });
+
+  it("accepts a description of exactly the limit and rejects one character more", () => {
+    const { result } = setup();
+    act(() => result.current.setDescription("d".repeat(SKILL_DESCRIPTION_MAX)));
+    expect(result.current.valid).toBe(true);
+    act(() => result.current.setDescription("d".repeat(SKILL_DESCRIPTION_MAX + 1)));
     expect(result.current.valid).toBe(false);
   });
 
