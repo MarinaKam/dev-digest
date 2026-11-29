@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Chip, FormField, Modal, TextInput } from "@devdigest/ui";
 import { useImportPreview, useImportUrlPreview } from "@/lib/hooks/skills";
@@ -23,13 +24,13 @@ export function ImportSkillModal({ onClose, onCreated }: ImportSkillModalProps) 
   const t = useTranslations("skills");
   const filePreview = useImportPreview();
   const urlPreview = useImportUrlPreview();
-  const [source, setSource] = React.useState<Source>("file");
-  const [url, setUrl] = React.useState("");
+  const [source, setSource] = useState<Source>("file");
+  const [url, setUrl] = useState("");
   // A new file or URL remounts the review, so its form starts from the new draft.
-  const [seq, setSeq] = React.useState(0);
+  const [seq, setSeq] = useState(0);
   const preview = source === "file" ? filePreview : urlPreview;
 
-  const choose = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const choose = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     // Reset the input so choosing the same file again (after fixing it) fires again.
     e.target.value = "";

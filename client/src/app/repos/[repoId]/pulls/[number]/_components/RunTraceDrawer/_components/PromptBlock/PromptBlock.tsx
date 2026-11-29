@@ -2,13 +2,14 @@
    actions; fullscreen opens PromptModalBody in a Modal. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Icon, Modal } from "@devdigest/ui";
 import { s } from "../../styles";
 import { PromptModalBody } from "../PromptModalBody";
 
-const miniBtnStyle: React.CSSProperties = {
+const miniBtnStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -28,9 +29,9 @@ interface PromptBlockProps {
 
 export function PromptBlock({ label, text, color }: PromptBlockProps) {
   const t = useTranslations("runs");
-  const [open, setOpen] = React.useState(false);
-  const [full, setFull] = React.useState(false);
-  const [copied, setCopied] = React.useState(false);
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(text || "");
     setCopied(true);

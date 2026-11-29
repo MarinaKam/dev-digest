@@ -2,7 +2,7 @@
    hover "+" affordance, any anchored comment threads, and an inline composer. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { commentTargetFor, type CommentThread, type DiffCommentApi } from "../comments";
 import { type Line } from "../helpers";
@@ -19,8 +19,8 @@ interface CodeLineProps {
 
 export function CodeLine({ ln, path, threads, commenting }: CodeLineProps) {
   const t = useTranslations("shell");
-  const [hover, setHover] = React.useState(false);
-  const [composing, setComposing] = React.useState(false);
+  const [hover, setHover] = useState(false);
+  const [composing, setComposing] = useState(false);
 
   if (ln.kind === "hunk") {
     return (

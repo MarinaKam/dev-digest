@@ -1,13 +1,13 @@
 /* PageContainer — the padded, width-limited body of a route page, with an
    optional title row (title, subtitle, actions). */
-import type React from "react";
+import type { ReactNode } from "react";
 import { s } from "./styles";
 
 interface PageContainerProps {
-  title?: React.ReactNode;
-  subtitle?: React.ReactNode;
-  actions?: React.ReactNode;
-  children?: React.ReactNode;
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
 }
 
 export function PageContainer({ title, subtitle, actions, children }: PageContainerProps) {

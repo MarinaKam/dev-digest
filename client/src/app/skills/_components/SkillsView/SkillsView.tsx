@@ -2,7 +2,7 @@
    editor (tabs) on the right. The selected skill and the tab live in the URL. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Skeleton } from "@devdigest/ui";
 import { AppShell } from "@/components/app-shell";
@@ -21,7 +21,7 @@ export function SkillsView() {
   const t = useTranslations("skills");
   const query = useQueryParams();
   const { data: skills, isLoading } = useSkills();
-  const [modal, setModal] = React.useState<Modal>(null);
+  const [modal, setModal] = useState<Modal>(null);
 
   const requestedSkill = query.get(SKILL_PARAM);
   const activeId = skills?.find((skill) => skill.id === requestedSkill)?.id ?? skills?.[0]?.id ?? null;

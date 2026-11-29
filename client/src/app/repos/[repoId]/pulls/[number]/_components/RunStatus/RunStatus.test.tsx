@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, cleanup } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -16,7 +17,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function withIntl(ui: React.ReactElement) {
+function withIntl(ui: ReactElement) {
   return (
     <NextIntlClientProvider locale="en" messages={{ prReview: messages }}>
       {ui}

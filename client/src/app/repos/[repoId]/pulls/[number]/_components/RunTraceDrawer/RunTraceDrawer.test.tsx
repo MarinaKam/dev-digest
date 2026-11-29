@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -35,7 +36,7 @@ afterEach(() => {
   traceData = TRACE;
 });
 
-function renderWithIntl(ui: React.ReactElement) {
+function renderWithIntl(ui: ReactElement) {
   return render(
     <NextIntlClientProvider locale="en" messages={{ runs: messages }}>
       <div data-theme="dark">{ui}</div>

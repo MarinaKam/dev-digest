@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { NAV, SETTINGS_ITEM, resolveHref, type Command } from "@devdigest/ui";
@@ -17,7 +17,7 @@ export function useShellCommands(): Command[] {
   const { repoId } = useActiveRepo();
   const { theme, toggle } = useTheme();
 
-  return React.useMemo<Command[]>(() => {
+  return useMemo<Command[]>(() => {
     const navCmds: Command[] = NAV.flatMap((g) =>
       g.items.map((it) => ({
         id: it.key,

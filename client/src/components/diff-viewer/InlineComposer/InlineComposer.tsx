@@ -2,7 +2,7 @@
    thread). Posts live to GitHub via the DiffCommentApi. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Textarea, Button } from "@devdigest/ui";
 import type { DiffCommentApi } from "../comments";
@@ -19,7 +19,7 @@ interface InlineComposerProps {
 
 export function InlineComposer({ commenting, path, line, side, inReplyTo, onClose }: InlineComposerProps) {
   const t = useTranslations("shell");
-  const [text, setText] = React.useState("");
+  const [text, setText] = useState("");
   const submit = async () => {
     const body = text.trim();
     if (!body) return;

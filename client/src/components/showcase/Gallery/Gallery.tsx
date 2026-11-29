@@ -3,7 +3,8 @@
    Dev-only page: labels are intentionally not internationalized. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import {
   Button,
   IconBtn,
@@ -48,7 +49,7 @@ import { SEVERITIES, CATEGORIES, MODEL_OPTIONS } from "./constants";
 
 interface GroupProps {
   title: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 function Group({ title, children }: GroupProps) {
@@ -61,13 +62,13 @@ function Group({ title, children }: GroupProps) {
 }
 
 export function Gallery() {
-  const [toggle, setToggle] = React.useState(true);
-  const [check, setCheck] = React.useState(true);
-  const [tab, setTab] = React.useState("a");
-  const [text, setText] = React.useState("");
-  const [sel, setSel] = React.useState("gpt-4.1");
-  const [drawer, setDrawer] = React.useState(false);
-  const [modal, setModal] = React.useState(false);
+  const [toggle, setToggle] = useState(true);
+  const [check, setCheck] = useState(true);
+  const [tab, setTab] = useState("a");
+  const [text, setText] = useState("");
+  const [sel, setSel] = useState("gpt-4.1");
+  const [drawer, setDrawer] = useState(false);
+  const [modal, setModal] = useState(false);
 
   return (
     <div style={s.gallery}>

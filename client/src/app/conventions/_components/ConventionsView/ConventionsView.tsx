@@ -4,7 +4,8 @@
    turns the accepted ones into a skill. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import type { ConventionStatus, Skill } from "@devdigest/shared";
@@ -27,8 +28,8 @@ export function ConventionsView() {
   const { data, isLoading, error, refetch } = useConventions(activeRepo?.id);
   const extract = useExtractConventions();
   const update = useUpdateConvention();
-  const [creating, setCreating] = React.useState(false);
-  const [created, setCreated] = React.useState<Skill | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<Skill | null>(null);
 
   const crumb = [{ label: t("page.crumbLab") }, { label: t("page.crumbConventions") }];
 
@@ -153,7 +154,7 @@ export function ConventionsView() {
     </>
   );
 
-  let content: React.ReactNode;
+  let content: ReactNode;
   if (isLoading) {
     content = (
       <div style={s.loading} data-testid="conventions-loading">

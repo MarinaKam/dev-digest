@@ -16,10 +16,10 @@ const hooks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/query-params", async () => {
-  const React = await import("react");
+  const { useReducer } = await import("react");
   return {
     useQueryParams: () => {
-      const [, bump] = React.useReducer((n: number) => n + 1, 0);
+      const [, bump] = useReducer((n: number) => n + 1, 0);
       return {
         get: (key: string) => hooks.params[key] ?? null,
         set: (key: string, value: string | null) => {

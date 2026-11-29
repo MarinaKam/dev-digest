@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { FormField, TextInput, SelectInput, SearchableSelect, Textarea, Toggle, Button } from "@devdigest/ui";
 import type { Agent, CiFailOn, Provider, ReviewStrategy } from "@devdigest/shared";
@@ -22,7 +22,7 @@ export function ConfigTab({ agent }: ConfigTabProps) {
   const t = useTranslations("agents");
   const toast = useToast();
   const update = useUpdateAgent();
-  const [form, setForm] = React.useState<AgentForm>(() => toForm(agent));
+  const [form, setForm] = useState<AgentForm>(() => toForm(agent));
 
   const setField =
     <K extends keyof AgentForm>(field: K) =>

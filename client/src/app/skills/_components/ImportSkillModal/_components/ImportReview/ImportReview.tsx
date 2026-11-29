@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Badge, Button, Card } from "@devdigest/ui";
 import type { SkillImportPreview } from "@devdigest/shared";
@@ -24,7 +24,7 @@ interface ImportReviewProps {
 export function ImportReview({ preview, origin, onClose, onCreated }: ImportReviewProps) {
   const t = useTranslations("skills");
   const create = useCreateSkill();
-  const [form, setForm] = React.useState<SkillFormValues>(() => ({
+  const [form, setForm] = useState<SkillFormValues>(() => ({
     name: preview.draft.name,
     description: preview.draft.description,
     type: preview.draft.type,

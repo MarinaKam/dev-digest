@@ -1,7 +1,8 @@
 /* PRRow — one clickable row in the PR list table. Ported from screen_dashboard.jsx. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Icon, Avatar, Badge, CircularScore } from "@devdigest/ui";
@@ -13,7 +14,7 @@ import { s } from "../../styles";
 import { FindingsPopover } from "../FindingsPopover";
 import { RunCostBadge } from "../RunCostBadge";
 
-const reviewingStyle: React.CSSProperties = {
+const reviewingStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: 6,
@@ -24,9 +25,9 @@ const reviewingStyle: React.CSSProperties = {
 };
 // `ddspin` is the global spin keyframe of the UI kit (src/vendor/ui/styles.css),
 // the same one the "Review in progress…" banner on the PR page uses.
-const spinnerStyle: React.CSSProperties = { animation: "ddspin 1s linear infinite" };
+const spinnerStyle: CSSProperties = { animation: "ddspin 1s linear infinite" };
 /** Score and findings of the previous review while a new one is running. */
-const outdatedStyle: React.CSSProperties = { opacity: 0.4 };
+const outdatedStyle: CSSProperties = { opacity: 0.4 };
 
 interface PRRowProps {
   pr: PrMeta;
@@ -38,7 +39,7 @@ interface PRRowProps {
 export function PRRow({ pr, repoId, repoFullName }: PRRowProps) {
   const t = useTranslations("prReview");
   const router = useRouter();
-  const [h, setH] = React.useState(false);
+  const [h, setH] = useState(false);
   const st = STATUS_META[pr.status] ?? STATUS_META.needs_review!;
   const { size, lines } = sizeOf(pr);
   const reviewed = pr.score != null; // null score ⇒ PR has never been reviewed
@@ -50,7 +51,7 @@ export function PRRow({ pr, repoId, repoFullName }: PRRowProps) {
   const foundTotal = found ? found.CRITICAL + found.WARNING + found.SUGGESTION : 0;
   // The list endpoint carries counts only; the findings themselves are loaded
   // the first time this row's findings list is opened.
-  const [findingsOpened, setFindingsOpened] = React.useState(false);
+  const [findingsOpened, setFindingsOpened] = useState(false);
   const { data: reviews } = usePrReviews(findingsOpened ? pr.id : null);
   const listedFindings = reviews ? currentFindings(reviews) : undefined;
   const handleFindingsOpen = (open: boolean) => {

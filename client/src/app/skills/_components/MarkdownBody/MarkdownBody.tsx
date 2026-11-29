@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import { createContext, useContext } from "react";
+import type { ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { s } from "./styles";
@@ -10,10 +11,10 @@ interface MarkdownBodyProps {
 }
 
 /** True inside a fenced code block, so `code` renders as block text, not as an inline chip. */
-const InBlock = React.createContext(false);
+const InBlock = createContext(false);
 
-function Code({ children }: { children?: React.ReactNode }) {
-  const block = React.useContext(InBlock);
+function Code({ children }: { children?: ReactNode }) {
+  const block = useContext(InBlock);
   if (block) return <code className="mono">{children}</code>;
   return (
     <code className="mono" style={s.inlineCode}>

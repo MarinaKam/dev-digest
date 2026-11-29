@@ -1,29 +1,30 @@
 /* theme.tsx — dark/light theming via data-theme on <html>. */
 "use client";
 
-import React from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 type Theme = "dark" | "light";
-const ThemeCtx = React.createContext<{ theme: Theme; toggle: () => void; set: (t: Theme) => void }>({
+const ThemeCtx = createContext<{ theme: Theme; toggle: () => void; set: (t: Theme) => void }>({
   theme: "dark",
   toggle: () => {},
   set: () => {},
 });
 
 interface ThemeProviderProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export function ThemeProvider({ children }: ThemeProviderProps) {
-  const [theme, setTheme] = React.useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>("dark");
 
   // hydrate from the attribute set by the no-FOUC inline script
-  React.useEffect(() => {
+  useEffect(() => {
     const current = (document.documentElement.getAttribute("data-theme") as Theme) || "dark";
     setTheme(current);
   }, []);
 
-  const set = React.useCallback((t: Theme) => {
+  const set = useCallback((t: Theme) => {
     setTheme(t);
     document.documentElement.setAttribute("data-theme", t);
     try {
@@ -33,7 +34,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     }
   }, []);
 
-  const toggle = React.useCallback(() => {
+  const toggle = useCallback(() => {
     set(theme === "dark" ? "light" : "dark");
   }, [theme, set]);
 
@@ -41,7 +42,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
 }
 
 export function useTheme() {
-  return React.useContext(ThemeCtx);
+  return useContext(ThemeCtx);
 }
 
 /** Inline script string injected in <head> to set data-theme before paint. */

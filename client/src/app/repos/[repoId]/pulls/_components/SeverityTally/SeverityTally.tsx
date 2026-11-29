@@ -2,16 +2,16 @@
    most severe first. Presentational: used in the PR list and in the run
    timeline. Renders nothing when every count is zero; the caller decides what
    an empty tally means there. */
-import type React from "react";
+import type { CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, SEV } from "@devdigest/ui";
 import type { Severity } from "@devdigest/shared";
 import { SEVERITY_LEVELS } from "../../constants";
 
 
-const rowStyle: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 12 };
+const rowStyle: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 12 };
 
-function itemStyle(color: string): React.CSSProperties {
+function itemStyle(color: string): CSSProperties {
   return {
     display: "inline-flex",
     alignItems: "center",

@@ -2,7 +2,7 @@
    status filter and the sort order live in the URL query (?status, ?sort). */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AutoTriggerStatus } from "@devdigest/ui";
@@ -30,7 +30,7 @@ export function PullsView() {
   const { data: pulls, isLoading, error, refetch } = usePulls(repoId);
   const refresh = useRefreshRepo();
   // The text filter is typed, not linked to: it stays local to the screen.
-  const [query, setQuery] = React.useState("");
+  const [query, setQuery] = useState("");
 
   const status = params.get(STATUS_PARAM) ?? DEFAULT_STATUS;
   const sort = params.get(SORT_PARAM) ?? SORT_NEWEST;

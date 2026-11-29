@@ -1,3 +1,4 @@
+import type { ComponentProps, ReactElement } from "react";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -6,7 +7,7 @@ import { VerdictBanner } from "./VerdictBanner";
 
 afterEach(cleanup);
 
-function renderWithIntl(ui: React.ReactElement) {
+function renderWithIntl(ui: ReactElement) {
   return render(
     <NextIntlClientProvider locale="en" messages={{ prReview: messages }}>
       {ui}
@@ -33,7 +34,7 @@ describe("VerdictBanner (smoke)", () => {
 });
 
 describe("VerdictBanner — run cost line", () => {
-  function banner(extra: Partial<React.ComponentProps<typeof VerdictBanner>>) {
+  function banner(extra: Partial<ComponentProps<typeof VerdictBanner>>) {
     return (
       <VerdictBanner
         verdict="comment"

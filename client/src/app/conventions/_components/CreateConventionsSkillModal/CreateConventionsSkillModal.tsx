@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ConventionCandidate, Skill } from "@devdigest/shared";
 import { Button, Checkbox, FormField, Icon, Modal, TextInput, Toggle } from "@devdigest/ui";
@@ -38,9 +38,9 @@ export function CreateConventionsSkillModal({
   const t = useTranslations("conventions");
   const tSkills = useTranslations("skills");
   const create = useCreateConventionsSkill();
-  const [checked, setChecked] = React.useState<ReadonlySet<string>>(() => new Set(conventions.map((c) => c.id)));
-  const [overrides, setOverrides] = React.useState<Overrides>({});
-  const [enabled, setEnabled] = React.useState(true);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set(conventions.map((c) => c.id)));
+  const [overrides, setOverrides] = useState<Overrides>({});
+  const [enabled, setEnabled] = useState(true);
 
   const selected = conventions.filter((c) => checked.has(c.id));
   // The body's title follows the name the user types, until the body is edited.

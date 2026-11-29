@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useEffect, useRef, useState } from "react";
 import { boxFor } from "./styles";
 
 let seq = 0;
@@ -25,10 +25,10 @@ interface MermaidDiagramProps {
 }
 
 export function MermaidDiagram({ chart }: MermaidDiagramProps) {
-  const ref = React.useRef<HTMLDivElement>(null);
-  const [state, setState] = React.useState<"pending" | "ok" | "invalid">("pending");
+  const ref = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<"pending" | "ok" | "invalid">("pending");
 
-  React.useEffect(() => {
+  useEffect(() => {
     let cancelled = false;
     const src = (chart ?? "").trim();
     if (!looksLikeMermaid(src)) {

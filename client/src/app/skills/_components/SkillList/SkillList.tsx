@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Dropdown, EmptyState, ErrorState, Icon, Skeleton } from "@devdigest/ui";
 import { useSkills } from "@/lib/hooks/skills";
@@ -20,7 +20,7 @@ interface SkillListProps {
 export function SkillList({ activeId, onSelect, onCreate, onImport }: SkillListProps) {
   const t = useTranslations("skills");
   const { data: skills, isLoading, isError, refetch } = useSkills();
-  const [search, setSearch] = React.useState("");
+  const [search, setSearch] = useState("");
 
   const visible = filterSkills(skills ?? [], search);
   const none = !isLoading && !isError && (skills?.length ?? 0) === 0;

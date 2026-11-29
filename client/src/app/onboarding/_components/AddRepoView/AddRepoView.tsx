@@ -4,7 +4,7 @@
    to the app. */
 "use client";
 
-import React from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -18,13 +18,13 @@ const SETTINGS_HREF = "/settings/api-keys";
 export function AddRepoView() {
   const t = useTranslations("addRepo");
   const router = useRouter();
-  const [repoUrl, setRepoUrl] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [repoUrl, setRepoUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const addRepo = useAddRepo();
   const url = repoUrl.trim();
 
   // Escapable (the footer advertises Esc — make it real).
-  React.useEffect(() => {
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") router.push("/");
     };

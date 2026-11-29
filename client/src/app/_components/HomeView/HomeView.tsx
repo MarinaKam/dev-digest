@@ -3,7 +3,7 @@
    is none. */
 "use client";
 
-import React from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, EmptyState, ErrorState, Skeleton } from "@devdigest/ui";
@@ -25,7 +25,7 @@ export function HomeView() {
 
   // Navigation is the side effect here: the start page has no content of its
   // own once a repository exists.
-  React.useEffect(() => {
+  useEffect(() => {
     if (targetHref) router.replace(targetHref);
   }, [targetHref, router]);
 

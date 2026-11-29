@@ -3,7 +3,8 @@
    ordered list; the server replaces the agent's set. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { DragEvent } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Badge, EmptyState, ErrorState, Icon, Skeleton, TextInput, Toggle } from "@devdigest/ui";
@@ -28,8 +29,8 @@ export function SkillsTab({ agentId }: SkillsTabProps) {
   const params = useQueryParams();
   const query = params.get(FILTER_PARAM) ?? "";
   const setQuery = (value: string) => params.set(FILTER_PARAM, value === "" ? null : value);
-  const [dragFrom, setDragFrom] = React.useState<number | null>(null);
-  const [dragOver, setDragOver] = React.useState<number | null>(null);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
 
   const skills = skillsQuery.data ?? [];
   const rows = orderedRows(
@@ -128,7 +129,7 @@ export function SkillsTab({ agentId }: SkillsTabProps) {
               draggable={linked}
               onDragStart={
                 linked
-                  ? (e: React.DragEvent) => {
+                  ? (e: DragEvent) => {
                       // Firefox starts a drag only when it carries data.
                       e.dataTransfer.setData("text/plain", skill.id);
                       e.dataTransfer.effectAllowed = "move";

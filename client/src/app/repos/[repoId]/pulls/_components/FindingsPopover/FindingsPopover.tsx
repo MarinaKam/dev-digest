@@ -6,7 +6,8 @@
    caller supplies the findings (already ordered) and what a title click does. */
 "use client";
 
-import React from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import { CategoryTag, Icon, MonoLink, SEV } from "@devdigest/ui";
 import type { FindingRecord, Severity } from "@devdigest/shared";
@@ -27,7 +28,7 @@ const TRIGGER_GAP = 6;
     for a useful height, otherwise above it when that side has more room. It is
     kept inside the viewport horizontally and never taller than the room on the
     chosen side. */
-function placeAround(rect: DOMRect): { wrapper: React.CSSProperties; maxHeight: number } {
+function placeAround(rect: DOMRect): { wrapper: CSSProperties; maxHeight: number } {
   const maxLeft = window.innerWidth - PANEL_WIDTH - VIEWPORT_MARGIN;
   const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.left, maxLeft));
   const roomBelow = window.innerHeight - rect.bottom - VIEWPORT_MARGIN - TRIGGER_GAP;
@@ -76,21 +77,21 @@ export function FindingsPopover({
   onOpenChange,
 }: FindingsPopoverProps) {
   const t = useTranslations("prReview");
-  const rootRef = React.useRef<HTMLSpanElement>(null);
-  const [hovered, setHovered] = React.useState(false);
-  const [pinned, setPinned] = React.useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const [hovered, setHovered] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const open = hovered || pinned;
 
-  const notifyRef = React.useRef(onOpenChange);
+  const notifyRef = useRef(onOpenChange);
   notifyRef.current = onOpenChange;
-  React.useEffect(() => {
+  useEffect(() => {
     notifyRef.current?.(open);
   }, [open]);
 
   // The list is placed in viewport coordinates (position: fixed) so that a
   // clipping ancestor — the PR table card — cannot cut it off.
-  const [place, setPlace] = React.useState<ReturnType<typeof placeAround> | null>(null);
-  React.useLayoutEffect(() => {
+  const [place, setPlace] = useState<ReturnType<typeof placeAround> | null>(null);
+  useLayoutEffect(() => {
     if (!open || !rootRef.current) return;
     setPlace(placeAround(rootRef.current.getBoundingClientRect()));
   }, [open]);
@@ -98,7 +99,7 @@ export function FindingsPopover({
   // An open list closes when anything but the list itself is scrolled: it is
   // fixed to the viewport and would drift away from its trigger. A pinned list
   // also closes on Escape and on a click outside it.
-  React.useEffect(() => {
+  useEffect(() => {
     if (!open) return;
     const outside = (target: EventTarget | null) =>
       !(target instanceof Node) || !rootRef.current?.contains(target);

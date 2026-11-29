@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -14,7 +15,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
 vi.mock("@/lib/hooks/repos", () => ({ useRepos }));
 vi.mock("@/lib/repo-context", () => ({ useActiveRepo: () => active }));
 vi.mock("@/components/app-shell", () => ({
-  AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
 import { HomeView } from "./HomeView";

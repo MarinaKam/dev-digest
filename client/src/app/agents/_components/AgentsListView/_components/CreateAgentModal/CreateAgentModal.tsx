@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, Modal, FormField, TextInput, SelectInput, Textarea } from "@devdigest/ui";
@@ -18,11 +18,11 @@ export function CreateAgentModal({ onClose }: CreateAgentModalProps) {
   const t = useTranslations("agents");
   const router = useRouter();
   const create = useCreateAgent();
-  const [name, setName] = React.useState("");
-  const [description, setDescription] = React.useState("");
-  const [provider, setProvider] = React.useState<Provider>(DEFAULT_PROVIDER);
-  const [model, setModel] = React.useState(DEFAULT_MODEL);
-  const [systemPrompt, setSystemPrompt] = React.useState(t("create.defaultSystemPrompt"));
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [provider, setProvider] = useState<Provider>(DEFAULT_PROVIDER);
+  const [model, setModel] = useState(DEFAULT_MODEL);
+  const [systemPrompt, setSystemPrompt] = useState(t("create.defaultSystemPrompt"));
 
   const submit = async () => {
     const agent = await create.mutateAsync({

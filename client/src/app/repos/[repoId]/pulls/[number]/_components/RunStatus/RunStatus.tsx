@@ -2,7 +2,7 @@
    run event streams and renders the shared LiveLogStream. */
 "use client";
 
-import React from "react";
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { LiveLogStream, type LogLine } from "@devdigest/ui";
 import { useRunEvents } from "@/lib/hooks/reviews";
@@ -18,9 +18,9 @@ interface RunStatusProps {
 export function RunStatus({ runIds, onDone }: RunStatusProps) {
   const t = useTranslations("prReview");
   const { events, running } = useRunEvents(runIds);
-  const wasRunning = React.useRef(false);
+  const wasRunning = useRef(false);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (running) {
       wasRunning.current = true;
       return;

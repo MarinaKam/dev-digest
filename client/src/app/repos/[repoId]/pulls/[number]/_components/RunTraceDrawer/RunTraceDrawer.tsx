@@ -4,7 +4,7 @@
    which has client-side Filter-input search). */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Drawer, LiveLogStream, Tabs, type LogLine } from "@devdigest/ui";
 import type { FindingRecord } from "@devdigest/shared";
@@ -41,7 +41,7 @@ export function RunTraceDrawer({
   onClose,
 }: RunTraceDrawerProps) {
   const t = useTranslations("runs");
-  const [tab, setTab] = React.useState<string>(running ? "log" : "trace");
+  const [tab, setTab] = useState<string>(running ? "log" : "trace");
   const { events, running: liveRunning } = useRunEvents(running ? [runId] : []);
   // Load the persisted trace once we're not (or no longer) running.
   const stillRunning = running && liveRunning;
@@ -49,7 +49,7 @@ export function RunTraceDrawer({
 
   // Copy the model's raw output to the clipboard (footer button), with a brief
   // visual confirmation. Disabled until the trace (and its raw output) loads.
-  const [rawCopied, setRawCopied] = React.useState(false);
+  const [rawCopied, setRawCopied] = useState(false);
   const copyRaw = () => {
     if (!trace?.raw_output) return;
     void navigator.clipboard?.writeText(trace.raw_output);

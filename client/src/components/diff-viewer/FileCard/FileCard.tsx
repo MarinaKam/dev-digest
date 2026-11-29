@@ -2,7 +2,7 @@
    count) and, when open, its parsed lines plus any outdated comments. */
 "use client";
 
-import React from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@devdigest/ui";
 import type { PrFile } from "@devdigest/shared";
@@ -37,15 +37,15 @@ interface FileCardProps {
 
 export function FileCard({ file, commenting }: FileCardProps) {
   const t = useTranslations("shell");
-  const [open, setOpen] = React.useState(
+  const [open, setOpen] = useState(
     (file.additions ?? 0) + (file.deletions ?? 0) <= AUTO_EXPAND_MAX_LINES
   );
-  const lines = React.useMemo(() => parsePatch(file.patch), [file.patch]);
+  const lines = useMemo(() => parsePatch(file.patch), [file.patch]);
 
   // Group this file's comments into threads, then split into ones we can anchor
   // to a rendered line vs. "outdated" (GitHub dropped the line / it's not here).
   const comments = commenting?.comments;
-  const { matched, outdated } = React.useMemo(() => {
+  const { matched, outdated } = useMemo(() => {
     if (!comments) return { matched: new Map<string, CommentThread[]>(), outdated: [] };
     const fileThreads = buildThreads(comments.filter((c) => c.path === file.path));
     const renderedKeys = new Set<string>();

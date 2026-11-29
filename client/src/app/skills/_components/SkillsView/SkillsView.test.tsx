@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { screen, cleanup, fireEvent } from "@testing-library/react";
 import type { Skill } from "@devdigest/shared";
@@ -19,7 +20,7 @@ vi.mock("@/lib/hooks/skills", () => ({
   useUpdateSkill: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@/components/app-shell", () => ({
-  AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 // The editor has its own tests; here it only shows what the view handed it.
 vi.mock("../SkillEditor", () => ({

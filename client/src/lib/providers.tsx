@@ -1,7 +1,8 @@
 /* providers.tsx — client provider stack: React Query + Theme + active Repo. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -19,11 +20,11 @@ function errorMessage(e: unknown): string {
 }
 
 interface ProvidersProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export function Providers({ children }: ProvidersProps) {
-  const [qc] = React.useState(
+  const [qc] = useState(
     () =>
       new QueryClient({
         defaultOptions: {

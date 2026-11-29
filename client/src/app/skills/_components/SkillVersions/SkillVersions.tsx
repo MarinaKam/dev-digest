@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Badge, Button, ErrorState, Skeleton } from "@devdigest/ui";
 import type { Skill } from "@devdigest/shared";
@@ -20,8 +20,8 @@ export function SkillVersions({ skill }: SkillVersionsProps) {
   const toast = useToast();
   const { data, isLoading, isError, refetch } = useSkillVersions(skill.id);
   const update = useUpdateSkill();
-  const [diffOf, setDiffOf] = React.useState<number | null>(null);
-  const [restoringOf, setRestoringOf] = React.useState<number | null>(null);
+  const [diffOf, setDiffOf] = useState<number | null>(null);
+  const [restoringOf, setRestoringOf] = useState<number | null>(null);
 
   if (isLoading) return <Skeleton height={120} />;
   if (isError || !data) return <ErrorState body={t("versions.loadError")} onRetry={() => refetch()} />;

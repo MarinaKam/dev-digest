@@ -2,7 +2,7 @@
    Run a review, stream RunEvents live, act on findings. */
 "use client";
 
-import React from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api, API_BASE } from "@/lib/api";
 import { notify } from "@/lib/toast";
@@ -96,17 +96,17 @@ export function useDeleteRun(prId: string | null | undefined) {
 export function useLiveRuns(prId: PrId) {
   const qc = useQueryClient();
   const { data: activeRuns } = usePrActiveRuns(prId);
-  const liveRunIds = React.useMemo(() => (activeRuns ?? []).map((r) => r.run_id), [activeRuns]);
+  const liveRunIds = useMemo(() => (activeRuns ?? []).map((r) => r.run_id), [activeRuns]);
   const liveRunKey = liveRunIds.join(",");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: liveRunKey is the trigger — the effect must re-run when the set of in-flight runs changes
-  React.useEffect(() => {
+  useEffect(() => {
     if (!prId) return;
     qc.invalidateQueries({ queryKey: reviewKeys.runs(prId) });
     qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
   }, [liveRunKey, prId, qc]);
 
-  const refresh = React.useCallback(() => {
+  const refresh = useCallback(() => {
     if (prId) qc.invalidateQueries({ queryKey: reviewKeys.activeRuns(prId) });
   }, [prId, qc]);
 
@@ -222,12 +222,12 @@ export function useFindingAction() {
  * RunReviewDropdown / Live Log. Multiple runIds are subscribed in parallel.
  */
 export function useRunEvents(runIds: string[]) {
-  const [events, setEvents] = React.useState<RunEvent[]>([]);
-  const [running, setRunning] = React.useState(false);
+  const [events, setEvents] = useState<RunEvent[]>([]);
+  const [running, setRunning] = useState(false);
   const key = runIds.join(",");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the contents of runIds; the array itself is new on every render
-  React.useEffect(() => {
+  useEffect(() => {
     if (runIds.length === 0) return;
     setEvents([]);
     setRunning(true);

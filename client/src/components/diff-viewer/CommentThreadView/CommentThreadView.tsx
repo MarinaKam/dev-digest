@@ -2,7 +2,7 @@
    reply composer. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@devdigest/ui";
 import type { CommentThread, DiffCommentApi } from "../comments";
@@ -18,7 +18,7 @@ interface CommentThreadViewProps {
 
 export function CommentThreadView({ thread, commenting, path }: CommentThreadViewProps) {
   const t = useTranslations("shell");
-  const [replying, setReplying] = React.useState(false);
+  const [replying, setReplying] = useState(false);
   return (
     <div style={cs.thread}>
       {thread.comments.map((c) => (

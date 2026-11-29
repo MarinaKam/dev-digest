@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Icon, FormField, TextInput } from "@devdigest/ui";
 import type { ConnTestProvider } from "@devdigest/shared";
@@ -35,10 +35,10 @@ interface KeyRowProps {
 /** One provider key: a masked input and "Test connection" with its result. */
 export function KeyRow({ label, provider, hint, configured }: KeyRowProps) {
   const t = useTranslations("settings");
-  const [val, setVal] = React.useState("");
-  const [reveal, setReveal] = React.useState(false);
+  const [val, setVal] = useState("");
+  const [reveal, setReveal] = useState(false);
   const test = useTestConnection();
-  const [res, setRes] = React.useState<{ ok: boolean; message: string } | null>(null);
+  const [res, setRes] = useState<{ ok: boolean; message: string } | null>(null);
 
   const run = async () => {
     setRes(null);

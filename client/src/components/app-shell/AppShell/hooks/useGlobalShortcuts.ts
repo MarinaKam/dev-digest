@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { NAV, SETTINGS_ITEM, resolveHref } from "@devdigest/ui";
 import { useActiveRepo } from "@/lib/repo-context";
@@ -20,7 +20,7 @@ export function useGlobalShortcuts({ onOpenPalette, onOpenHelp }: GlobalShortcut
   const router = useRouter();
   const { repoId } = useActiveRepo();
 
-  React.useEffect(() => {
+  useEffect(() => {
     let gPending = false;
     let gTimer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {

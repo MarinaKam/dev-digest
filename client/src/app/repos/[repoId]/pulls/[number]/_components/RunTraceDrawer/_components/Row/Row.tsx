@@ -1,9 +1,9 @@
-import type React from "react";
+import type { ReactNode } from "react";
 import { s } from "../../styles";
 
 interface RowProps {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 /** One labelled line of the trace's configuration list. */

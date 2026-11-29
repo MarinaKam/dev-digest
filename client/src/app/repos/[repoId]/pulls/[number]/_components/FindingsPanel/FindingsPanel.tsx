@@ -2,7 +2,7 @@
    FindingCard list, wiring the accept/dismiss action hook (A2). */
 "use client";
 
-import React from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Toggle, EmptyState } from "@devdigest/ui";
 import type { FindingRecord, Severity } from "@devdigest/shared";
@@ -23,24 +23,24 @@ interface FindingsPanelProps {
 export function FindingsPanel({ findings, prId, repoFullName, headSha }: FindingsPanelProps) {
   const t = useTranslations("prReview");
   const action = useFindingAction();
-  const [hideLow, setHideLow] = React.useState(false);
-  const [focusIdx, setFocusIdx] = React.useState(0);
+  const [hideLow, setHideLow] = useState(false);
+  const [focusIdx, setFocusIdx] = useState(0);
 
-  const [selected, setSelected] = React.useState<Severity | null>(null);
+  const [selected, setSelected] = useState<Severity | null>(null);
 
-  const counts = React.useMemo(() => countBySeverity(findings), [findings]);
+  const counts = useMemo(() => countBySeverity(findings), [findings]);
   // A level that lost all its findings cannot be un-clicked (its counter is
   // disabled), so a filter on it is ignored at once (derived, no state change)…
   const severity = selected && counts[selected] > 0 ? selected : null;
   // …and then dropped for good, so that it does not come back by itself if the
   // level gets findings again.
   const selectedIsEmpty = selected !== null && counts[selected] === 0;
-  React.useEffect(() => {
+  useEffect(() => {
     if (!selectedIsEmpty) return;
     setSelected(null);
     setFocusIdx(0);
   }, [selectedIsEmpty]);
-  const shown = React.useMemo(
+  const shown = useMemo(
     () => visibleFindings(findings, hideLow, severity),
     [findings, hideLow, severity],
   );
@@ -51,7 +51,7 @@ export function FindingsPanel({ findings, prId, repoFullName, headSha }: Finding
   };
 
   // j/k navigation + a/d shortcuts on the focused finding (keyboard).
-  React.useEffect(() => {
+  useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ConventionCandidate, ConventionStatus } from "@devdigest/shared";
 import { Button, Icon, ProgressBar, TextInput } from "@devdigest/ui";
@@ -26,7 +26,7 @@ interface ConventionCardProps {
 export function ConventionCard({ convention, githubUrl, busy, onStatus, onRule }: ConventionCardProps) {
   const t = useTranslations("conventions");
   const toast = useToast();
-  const [draft, setDraft] = React.useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
   const accepted = convention.status === "accepted";
   const rejected = convention.status === "rejected";
   const percent = Math.round(convention.confidence * 100);

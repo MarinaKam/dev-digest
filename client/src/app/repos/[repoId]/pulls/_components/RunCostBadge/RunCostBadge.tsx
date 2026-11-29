@@ -1,10 +1,10 @@
 /* RunCostBadge — the cost of a review run (or of a PR's runs), optionally with
    the run's in→out tokens. Presentational: the caller decides what the cost is
    and passes `null` whenever there is no cost data to show. */
-import React from "react";
+import type { CSSProperties } from "react";
 import { formatCost, formatTokensCompact } from "../../helpers";
 
-const baseStyle: React.CSSProperties = {
+const baseStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: 6,
@@ -13,8 +13,8 @@ const baseStyle: React.CSSProperties = {
   color: "var(--text-secondary)",
   whiteSpace: "nowrap",
 };
-const emptyStyle: React.CSSProperties = { ...baseStyle, color: "var(--text-muted)" };
-const tokensStyle: React.CSSProperties = { color: "var(--text-muted)" };
+const emptyStyle: CSSProperties = { ...baseStyle, color: "var(--text-muted)" };
+const tokensStyle: CSSProperties = { color: "var(--text-muted)" };
 
 export interface RunCostBadgeProps {
   /** Cost in USD. `null`/`undefined` = no cost data → "—". `0` is a real cost. */

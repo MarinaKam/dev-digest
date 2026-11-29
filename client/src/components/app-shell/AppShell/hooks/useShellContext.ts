@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useCallback, useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -29,7 +29,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
   const { data: pulls } = usePulls(repoId);
   const deleteRepo = useDeleteRepo();
 
-  const onSelectRepo = React.useCallback(
+  const onSelectRepo = useCallback(
     (id: string) => {
       setRepoId(id);
       // A page without a repo in its URL follows the switch in place.
@@ -38,9 +38,9 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
     [setRepoId, router, pathname],
   );
 
-  const onAddRepo = React.useCallback(() => router.push("/onboarding"), [router]);
+  const onAddRepo = useCallback(() => router.push("/onboarding"), [router]);
 
-  const onRemoveRepo = React.useCallback(
+  const onRemoveRepo = useCallback(
     (id: string) => {
       const target = repos.find((r) => r.id === id);
       const ok = window.confirm(
@@ -59,7 +59,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
     [repos, repoId, t, deleteRepo, router],
   );
 
-  return React.useMemo<ShellContext>(
+  return useMemo<ShellContext>(
     () => ({
       Link,
       activeKey: activeKeyFor(pathname),
