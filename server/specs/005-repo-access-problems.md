@@ -107,7 +107,7 @@ query that the switcher reads. The clone state needs no new storage: the
 PR-sync outcome is not a job and nothing stores it, so the `repos` table gets
 two nullable columns, `sync_problem` (the code) and `sync_problem_at`, written
 only by `RepoRepository` (the owner of `repos`); `PullsService` writes through
-`container.reposRepo`. Migration `0012` (generated). The owner runs
+`container.reposRepo`. Migration `0014` (generated). The owner runs
 `pnpm db:migrate`.
 
 ## Out of scope
