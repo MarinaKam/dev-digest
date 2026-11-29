@@ -7,28 +7,12 @@ import { useTranslations } from "next-intl";
 import { Icon } from "@devdigest/ui";
 import type { PrFile } from "@devdigest/shared";
 import { AUTO_EXPAND_MAX_LINES } from "../constants";
-import { parsePatch, type Line } from "../helpers";
-import {
-  buildThreads,
-  keysForLine,
-  partitionThreads,
-  type CommentThread,
-  type DiffCommentApi,
-} from "../comments";
+import { parsePatch } from "../helpers";
+import { buildThreads, keysForLine, partitionThreads, type CommentThread, type DiffCommentApi } from "../comments";
 import { s, chevronFor } from "../styles";
 import { CodeLine } from "../CodeLine";
 import { OutdatedComments } from "../OutdatedComments";
-
-/** Threads anchored to a given parsed line (RIGHT=new, LEFT=old). */
-function threadsForLine(ln: Line, matched: Map<string, CommentThread[]>): CommentThread[] {
-  if (matched.size === 0) return [];
-  const out: CommentThread[] = [];
-  for (const key of keysForLine(ln)) {
-    const list = matched.get(key);
-    if (list) out.push(...list);
-  }
-  return out;
-}
+import { threadsForLine } from "./helpers";
 
 interface FileCardProps {
   file: PrFile;
