@@ -16,7 +16,8 @@
 // be closed by porting the shell-aware command reader from the axiom-lab gate
 // once it is verified there (one reader for both hooks).
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 
 const FS_WRITES = new Set(['cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'chown', 'ln', 'tar', 'zip', 'unzip']);
 const INSTALLERS = {
@@ -76,7 +77,7 @@ function gitReason(args) {
   const [sub, ...rest] = args;
   if (sub === 'worktree' && ['add', 'remove', 'prune'].includes(rest[0])) return `git worktree ${rest[0]}`;
   if (sub === 'branch' && rest.some((a) => a === '-D' || a === '--delete' || a === '-d')) return 'git branch delete';
-  if (['reset', 'merge', 'rebase', 'stash', 'clean', 'tag'].includes(sub)) return `git ${sub}`;
+  if (['reset', 'merge', 'rebase', 'stash', 'clean', 'tag', 'update-ref'].includes(sub)) return `git ${sub}`;
   if (sub === 'push' && rest.some((a) => a === '-f' || a === '--force' || a.startsWith('--force-with-lease'))) return 'git push --force';
   if (sub === 'checkout' && rest.includes('--')) return 'git checkout -- (discards changes)';
   if (sub === 'restore' && !rest.includes('--staged')) return 'git restore (discards changes)';
@@ -98,8 +99,118 @@ function isSoleMergeOfMain(command) {
   return isMergeMainIntoFeature(ws.slice(2));
 }
 
-export function blockedReason(command) {
-  if (isSoleMergeOfMain(command)) return null;
+/** Words of a lone, plain command: one segment, no quotes, expansions, globs or redirects. */
+function plainWords(command) {
+  if (/[\n;&|`$<>(){}"'\\*?~[\]]/.test(command)) return null;
+  if (/\bGIT_[A-Z_]+=/.test(command)) return null;
+  return command.trim().split(/\s+/);
+}
+
+function projectDir() {
+  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+}
+
+function execGit(cwd, args) {
+  try {
+    return execFileSync('git', args, { cwd, encoding: 'utf8' });
+  } catch {
+    return null;
+  }
+}
+
+function git(args) {
+  return execGit(projectDir(), args);
+}
+
+/** The repository's own folder name, from the main worktree (not from a sibling session). */
+function repoName() {
+  const first = (git(['worktree', 'list', '--porcelain']) ?? '').split('\n')[0];
+  return first.startsWith('worktree ') ? basename(first.slice('worktree '.length)) : basename(resolve(projectDir()));
+}
+
+/** The real path (symlinks such as macOS /var -> /private/var resolved), or null. */
+function realPath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+const TRACK = /^[a-z0-9][a-z0-9-]*$/;
+const BRANCH = /^(feat|fix|refactor|docs|test|chore|perf|ci)\/[a-z0-9][a-z0-9-]*$/;
+
+/** `../<repo>-<track>`: a sibling of the project folder, never inside it. */
+function isSiblingPath(target) {
+  const prefix = `../${repoName()}-`;
+  return target.startsWith(prefix) && TRACK.test(target.slice(prefix.length));
+}
+
+/**
+ * The worktree commands an agent may run (allowed by the user on 2026-11-29),
+ * each only as a lone plain command:
+ * - `git worktree add ../<repo>-<track> -b <type>/<slug> main|origin/main`: a
+ *   sibling folder on a new branch cut from main;
+ * - `git worktree remove ../<repo>-<track>`: only a sibling worktree whose
+ *   branch is already merged into main (git itself refuses a dirty one).
+ * Deleting a branch (`git branch -D`) stays the user's.
+ */
+function isAllowedSiblingWorktree(command) {
+  const ws = plainWords(command);
+  if (!ws || ws[0] !== 'git' || ws[1] !== 'worktree') return false;
+  if (ws[2] === 'add') {
+    return (
+      ws.length === 7 && isSiblingPath(ws[3]) && ws[4] === '-b' && BRANCH.test(ws[5]) && ws[6] === 'main'
+    );
+  }
+  if (ws[2] === 'remove' && ws.length === 4 && isSiblingPath(ws[3])) {
+    const target = realPath(resolve(projectDir(), ws[3]));
+    if (!target) return false;
+    const list = git(['worktree', 'list', '--porcelain']) ?? '';
+    const entry = list.split('\n\n').find((block) => realPath(block.split('\n')[0].replace(/^worktree /, '')) === target);
+    const branch = entry?.match(/^branch refs\/heads\/(.+)$/m)?.[1];
+    if (!branch || !BRANCH.test(branch)) return false;
+    const merged = (git(['branch', '--merged', 'origin/main', '--format=%(refname:short)']) ?? '').split('\n');
+    if (!merged.includes(branch)) return false;
+    // `worktree remove` refuses tracked and untracked changes but deletes ignored
+    // files (.env, local data) silently: allow it only when none is there but node_modules.
+    const status = execGit(target, ['status', '--porcelain', '--ignored']);
+    if (status === null) return false;
+    const ignored = status.split('\n').filter((l) => l.startsWith('!! '));
+    return ignored.every((l) => /(^|\/)node_modules\/$/.test(l.slice(3)));
+  }
+  return false;
+}
+
+/**
+ * After a merge the agent cleans up (allowed by the user on 2026-11-29):
+ * `git branch -d <branch>...` as a lone plain command, only for branches already
+ * merged into origin/main, never main or the checked-out branch. `-d` (not `-D`)
+ * also makes git itself refuse an unmerged branch. `-D` stays the user's.
+ */
+function isMergedBranchCleanup(command) {
+  const ws = plainWords(command);
+  if (!ws || ws[0] !== 'git' || ws[1] !== 'branch' || ws[2] !== '-d' || ws.length < 4) return false;
+  const names = ws.slice(3);
+  const merged = new Set((git(['branch', '--merged', 'origin/main', '--format=%(refname:short)']) ?? '').split('\n'));
+  const current = currentBranch();
+  return names.every((n) => /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(n) && n !== 'main' && n !== current && merged.has(n));
+}
+
+function shellInProject(cwd) {
+  if (typeof cwd !== 'string') return false;
+  const here = realPath(cwd);
+  return here !== null && here === realPath(projectDir());
+}
+
+export function blockedReason(command, cwd) {
+  // The exceptions read paths and branches relative to the project, so they hold
+  // only when the shell runs in the project root itself (not in client/, not elsewhere).
+  if (shellInProject(cwd)) {
+    if (isSoleMergeOfMain(command)) return null;
+    if (isAllowedSiblingWorktree(command)) return null;
+    if (isMergedBranchCleanup(command)) return null;
+  }
   const segments = command.split(/&&|\|\||;|\||\n|\$\(|`/);
   for (const segment of segments) {
     const ws = words(segment);
@@ -149,7 +260,7 @@ function readToolCall(stdin) {
   if (typeof name !== 'string' || name === '') return { unreadable: 'the tool call has no tool name' };
   if (!isPlainObject(call.tool_input)) return { unreadable: 'the tool call has no tool input' };
   const { command } = call.tool_input;
-  if (typeof command === 'string') return { command };
+  if (typeof command === 'string') return { command, cwd: typeof call.cwd === 'string' ? call.cwd : null };
   if (command !== undefined) return { unreadable: 'the command is not a string' };
   if (isMonitorWatch(name, call.tool_input)) return { allow: true };
   const shellLike = !PLAIN_TOOL_NAME.test(name) || SHELL_TOOLS.has(name.toLowerCase());
@@ -180,7 +291,7 @@ function main() {
     writeDeny(`Blocked: the user-only command guard cannot read this tool call (${call.unreadable}).`);
     return;
   }
-  const reason = blockedReason(call.command);
+  const reason = blockedReason(call.command, call.cwd);
   if (reason) writeDeny(userOnlyReason(reason));
 }
 
