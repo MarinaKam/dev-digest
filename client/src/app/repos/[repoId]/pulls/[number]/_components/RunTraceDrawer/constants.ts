@@ -20,3 +20,7 @@ export const PROMPT_COLORS = {
   callers: "var(--warn)",
   user: "var(--ok)",
 } as const;
+
+/** How long a Copy button shows "Copied" (ms). */
+export const RAW_COPIED_MS = 1500;
+export const PROMPT_COPIED_MS = 1200;

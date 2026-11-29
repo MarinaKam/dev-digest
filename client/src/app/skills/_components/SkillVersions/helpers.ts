@@ -5,16 +5,9 @@ export interface DiffLine {
   text: string;
 }
 
-/**
- * Line diff of two texts by longest common subsequence. A line only in `oldText`
- * is `removed`, a line only in `newText` is `added`, the rest is `same`.
- */
-export function lineDiff(oldText: string, newText: string): DiffLine[] {
-  const a = oldText.split("\n");
-  const b = newText.split("\n");
+/** Lengths of the common subsequences: `at(i, j)` is the LCS length of `a[i..]` and `b[j..]`. */
+function lcsTable(a: string[], b: string[]): (i: number, j: number) => number {
   const width = b.length + 1;
-
-  // table[i * width + j] = length of the common subsequence of a[i..] and b[j..]
   const table = new Uint32Array((a.length + 1) * width);
   const at = (i: number, j: number): number => table[i * width + j] ?? 0;
   for (let i = a.length - 1; i >= 0; i--) {
@@ -22,6 +15,17 @@ export function lineDiff(oldText: string, newText: string): DiffLine[] {
       table[i * width + j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
     }
   }
+  return at;
+}
+
+/**
+ * Line diff of two texts by longest common subsequence. A line only in `oldText`
+ * is `removed`, a line only in `newText` is `added`, the rest is `same`.
+ */
+export function lineDiff(oldText: string, newText: string): DiffLine[] {
+  const a = oldText.split("\n");
+  const b = newText.split("\n");
+  const at = lcsTable(a, b);
 
   const out: DiffLine[] = [];
   let i = 0;

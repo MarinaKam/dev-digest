@@ -21,7 +21,7 @@ const PREVIEW: SkillImportPreview = {
   injection_flags: [],
 };
 
-const wrapper = ({ children }: { children: ReactNode }) => withIntl(<>{children}</>);
+const wrapper = ({ children }: { children: ReactNode }) => withIntl(<div>{children}</div>);
 
 afterEach(() => createMutate.mockClear());
 

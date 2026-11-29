@@ -6,6 +6,8 @@ import { useState } from "react";
 import type { CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Icon, Modal } from "@devdigest/ui";
+import { PROMPT_COPIED_MS } from "../../constants";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { s } from "../../styles";
 import { PromptModalBody } from "../PromptModalBody";
 
@@ -31,12 +33,9 @@ export function PromptBlock({ label, text, color }: PromptBlockProps) {
   const t = useTranslations("runs");
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(text || "");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
+  const clip = useCopyToClipboard(PROMPT_COPIED_MS);
+  const copied = clip.copied;
+  const copy = () => clip.copy(text || "");
   return (
     <div style={s.promptRow}>
       <div onClick={() => setOpen((o) => !o)} style={s.promptHead}>

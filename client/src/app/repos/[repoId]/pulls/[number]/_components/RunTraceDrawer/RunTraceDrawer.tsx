@@ -4,16 +4,14 @@
    which has client-side Filter-input search). */
 "use client";
 
-import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Drawer, LiveLogStream, Tabs, type LogLine } from "@devdigest/ui";
+import { Button, Drawer, LiveLogStream, Tabs } from "@devdigest/ui";
 import type { FindingRecord } from "@devdigest/shared";
-import { useRunTrace } from "@/lib/hooks/trace";
-import { useRunEvents } from "@/lib/hooks/reviews";
-import { DRAWER_WIDTH, LOG_HEIGHT, TABS } from "./constants";
-import { eventsToLog, traceLog } from "./helpers";
+import { DRAWER_WIDTH, LOG_HEIGHT, RAW_COPIED_MS, TABS } from "./constants";
 import { s } from "./styles";
-import { TraceBody } from "./_components/TraceBody";
+import { TracePanel } from "./_components/TracePanel";
+import { useCopyToClipboard } from "./hooks/useCopyToClipboard";
+import { useRunTraceData } from "./hooks/useRunTraceData";
 
 export interface RunTraceDrawerProps {
   runId: string;
@@ -41,26 +39,9 @@ export function RunTraceDrawer({
   onClose,
 }: RunTraceDrawerProps) {
   const t = useTranslations("runs");
-  const [tab, setTab] = useState<string>(running ? "log" : "trace");
-  const { events, running: liveRunning } = useRunEvents(running ? [runId] : []);
-  // Load the persisted trace once we're not (or no longer) running.
-  const stillRunning = running && liveRunning;
-  const { data: trace, isLoading } = useRunTrace(runId, !stillRunning);
-
-  // Copy the model's raw output to the clipboard (footer button), with a brief
-  // visual confirmation. Disabled until the trace (and its raw output) loads.
-  const [rawCopied, setRawCopied] = useState(false);
-  const copyRaw = () => {
-    if (!trace?.raw_output) return;
-    void navigator.clipboard?.writeText(trace.raw_output);
-    setRawCopied(true);
-    setTimeout(() => setRawCopied(false), 1500);
-  };
-
-  const log: LogLine[] = eventsToLog(events);
-  // When historical, fall back to the trace's persisted log for the Live-log tab.
-  const persistedLog: LogLine[] = traceLog(trace);
-  const shownLog = running ? log : persistedLog;
+  const { tab, setTab, trace, loading, stillRunning, log } = useRunTraceData(runId, running);
+  // Copy the model's raw output (footer button); disabled until the trace loads.
+  const raw = useCopyToClipboard(RAW_COPIED_MS);
 
   const prCtx = prNumber != null ? `${t("drawer.pr", { number: prNumber })} · ` : "";
   const subtitle = `${prCtx}${stillRunning ? t("drawer.running") : t("drawer.completed")}`;
@@ -76,11 +57,11 @@ export function RunTraceDrawer({
           <Button
             kind="secondary"
             size="sm"
-            icon={rawCopied ? "Check" : "Copy"}
-            onClick={copyRaw}
+            icon={raw.copied ? "Check" : "Copy"}
+            onClick={() => trace?.raw_output && raw.copy(trace.raw_output)}
             disabled={!trace?.raw_output}
           >
-            {rawCopied ? t("drawer.copied") : t("drawer.copyRawOutput")}
+            {raw.copied ? t("drawer.copied") : t("drawer.copyRawOutput")}
           </Button>
         </div>
       }
@@ -88,17 +69,9 @@ export function RunTraceDrawer({
       <Tabs tabs={[...TABS]} value={tab} onChange={setTab} pad="0" />
       <div style={s.tabBody}>
         {tab === "trace" ? (
-          isLoading && !trace ? (
-            <div style={s.emptyNote}>
-              {stillRunning ? t("drawer.tracePending") : t("drawer.loadingTrace")}
-            </div>
-          ) : trace ? (
-            <TraceBody trace={trace} findings={findings} />
-          ) : (
-            <div style={s.emptyNote}>{t("drawer.noTrace")}</div>
-          )
+          <TracePanel trace={trace} loading={loading} running={stillRunning} findings={findings} />
         ) : (
-          <LiveLogStream log={shownLog} running={stillRunning} height={LOG_HEIGHT} />
+          <LiveLogStream log={log} running={stillRunning} height={LOG_HEIGHT} />
         )}
       </div>
     </Drawer>
