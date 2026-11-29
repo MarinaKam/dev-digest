@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace } from "@devdigest/shared";
+import { AgentSkillLink, Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace, Skill } from "@devdigest/shared";
 import { makeRepo, makeRepoAccessProblem } from "./repos";
 import { makePull } from "./pulls";
 import { makeRun, makeRunTrace } from "./runs";
+import { makeAgentSkillLink, makeSkill } from "./skills";
 import { makeRepoAccessRefusal } from "./api-errors";
 
 // Bypasses the factories' types, as a stale fixture or a spread would.
@@ -15,6 +16,8 @@ describe("fixture factories", () => {
     ["makePull", () => makePull(), PrMeta],
     ["makeRun", () => makeRun(), RunSummary],
     ["makeRunTrace", () => makeRunTrace(), RunTrace],
+    ["makeSkill", () => makeSkill(), Skill],
+    ["makeAgentSkillLink", () => makeAgentSkillLink(), AgentSkillLink],
   ] as const)("%s builds a value its contract accepts as is", (_name, make, schema) => {
     const value = make();
     expect(schema.strict().parse(value)).toEqual(value);
