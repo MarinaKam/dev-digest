@@ -30,6 +30,16 @@ import {
 
 const NOT_SUPPORTED = 'OpenRouterProvider only implements completeStructured';
 
+/**
+ * An option that would break the attempt loop is rejected, not clamped: a NaN
+ * limit or a negative retry count is a config mistake, and clamping it would
+ * hide the mistake while the provider runs with a value nobody chose.
+ */
+function checkedOption(name: string, value: number, valid: boolean, rule: string): number {
+  if (!valid) throw new RangeError(`OpenRouterProvider: ${name} must be ${rule}, got ${value}`);
+  return value;
+}
+
 export interface OpenRouterProviderOptions {
   /** OpenAI-compatible base URL (default: OpenRouter). */
   baseURL?: string;
@@ -66,9 +76,23 @@ export class OpenRouterProvider implements LLMProvider {
     this.apiKey = apiKey;
     this.baseURL = opts.baseURL ?? 'https://openrouter.ai/api/v1';
     this.estimateCost = opts.estimateCost;
-    this.maxAttempts = opts.maxRetries == null ? DEFAULT_MAX_ATTEMPTS : opts.maxRetries + 1;
-    this.attemptTimeoutMs = opts.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
-    this.retryBackoffMs = opts.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS;
+    const maxRetries = opts.maxRetries ?? DEFAULT_MAX_ATTEMPTS - 1;
+    this.maxAttempts =
+      checkedOption('maxRetries', maxRetries, Number.isInteger(maxRetries) && maxRetries >= 0, 'an integer >= 0') + 1;
+    const attemptTimeoutMs = opts.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
+    this.attemptTimeoutMs = checkedOption(
+      'attemptTimeoutMs',
+      attemptTimeoutMs,
+      Number.isFinite(attemptTimeoutMs) && attemptTimeoutMs > 0,
+      'a finite number > 0',
+    );
+    const retryBackoffMs = opts.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS;
+    this.retryBackoffMs = checkedOption(
+      'retryBackoffMs',
+      retryBackoffMs,
+      Number.isFinite(retryBackoffMs) && retryBackoffMs >= 0,
+      'a finite number >= 0',
+    );
     this.client = new OpenAI({
       apiKey,
       baseURL: this.baseURL,

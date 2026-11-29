@@ -32,12 +32,14 @@ export const DEFAULT_MAP_THRESHOLD_LINES = 400;
 /** Default structured-output reprompt retries (matches REVIEW_MAX_RETRIES). */
 export const DEFAULT_REVIEW_MAX_RETRIES = 2;
 /**
- * Wall-clock budget of one agent's review, all model calls and retries
- * together. Three stalled attempts at the provider's 180 s limit plus backoff
- * take about 9 min, so 12 min lets a single-pass review use every retry and
- * still caps a run well under the 25 min hang that prompted it.
+ * Wall-clock budget of ONE model call (one chunk), its transport retries and
+ * JSON reprompts included. Three stalled attempts at the provider's 180 s
+ * limit plus backoff take about 9 min, so 12 min lets a call use every retry
+ * and still ends well under the 25 min hang that prompted it. Each call gets
+ * its own budget, so a review's limit grows with its calls: a map-reduce
+ * review of 30 files is bounded by 30 x 12 min, not cut at 12 min in all.
  */
-export const DEFAULT_REVIEW_BUDGET_MS = 12 * 60_000;
+export const DEFAULT_CALL_BUDGET_MS = 12 * 60_000;
 
 export type ReviewStrategy = 'auto' | 'single-pass' | 'map-reduce';
 export type ReviewMode = 'single-pass' | 'map-reduce';
@@ -85,7 +87,7 @@ export interface ReviewInput {
   maxRetries?: number;
   /** Override the map-reduce line threshold. */
   mapThresholdLines?: number;
-  /** Override the review's overall time budget (ms). */
+  /** Override the time budget of each model call (ms); see DEFAULT_CALL_BUDGET_MS. */
   budgetMs?: number;
   /**
    * OpenRouter session id — forwarded on every LLM call so all chunks of this
@@ -139,21 +141,32 @@ function attemptLine(a: LlmAttempt): string {
   return `model attempt ${a.attempt}/${a.maxAttempts}: ${a.detail}${a.willRetry ? ', retrying' : ''}`;
 }
 
-export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutcome> {
-  const budgetMs = input.budgetMs ?? DEFAULT_REVIEW_BUDGET_MS;
+/**
+ * Run `call` under a fresh budget of its own. A budget per call, not one for
+ * the whole review, so a map-reduce review's limit scales with its file count.
+ */
+async function withCallBudget<R>(
+  budgetMs: number,
+  label: string,
+  call: (signal: AbortSignal) => Promise<R>,
+): Promise<R> {
   const budget = new AbortController();
   const timer = setTimeout(
-    () => budget.abort(new Error(`Review time budget of ${formatBudget(budgetMs)} used up`)),
+    () =>
+      budget.abort(
+        new Error(`Time budget of ${formatBudget(budgetMs)} for one model call used up (${label})`),
+      ),
     budgetMs,
   );
   try {
-    return await runReview(input, budget.signal);
+    return await call(budget.signal);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function runReview(input: ReviewInput, budget: AbortSignal): Promise<ReviewOutcome> {
+export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutcome> {
+  const budgetMs = input.budgetMs ?? DEFAULT_CALL_BUDGET_MS;
   const threshold = input.mapThresholdLines ?? DEFAULT_MAP_THRESHOLD_LINES;
   const maxRetries = input.maxRetries ?? DEFAULT_REVIEW_MAX_RETRIES;
   const mode = selectMode(input.strategy ?? 'auto', input.diff, threshold);
@@ -195,8 +208,6 @@ async function runReview(input: ReviewInput, budget: AbortSignal): Promise<Revie
   for (const chunk of chunks) {
     // Cancellation checkpoint — stop before the next (expensive) LLM call.
     input.checkCancelled?.();
-    // Budget checkpoint too, for a provider that does not watch `signal`.
-    if (budget.aborted) throw budget.reason;
     // 'map:' prefix only for the map-reduce path (one call per file). In
     // single-pass there is exactly one chunk (the whole diff) — don't mislabel it.
     emit(
@@ -206,16 +217,19 @@ async function runReview(input: ReviewInput, budget: AbortSignal): Promise<Revie
     );
     const a = assemblePrompt({ ...promptParts, diff: chunk.diffText });
     if (mode === 'single-pass') assembly = a.assembly;
-    const res = await input.llm.completeStructured<Review>({
-      model: input.model,
-      schema: ReviewSchema,
-      schemaName: 'Review',
-      messages: a.messages,
-      maxRetries,
-      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-      signal: budget,
-      onAttempt: (a) => emit(a.outcome === 'answered' ? 'info' : 'error', attemptLine(a), a),
-    });
+    const res = await withCallBudget(budgetMs, chunk.label, (signal) =>
+      input.llm.completeStructured<Review>({
+        model: input.model,
+        schema: ReviewSchema,
+        schemaName: 'Review',
+        messages: a.messages,
+        maxRetries,
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        signal,
+        onAttempt: (attempt) =>
+          emit(attempt.outcome === 'answered' ? 'info' : 'error', attemptLine(attempt), attempt),
+      }),
+    );
     tokensIn += res.tokensIn;
     tokensOut += res.tokensOut;
     costUsd = costUsd == null || res.costUsd == null ? null : costUsd + res.costUsd;

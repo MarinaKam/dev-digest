@@ -3,7 +3,14 @@
 "use client";
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PrDetail, PrMeta, Repo, RepoAccessProblem } from "@devdigest/shared";
+import type {
+  PrDetail,
+  PrMeta,
+  Repo,
+  RepoAccessCode,
+  RepoAccessProblem,
+  RepoAccessSource,
+} from "@devdigest/shared";
 import { ApiError, api } from "@/lib/api";
 import { repoKeys } from "./repos";
 
@@ -23,8 +30,23 @@ const PULLS_READ_RETRIES = 1;
 /** The error code of a PR-list read that GitHub refused for this repo (spec 005, rule 8). */
 const REPO_ACCESS_ERROR = "repo_access_problem";
 // Kept in the client: the web app may import only types from @devdigest/shared.
-const ACCESS_CODES: ReadonlySet<string> = new Set(["no_access", "not_found", "auth_failed", "network", "unknown"]);
-const ACCESS_SOURCES: ReadonlySet<string> = new Set(["clone", "pr_sync"]);
+// Exhaustive records, so a code or source added to the contract fails typecheck here.
+const ACCESS_CODES = {
+  no_access: true,
+  not_found: true,
+  auth_failed: true,
+  network: true,
+  unknown: true,
+} as const satisfies Record<RepoAccessCode, true>;
+const ACCESS_SOURCES = { clone: true, pr_sync: true } as const satisfies Record<RepoAccessSource, true>;
+
+function isAccessCode(value: unknown): value is RepoAccessCode {
+  return typeof value === "string" && Object.hasOwn(ACCESS_CODES, value);
+}
+
+function isAccessSource(value: unknown): value is RepoAccessSource {
+  return typeof value === "string" && Object.hasOwn(ACCESS_SOURCES, value);
+}
 
 /** How often to re-read the PR list: fast while any PR has a review running,
     so its row leaves "Reviewing…" by itself; slow otherwise. */
@@ -40,10 +62,8 @@ export function pullsAccessProblem(error: unknown): RepoAccessProblem | null {
   if (!(error instanceof ApiError) || error.code !== REPO_ACCESS_ERROR) return null;
   const details = error.details as Partial<Record<keyof RepoAccessProblem, unknown>> | null | undefined;
   const { code, source, at } = details ?? {};
-  if (typeof code !== "string" || !ACCESS_CODES.has(code)) return null;
-  if (typeof source !== "string" || !ACCESS_SOURCES.has(source)) return null;
-  if (typeof at !== "string") return null;
-  return { code, source, at } as RepoAccessProblem;
+  if (!isAccessCode(code) || !isAccessSource(source) || typeof at !== "string") return null;
+  return { code, source, at };
 }
 
 /** A read GitHub refused is not retried: it would be refused again. */
