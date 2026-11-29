@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { PAGE_INSET_X, SECTION_GAP } from "../../constants";
 
 /** Co-located styles for the repo access banner (spec 005). */
 export const s = {
@@ -6,7 +7,9 @@ export const s = {
     display: "flex",
     gap: 14,
     padding: "18px 20px",
-    marginBottom: 16,
+    // Same inset and gap as the table card below it; the vertical margins
+    // collapse with the card's, so header -> banner -> card is SECTION_GAP apart.
+    margin: `${SECTION_GAP}px ${PAGE_INSET_X}px`,
     borderRadius: 8,
     border: "1px solid var(--warn)",
     background: "var(--warn-bg)",

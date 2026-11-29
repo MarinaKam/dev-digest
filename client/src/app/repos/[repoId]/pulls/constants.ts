@@ -23,6 +23,11 @@ export const SIZE_COLOR: Record<string, string> = {
   L: "var(--crit)",
 };
 
+/** Horizontal inset of every block on the page (header, banner, table card), px. */
+export const PAGE_INSET_X = 32;
+/** Vertical gap between the page header and the blocks below it, px. */
+export const SECTION_GAP = 14;
+
 /** Grid template for both the header row and PR rows. */
 export const GRID = "1fr 132px 92px 60px 104px 132px 84px 78px";
 
