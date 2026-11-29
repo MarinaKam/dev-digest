@@ -94,6 +94,15 @@ describe("SkillsView", () => {
     expect(setParam).toHaveBeenCalledWith("skill", "sk2");
   });
 
+  it("keeps the open skill when another skill is deleted from its card", () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    skillsState.data = [SKILL, SECOND];
+    params.set("skill", "sk2");
+    renderWithIntl(<SkillsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete edge-case-coverage" }));
+    expect(setParam).not.toHaveBeenCalled();
+  });
+
   it("clears the selection after the last skill is deleted", () => {
     skillsState.data = [SKILL];
     renderWithIntl(<SkillsView />);
