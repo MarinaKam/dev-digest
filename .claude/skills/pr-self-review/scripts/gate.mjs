@@ -23,6 +23,7 @@ import {
   isSuppressed,
   mirrorCounterpart,
   overrideReason,
+  readToolCall,
   reviewPlan,
   validateReview,
 } from './lib.mjs';
@@ -332,23 +333,27 @@ function deny(action, reason) {
   return EXIT_DENY_HOOK;
 }
 
+/** A tool call the hook cannot read is blocked: the gate cannot tell whether it pushes. */
+function denyUnreadable(reason) {
+  process.stderr.write(`pr-self-review gate: the call is blocked because the gate cannot read this tool call (${reason}).\n`);
+  return EXIT_DENY_HOOK;
+}
+
 /**
  * The PreToolUse hook. Lets every command through except a push, a pull request creation
- * and a pull request merge, which need a passing verdict for the committed change.
+ * and a pull request merge, which need a passing verdict for the committed change. It fails
+ * closed: a tool call it cannot read, or a guarded command outside a repository, is blocked.
  */
 function runHook(stdin) {
-  let call;
-  try {
-    call = JSON.parse(stdin);
-  } catch {
-    return 0;
-  }
-  const action = guardedAction(call?.tool_input?.command);
+  const call = readToolCall(stdin);
+  if (call.deny) return denyUnreadable(call.deny);
+  if (call.allow) return 0;
+  const action = guardedAction(call.command);
   if (!action) return 0;
   const root = tryGit(call.cwd || process.cwd(), ['rev-parse', '--show-toplevel']);
-  if (!root) return 0;
+  if (!root) return deny(action, 'The gate cannot find the git repository this command runs in.');
   try {
-    const reason = overrideReason(call.tool_input.command, process.env);
+    const reason = overrideReason(call.command, process.env);
     if (reason) {
       logOverride(root, action, reason);
       return 0;
@@ -362,7 +367,8 @@ function runHook(stdin) {
 
 function main() {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'hook') return runHook(readFileSync(0, 'utf8'));
+  // Claude Code reads only 0 (allow) and 2 (block); anything else would let the call run.
+  if (command === 'hook') return runHook(readFileSync(0, 'utf8')) === 0 ? 0 : EXIT_DENY_HOOK;
   const root = tryGit(process.cwd(), ['rev-parse', '--show-toplevel']);
   if (!root) throw new Error('Not inside a git repository.');
   if (command === 'scope') return runScope(root, args);
@@ -375,5 +381,5 @@ try {
   process.exitCode = main();
 } catch (error) {
   process.stderr.write(`pr-self-review: ${error.message}\n`);
-  process.exitCode = 1;
+  process.exitCode = process.argv[2] === 'hook' ? EXIT_DENY_HOOK : 1;
 }

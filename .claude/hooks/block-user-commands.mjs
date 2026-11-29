@@ -6,6 +6,14 @@
 // Each shell segment (split on ; && || | newlines and $( / backticks) is
 // checked by its first word, so `grep "rm -rf"` or `echo cp` are not blocked.
 // The one exception is scripts/demo-reset-conventions.sh (agent may run it).
+// It fails closed: a tool call it cannot read, or a crash of the hook, blocks the call.
+//
+// Known limit (by design, same as the pr-self-review gate): it does not parse
+// shell, so a command hidden by its spelling passes — quoted or escaped words
+// ("rm", \rm, git "reset"), a line continuation, `bash -c "…"`, `eval`, or a
+// command held in a variable. It guards against an agent's mistake, not an
+// agent that hides a command on purpose; a full shell lexer would also block
+// ordinary commands such as `git commit -m "$(cat <<EOF …)"`.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -109,30 +117,71 @@ export function blockedReason(command) {
   return null;
 }
 
-function main() {
-  let input;
+// Tools whose `command` is a shell line. Claude Code also runs a `Bash` matcher for Monitor.
+// Same reading as readToolCall in the pr-self-review skill's lib.mjs; keep the two in step.
+const SHELL_TOOLS = new Set(['bash', 'monitor']);
+const PLAIN_TOOL_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reads the PreToolUse payload and fails closed: `{ command }` to classify, `{ allow: true }`
+ * for a tool that is clearly not a shell and has no command, `{ unreadable: reason }` else.
+ * A string `command` is classified whatever the tool name says (`bash`, ` Bash`, `Edit`).
+ */
+function readToolCall(stdin) {
+  let call;
   try {
-    input = JSON.parse(readFileSync(0, 'utf8'));
+    call = JSON.parse(stdin);
   } catch {
-    return; // not our payload: let the call through
+    return { unreadable: 'the tool call is not valid JSON' };
   }
-  const command = input?.tool_input?.command;
-  if (typeof command !== 'string') return;
-  const reason = blockedReason(command);
-  if (!reason) return;
+  if (!isPlainObject(call)) return { unreadable: 'the tool call is not a JSON object' };
+  const name = call.tool_name;
+  if (typeof name !== 'string' || name === '') return { unreadable: 'the tool call has no tool name' };
+  if (!isPlainObject(call.tool_input)) return { unreadable: 'the tool call has no tool input' };
+  const { command } = call.tool_input;
+  if (typeof command === 'string') return { command };
+  if (command !== undefined) return { unreadable: 'the command is not a string' };
+  const shellLike = !PLAIN_TOOL_NAME.test(name) || SHELL_TOOLS.has(name.toLowerCase());
+  return shellLike ? { unreadable: 'the shell call has no command' } : { allow: true };
+}
+
+function writeDeny(reason) {
   process.stdout.write(
     JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason:
-          `Blocked: ${reason}. In this project the user runs this command herself ` +
-          '(file-system writes, destructive git, installs). Do not retry or work around it: ' +
-          'give her the exact command with a one-line description and wait for her output. ' +
-          'Use the Write/Edit tools for file content.',
-      },
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
     }),
   );
 }
 
-main();
+function userOnlyReason(reason) {
+  return (
+    `Blocked: ${reason}. In this project the user runs this command herself ` +
+    '(file-system writes, destructive git, installs). Do not retry or work around it: ' +
+    'give her the exact command with a one-line description and wait for her output. ' +
+    'Use the Write/Edit tools for file content.'
+  );
+}
+
+function main() {
+  const call = readToolCall(readFileSync(0, 'utf8'));
+  if (call.allow) return;
+  if (call.unreadable) {
+    writeDeny(`Blocked: the user-only command guard cannot read this tool call (${call.unreadable}).`);
+    return;
+  }
+  const reason = blockedReason(call.command);
+  if (reason) writeDeny(userOnlyReason(reason));
+}
+
+// Any exception blocks the call: exit 2 is a block for Claude Code, every other non-zero
+// exit would let the call run.
+try {
+  main();
+} catch (error) {
+  process.stderr.write(`user-only command guard failed (${error?.message}); the command is blocked.\n`);
+  process.exitCode = 2;
+}

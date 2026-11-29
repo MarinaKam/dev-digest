@@ -7,4 +7,13 @@
 #
 # Only a push, a pull request creation and a pull request merge are checked: they need a
 # passing self-review recorded for the exact committed change. The decision is in gate.mjs.
-exec node "$(dirname "${BASH_SOURCE[0]}")/gate.mjs" hook
+#
+# Any other exit is a non-blocking error for Claude Code, so the call would run. A crash,
+# a missing gate.mjs or a syntax error must block instead: only 0 and 2 pass through.
+node "$(dirname "${BASH_SOURCE[0]}")/gate.mjs" hook
+status=$?
+if [ "$status" -eq 0 ] || [ "$status" -eq 2 ]; then
+  exit "$status"
+fi
+echo "pr-self-review gate failed (exit $status); the command is blocked. Tell the user the gate is broken." >&2
+exit 2

@@ -111,8 +111,12 @@ test('the hook lets unguarded commands through', (t) => {
   const repo = makeRepo(t);
   assert.equal(hook(repo, 'git status').status, 0);
   assert.equal(hook(repo, 'git stash push -m wip').status, 0);
-  assert.equal(gate(repo, ['hook'], JSON.stringify({ tool_name: 'Bash', tool_input: {} })).status, 0);
-  assert.equal(gate(repo, ['hook'], 'not json').status, 0);
+});
+
+test('the hook blocks a tool call it cannot read (it used to let it through)', (t) => {
+  const repo = makeRepo(t);
+  assert.equal(gate(repo, ['hook'], JSON.stringify({ tool_name: 'Bash', tool_input: {} })).status, 2);
+  assert.equal(gate(repo, ['hook'], 'not json').status, 2);
 });
 
 test('a broken verdict file or a broken config keeps the gate closed', (t) => {
