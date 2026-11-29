@@ -26,6 +26,16 @@ describe("useCopyToClipboard", () => {
     expect(result.current.copied).toBe(false);
   });
 
+  it("unmounting while copied: the pending reset runs without an error", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, unmount } = renderHook(() => useCopyToClipboard(1500));
+    act(() => result.current.copy("raw output"));
+    unmount();
+    expect(() => vi.runAllTimers()).not.toThrow();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   it("does not throw where the browser offers no clipboard", () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
     const { result } = renderHook(() => useCopyToClipboard(100));
