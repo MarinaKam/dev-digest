@@ -9,7 +9,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Badge } from "@devdigest/ui";
 import type { ReviewRecord, RunSummary, Verdict } from "@devdigest/shared";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateTime } from "@/utils/format-date";
 import { useDeleteReview } from "@/lib/hooks/reviews";
 import { completedRunCost } from "../../../helpers";
 import { FindingsPanel } from "../FindingsPanel";

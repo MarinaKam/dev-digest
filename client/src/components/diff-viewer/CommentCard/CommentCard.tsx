@@ -5,7 +5,7 @@
 import { useTranslations } from "next-intl";
 import { Icon, Card, Avatar, Markdown } from "@devdigest/ui";
 import type { PrReviewComment } from "@devdigest/shared";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateTime } from "@/utils/format-date";
 import { cs, s } from "../styles";
 
 interface CommentCardProps {
