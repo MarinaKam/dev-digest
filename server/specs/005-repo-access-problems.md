@@ -15,7 +15,7 @@ Nothing said that the repository is unreachable, why, or what to do.
 
 | Screen | Place | Shows |
 |---|---|---|
-| Pull Requests of the repo | in place of the PR table, its toolbar and the "N open · N need review" counts | a banner: what happened, why, what to do, **Retry** and **Open Settings** |
+| Pull Requests of the repo | in place of the PR table, its toolbar and the "N open · N need review" counts (rule 8) | a banner: what happened, why, what to do, **Retry** and **Open Settings** |
 | Repo switcher | subtitle of the active repo | `main · ⚠ <short label>` in the warning colour, instead of `synced` / `not synced` |
 | Repo switcher menu | right side of the repo's row | the same short label |
 
@@ -59,23 +59,36 @@ Nothing said that the repository is unreachable, why, or what to do.
    `running` → `cloning`, `done` → `ready`, `failed` → `failed`. A repo with no
    clone job is `ready` when it has a clone path, otherwise `none` (seeded demo
    repos; nothing is in flight, so nothing to wait for).
-8. **While `access_problem` is set, the Pull Requests page shows the banner
-   and hides the stored PRs**: no table, filters or toolbar, no
-   "N open · N need review" counts, and no "Pull Requests" badge in the
-   sidebar for that repo. The banner says the pull requests will show again
-   once GitHub access works. This is UI only: the PRs and their review history
-   stay in the database and `GET /repos/:id/pulls` is unchanged. Banner and
-   list derive their visibility from the one field, `access_problem` on the
-   repos query, so they swap in the same render: the list is never shown under
-   the banner, and the page is never without both. When access works again
-   (rules 5 and 12) the repos re-read that follows the PR-list read (rule 10)
-   clears the problem and the list comes back by itself.
+8. **One response decides between the banner and the list.** When the
+   PR-list sync fails with an access code (`no_access`, `not_found`,
+   `auth_failed`), `GET /repos/:id/pulls` lists nothing: it records the sync
+   problem (rule 5) and answers `424` with
+   `{ error: { code: 'repo_access_problem', message, details: { code, source:
+   'pr_sync', at } } }`, where `at` is the `sync_problem_at` just stored. The
+   Pull Requests page then shows the banner in place of the table, its toolbar
+   and the "N open · N need review" counts; the banner says the pull requests
+   will show again once GitHub access works, and the sidebar "Pull Requests"
+   badge is hidden. A `network` or `unknown` failure is passing: the stored PRs
+   are served with `200` as before. With no GitHub token at all nothing is
+   synced and the stored PRs are served. The stored PRs and their review
+   history stay in the database either way; the next working read lists them
+   again by itself (rules 5 and 12).
+   On the page, a `pr_sync` problem comes only from that response, never from
+   the repos query: the response is checked before the data, because after a
+   refused re-read the query still holds the last list. A `clone` problem on
+   the repo DTO is shown from the repos query, as nothing else reports it: in
+   place of the list when the read was refused too (its code is the more
+   specific one, rule 6), and above the list when the read worked, since that
+   list is fresh. A refused read is not retried by the client.
 9. **Retry** calls `POST /repos/:id/refresh` (re-enqueues the clone), then the
    repos list and the PR list are read again. While `clone_status` is
    `pending` or `cloning` the repos list is re-read every 3 seconds, so the
    banner goes away or changes without a reload.
-10. **After every PR-list read the repos list is read again**, because that
-    read is what records or clears a sync problem.
+10. **The repo switcher follows the PR-list read without a second read.** A
+    refused read writes its problem onto the repo in the client's repos cache.
+    A working read re-reads the repos only when the cached repo shows a
+    problem, because the server has cleared it and may have enqueued a clone
+    (rule 12). Both happen inside the PR-list query, not in an effect.
 11. **No token value, no URL with credentials, no git output reaches the
     client.** Only the code and the time.
 12. **A GitHub call that works retries a stale failed clone, once.** When the
@@ -130,7 +143,11 @@ retry."; for `network` and `unknown`, "Retry in a moment."
 not to one PR, and it must reach the switcher on every screen, not only the PR
 list. The PR list contract (`PrMeta[]`) stays as it is: a wrapper object would
 break every caller, and a response header would be invisible to the repos
-query that the switcher reads. The clone state needs no new storage: the
+query that the switcher reads. A refused sync is an error response instead
+(rule 8): `424 Failed Dependency`, because the request and the server are fine
+and the GitHub call it depends on failed. Not `5xx`, which says the server
+broke and which the web app toasts; not `409`, a conflict with the resource's
+own state. The clone state needs no new storage: the
 `jobs` table already holds the latest clone job and its redacted error. The
 PR-sync outcome is not a job and nothing stores it, so the `repos` table gets
 two nullable columns, `sync_problem` (the code) and `sync_problem_at`, written
@@ -159,8 +176,14 @@ jobs of repo-intel.
   boot today.
 - A sync problem is recorded only by the PR-list read (`GET /repos/:id/pulls`),
   not by `POST /repos/:id/poll`, whose error already reaches its caller.
-- Rule 10 runs on the Pull Requests page only. On other screens the switcher
-  warning refreshes when the window regains focus or after a retry.
+- Rule 10 runs wherever the PR list is read (the Pull Requests page, the PR
+  detail page and the app shell, for the active repo). The switcher warning of
+  another repo refreshes on the next repos read.
+- A passing (`network`, `unknown`) sync problem shows in the switcher only
+  after a repos read; the Pull Requests page shows no banner for it and lists
+  the stored PRs.
+- The PR detail page reads the list too; after a refused read it keeps the
+  last list the query holds. The page itself is out of scope.
 - While a clone is in flight Retry is disabled, so a clone job stuck in
   `running` (first limit) also keeps Retry disabled. The list toolbar's
   Refresh is hidden with the list (rule 8), so the page has no other retry

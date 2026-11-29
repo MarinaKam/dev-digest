@@ -170,26 +170,109 @@ d('repo access problems on the repo DTO', () => {
     await app.close();
   });
 
-  it('a PR sync that GitHub answers 404 keeps the PR list contract and marks the repo', async () => {
+  async function insertPull(repoId: string) {
+    await pg.handle.db.insert(t.pullRequests).values({
+      workspaceId,
+      repoId,
+      number: 7,
+      title: 'Stored title',
+      author: 'author',
+      branch: 'feat/x',
+      base: 'main',
+      headSha: 'deadbeef',
+      status: 'open',
+    });
+  }
+
+  async function storedPullCount(repoId: string): Promise<number> {
+    const rows = await pg.handle.db.execute<{ count: number }>(
+      sql`select count(*)::int as count from pull_requests where repo_id = ${repoId}`,
+    );
+    return Number([...rows][0]?.count ?? 0);
+  }
+
+  async function syncProblemOf(repoId: string) {
+    const [row] = await pg.handle.db
+      .select({ code: t.repos.syncProblem, at: t.repos.syncProblemAt })
+      .from(t.repos)
+      .where(sql`${t.repos.id} = ${repoId}`);
+    return row;
+  }
+
+  // Spec 005, rule 8: one response decides between the banner and the list.
+  it.each([
+    [404, 'not_found'],
+    [403, 'no_access'],
+    [401, 'auth_failed'],
+  ] as const)(
+    'a PR sync that GitHub answers %i lists nothing and says %s, and keeps the stored PRs',
+    async (status, code) => {
+      const app = await makeApp(githubFailingWith(status));
+      const repo = await insertRepo();
+      await insertPull(repo.id);
+
+      const res = await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+
+      expect(res.statusCode).toBe(424);
+      const body = res.json() as { error: { code: string; details: unknown } };
+      expect(body.error.code).toBe('repo_access_problem');
+      expect(body.error.details).toEqual({
+        code,
+        source: 'pr_sync',
+        at: expect.any(String),
+      });
+      expect(res.body).not.toContain('Stored title');
+      expect(res.body).not.toContain(`GitHub said ${status}`);
+      expect(await storedPullCount(repo.id)).toBe(1);
+      const recorded = await syncProblemOf(repo.id);
+      expect(recorded?.code).toBe(code);
+      expect(recorded?.at?.toISOString()).toBe((body.error.details as { at: string }).at);
+      const { repos } = await listRepos(app);
+      expect(repos.find((r) => r.id === repo.id)?.access_problem).toMatchObject({
+        code,
+        source: 'pr_sync',
+      });
+      await app.close();
+    },
+  );
+
+  it.each([500, 429])(
+    'a PR sync that fails for a passing reason (%i) still serves the stored PRs',
+    async (status) => {
+      const app = await makeApp(githubFailingWith(status));
+      const repo = await insertRepo();
+      await insertPull(repo.id);
+
+      const res = await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as { title: string }[]).map((p) => p.title)).toEqual(['Stored title']);
+      expect((await syncProblemOf(repo.id))?.code).toBe(status === 500 ? 'network' : 'unknown');
+      await app.close();
+    },
+  );
+
+  it('a sync that works again lists the PRs and clears the problem', async () => {
     const failing = await makeApp(githubFailingWith(404));
     const repo = await insertRepo();
-
-    const pulls = await failing.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
-
-    expect(pulls.statusCode).toBe(200);
-    expect(pulls.json()).toEqual([]);
-    const { repos } = await listRepos(failing);
-    expect(repos.find((r) => r.id === repo.id)?.access_problem).toMatchObject({
-      code: 'not_found',
-      source: 'pr_sync',
-    });
+    await insertPull(repo.id);
+    await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_403);
+    expect((await failing.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` })).statusCode).toBe(
+      424,
+    );
     await failing.close();
 
-    // A sync that works again clears it.
     const working = await makeApp();
-    await working.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+    const res = await working.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { title: string }[]).map((p) => p.title)).toContain('Stored title');
+    expect((await syncProblemOf(repo.id))?.code).toBeNull();
+    // Rule 12 still runs: the access-type clone failure is retried once.
+    expect(await cloneJobCount(repo.id)).toBe(2);
     const after = await listRepos(working);
     expect(after.repos.find((r) => r.id === repo.id)?.access_problem).toBeNull();
+    await working.container.jobs.onIdle();
     await working.close();
   });
 

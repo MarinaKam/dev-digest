@@ -26,6 +26,18 @@ const GIT_PATTERNS: readonly [RegExp, RepoAccessCode][] = [
 const NETWORK_ERROR_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN']);
 const NETWORK_MESSAGE = /fetch failed|timed out|socket hang up|getaddrinfo|network/i;
 
+/**
+ * Codes that say the token cannot reach this repository, as opposed to a
+ * passing failure (`network`, `unknown`). A clone that failed with one is
+ * retried once a GitHub call works (rule 12); a PR-list sync that fails with
+ * one lists nothing (rule 8).
+ */
+const ACCESS_CODES: ReadonlySet<RepoAccessCode> = new Set(['no_access', 'not_found', 'auth_failed']);
+
+export function isAccessCode(code: RepoAccessCode): boolean {
+  return ACCESS_CODES.has(code);
+}
+
 /** Most specific first: when two sources disagree, the earlier code wins. */
 const SPECIFICITY: readonly RepoAccessCode[] = [
   'auth_failed',

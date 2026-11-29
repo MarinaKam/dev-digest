@@ -85,9 +85,14 @@ export class RepoRepository {
 
   /**
    * Record the outcome of a PR-list sync from GitHub (spec 005): a code when it
-   * failed, null when it worked. A success writes only when a problem is stored.
+   * failed, seen at `at`; null when it worked. A success writes only when a
+   * problem is stored.
    */
-  async setSyncProblem(repoId: string, code: RepoAccessCode | null): Promise<void> {
+  async setSyncProblem(
+    repoId: string,
+    code: RepoAccessCode | null,
+    at: Date = new Date(),
+  ): Promise<void> {
     if (code === null) {
       await this.db
         .update(t.repos)
@@ -97,7 +102,7 @@ export class RepoRepository {
     }
     await this.db
       .update(t.repos)
-      .set({ syncProblem: code, syncProblemAt: new Date() })
+      .set({ syncProblem: code, syncProblemAt: at })
       .where(eq(t.repos.id, repoId));
   }
 

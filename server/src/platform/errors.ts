@@ -40,6 +40,20 @@ export class PayloadTooLargeError extends AppError {
   }
 }
 
+/**
+ * GitHub answered, but refuses this repository to the configured token
+ * (spec 005, rule 8). 424 Failed Dependency: the request is fine and the server
+ * is fine; it depends on a GitHub call that failed. Not 5xx, which says the
+ * server broke and which the web app toasts; not 409, which is a conflict with
+ * the resource's own state. `details` carries the access problem
+ * `{ code, source, at }` and nothing GitHub said.
+ */
+export class RepoAccessError extends AppError {
+  constructor(message: string, details?: unknown) {
+    super('repo_access_problem', message, 424, details);
+  }
+}
+
 export class ExternalServiceError extends AppError {
   constructor(message: string, details?: unknown) {
     super('external_service_error', message, 502, details);

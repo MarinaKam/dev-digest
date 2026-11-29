@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   classifyGitError,
   classifyGitHubError,
+  isAccessCode,
   pickAccessProblem,
 } from '../src/modules/_shared/repo-access.js';
 import { cloneStatusOf, shouldRetryCloneOnAccess, toRepoDto } from '../src/modules/repos/helpers.js';
@@ -53,6 +54,14 @@ describe('classifyGitHubError', () => {
     ['a string, not an error', 'unknown'],
   ] as const)('classifies %s as %s', (err, code) => {
     expect(classifyGitHubError(err)).toBe(code);
+  });
+});
+
+describe('isAccessCode', () => {
+  it('names the codes that say the token cannot reach the repo, not passing failures', () => {
+    expect((['no_access', 'not_found', 'auth_failed'] as const).every(isAccessCode)).toBe(true);
+    expect(isAccessCode('network')).toBe(false);
+    expect(isAccessCode('unknown')).toBe(false);
   });
 });
 
