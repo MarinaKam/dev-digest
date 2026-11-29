@@ -6,18 +6,23 @@ import type { Skill } from "@devdigest/shared";
 import { SkillTypeBadge } from "@/components/skill-type";
 import { useUpdateSkill } from "@/lib/hooks/skills";
 import { typeColor } from "../helpers";
+import { useConfirmDeleteSkill } from "./hooks/useConfirmDeleteSkill";
 import { s } from "./styles";
 
 interface SkillCardProps {
   skill: Skill;
   active?: boolean;
   onSelect: (id: string) => void;
+  /** Called after the skill was deleted from its card. */
+  onDeleted: (id: string) => void;
 }
 
-/** One skill in the list: type icon, name, enabled toggle, description, type, source, agents. */
-export function SkillCard({ skill, active, onSelect }: SkillCardProps) {
+/** One skill in the list: type icon, name, enabled toggle, delete, description, type, source, version, agents. */
+export function SkillCard({ skill, active, onSelect, onDeleted }: SkillCardProps) {
   const t = useTranslations("skills");
   const update = useUpdateSkill();
+  const { confirmDelete, pending } = useConfirmDeleteSkill(skill, onDeleted);
+  const deleteLabel = t("card.deleteLabel", { name: skill.name });
 
   return (
     <div style={s.card(!!active, skill.enabled)}>
@@ -48,11 +53,24 @@ export function SkillCard({ skill, active, onSelect }: SkillCardProps) {
               size={14}
             />
           </label>
+          <button
+            type="button"
+            onClick={confirmDelete}
+            disabled={pending}
+            title={deleteLabel}
+            aria-label={deleteLabel}
+            style={s.deleteButton(pending)}
+          >
+            <Icon.Trash size={14} />
+          </button>
         </div>
         <div style={s.description}>{skill.description}</div>
         <div style={s.metaRow}>
           <SkillTypeBadge type={skill.type} label={t(`card.type.${skill.type}`)} />
           <span style={s.metaText}>{t(`card.source.${skill.source}`)}</span>
+          <span className="mono" style={s.metaText}>
+            {t("card.version", { version: skill.version })}
+          </span>
           <span className="tnum" style={s.metaText}>
             {t("card.agents", { count: skill.used_by.length })}
           </span>

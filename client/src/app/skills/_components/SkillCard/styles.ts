@@ -24,6 +24,15 @@ export const s = {
   /** Content above the select button; clicks fall through to it. */
   content: { position: "relative", pointerEvents: "none" } satisfies CSSProperties,
   toggle: { pointerEvents: "auto", display: "flex" } satisfies CSSProperties,
+  deleteButton: (pending: boolean): CSSProperties => ({
+    pointerEvents: "auto",
+    background: "none",
+    border: "none",
+    cursor: pending ? "not-allowed" : "pointer",
+    color: "var(--text-muted)",
+    display: "inline-flex",
+    padding: 4,
+  }),
   /** Read by screen readers, not shown. */
   visuallyHidden: {
     position: "absolute",

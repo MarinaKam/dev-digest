@@ -18,6 +18,10 @@ vi.mock("@/lib/query-params", () => ({
 vi.mock("@/lib/hooks/skills", () => ({
   useSkills: () => ({ ...skillsState, refetch: vi.fn() }),
   useUpdateSkill: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteSkill: () => ({
+    mutate: (_id: string, opts?: { onSuccess?: () => void }) => opts?.onSuccess?.(),
+    isPending: false,
+  }),
 }));
 vi.mock("@/components/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -45,6 +49,7 @@ afterEach(() => {
   skillsState.data = undefined;
   skillsState.isLoading = false;
   skillsState.isError = false;
+  vi.restoreAllMocks();
 });
 
 describe("SkillsView", () => {
@@ -79,6 +84,23 @@ describe("SkillsView", () => {
     renderWithIntl(<SkillsView />);
     fireEvent.click(screen.getByRole("button", { name: "mock delete" }));
     expect(setParam).toHaveBeenCalledWith("skill", "sk2");
+  });
+
+  it("selects another skill after the open one is deleted from its card", () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    skillsState.data = [SKILL, SECOND];
+    renderWithIntl(<SkillsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete edge-case-coverage" }));
+    expect(setParam).toHaveBeenCalledWith("skill", "sk2");
+  });
+
+  it("keeps the open skill when another skill is deleted from its card", () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    skillsState.data = [SKILL, SECOND];
+    params.set("skill", "sk2");
+    renderWithIntl(<SkillsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete edge-case-coverage" }));
+    expect(setParam).not.toHaveBeenCalled();
   });
 
   it("clears the selection after the last skill is deleted", () => {

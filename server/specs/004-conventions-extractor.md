@@ -196,6 +196,11 @@ workspace's repo or convention is a 404.
 The API Contract Reviewer agent and its two skills leave the seed; the
 homework builds that agent in the UI from four skills.
 
+Follow-up after the homework review: the seed creates that agent again, now
+with the homework's prompt and its four skills (`breaking-change`,
+`response-schema`, `semver-discipline`, `deprecation-policy`), the same way as
+the Test Quality Reviewer: skipped when an agent of that name exists.
+
 ## Tests
 
 - Unit: snippet matching and ranges, path checks, rule normalisation, prompt

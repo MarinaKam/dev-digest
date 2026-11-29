@@ -25,6 +25,8 @@
   "card": {
     "agents": "{count, plural, one {# agent} other {# agents}}",
     "enabledLabel": "Enabled: {name}",
+    "version": "v{version}",
+    "deleteLabel": "Delete {name}",
     "type": {
       "rubric": "rubric",
       "convention": "convention",

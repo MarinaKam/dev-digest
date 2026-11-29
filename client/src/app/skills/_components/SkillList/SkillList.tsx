@@ -14,10 +14,12 @@ interface SkillListProps {
   onSelect: (id: string) => void;
   onCreate: () => void;
   onImport: () => void;
+  /** Called after a skill was deleted from its card. */
+  onDeleted: (id: string) => void;
 }
 
 /** The skill list beside the editor: search, add menu, one card per skill. */
-export function SkillList({ activeId, onSelect, onCreate, onImport }: SkillListProps) {
+export function SkillList({ activeId, onSelect, onCreate, onImport, onDeleted }: SkillListProps) {
   const t = useTranslations("skills");
   const { data: skills, isLoading, isError, refetch } = useSkills();
   const [search, setSearch] = useState("");
@@ -75,7 +77,13 @@ export function SkillList({ activeId, onSelect, onCreate, onImport }: SkillListP
         )}
         {noMatch && <EmptyState icon="Search" title={t("page.noMatch.title")} body={t("page.noMatch.body")} />}
         {visible.map((skill) => (
-          <SkillCard key={skill.id} skill={skill} active={skill.id === activeId} onSelect={onSelect} />
+          <SkillCard
+            key={skill.id}
+            skill={skill}
+            active={skill.id === activeId}
+            onSelect={onSelect}
+            onDeleted={onDeleted}
+          />
         ))}
       </div>
     </div>

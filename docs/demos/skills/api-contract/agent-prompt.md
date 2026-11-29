@@ -1,7 +1,11 @@
 # API Contract Reviewer — agent setup (L02 homework)
 
-Created by hand in the UI (**Agents → Add Agent → Create from scratch**), not by
-the seed. The prompt is deliberately generic: it names the job and the output
+Built by hand in the UI for the homework (**Agents → Add Agent → Create from
+scratch**). Since the mentor's follow-up the seed creates the same agent and its
+four skills (`server/src/db/seed-skills-api-contract.ts`, kept equal to these
+files by `server/test/seed-skills-api-contract.test.ts`); a workspace that
+already has an agent of this name keeps its own. The prompt is deliberately
+generic: it names the job and the output
 rules, and says nothing about what counts as a breaking change. That knowledge
 lives in the four linked skills, so a run without skills and a run with them
 show what the skills add.

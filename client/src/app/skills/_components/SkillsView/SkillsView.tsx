@@ -32,6 +32,10 @@ export function SkillsView() {
   const select = (id: string) => query.set(SKILL_PARAM, id);
   // After a delete the list may still hold the deleted skill: pick another one.
   const afterDelete = (id: string) => query.set(SKILL_PARAM, skills?.find((skill) => skill.id !== id)?.id ?? null);
+  // A card can delete any skill: only deleting the open one moves the editor (unsaved edits stay).
+  const afterCardDelete = (id: string) => {
+    if (id === activeId) afterDelete(id);
+  };
 
   // The list pane shows the error and the empty state (with its call to
   // action); the editor pane stays blank then instead of repeating them.
@@ -62,6 +66,7 @@ export function SkillsView() {
           onSelect={select}
           onCreate={() => setModal("create")}
           onImport={() => setModal("import")}
+          onDeleted={afterCardDelete}
         />
         {editor}
       </div>
