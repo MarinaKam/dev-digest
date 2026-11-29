@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { pgTable, uuid, text, integer, boolean, jsonb, timestamp, index } from 'drizzle-orm/pg-core';
 import { workspaces } from './core';
 
@@ -23,7 +24,16 @@ export const jobs = pgTable(
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     error: text('error'),
   },
-  (t) => ({ statusIdx: index('jobs_status_idx').on(t.status) }),
+  (t) => ({
+    statusIdx: index('jobs_status_idx').on(t.status),
+    // JobsRepository.latestByRepo: DISTINCT ON (payload->>'repoId'), newest first.
+    latestByRepoIdx: index('jobs_ws_kind_repo_scheduled_idx').on(
+      t.workspaceId,
+      t.kind,
+      sql`(${t.payload}->>'repoId')`,
+      t.scheduledAt.desc(),
+    ),
+  }),
 );
 
 export const installedPlugins = pgTable('installed_plugins', {

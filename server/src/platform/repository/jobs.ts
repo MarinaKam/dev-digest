@@ -60,7 +60,8 @@ export class JobsRepository implements JobStore {
       })
       .from(t.jobs)
       .where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.kind, kind)))
-      .orderBy(repoId, desc(t.jobs.scheduledAt), desc(t.jobs.id));
+      // `nulls last` matches the index (jobs_ws_kind_repo_scheduled_idx); scheduled_at is never null.
+      .orderBy(repoId, sql`${t.jobs.scheduledAt} desc nulls last`, desc(t.jobs.id));
     return rows
       .filter((row) => typeof row.repoId === 'string')
       .map((row) => ({
