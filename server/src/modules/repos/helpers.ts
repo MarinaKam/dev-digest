@@ -1,11 +1,8 @@
-import { type Repo } from '@devdigest/shared';
+import type { Repo, RepoAccessProblem, RepoCloneStatus } from '@devdigest/shared';
 import { AppError } from '../../platform/errors.js';
-import {
-  GITHUB_URL_REGEX,
-  GIT_TOKEN_USERNAME,
-  GITHUB_HTTPS_HOST,
-} from './constants.js';
-import type { RepoRecord } from './types.js';
+import { classifyGitError, isAccessCode, pickAccessProblem } from '../_shared/repo-access.js';
+import { ACCESS_RESTORED_TRIGGER, GITHUB_URL_REGEX } from './constants.js';
+import type { CloneAttempt, RepoRecord } from './types.js';
 
 /**
  * F1 — repos pure helpers (extracted from routes.ts; no behaviour change).
@@ -22,26 +19,54 @@ export function parseRepoUrl(url: string): { owner: string; name: string } {
   return { owner: match[1], name: match[2] };
 }
 
-/**
- * Embed a token into an https github.com URL so private clones authenticate
- * non-interactively. SSH/non-GitHub URLs are left untouched.
- */
-export function withGitHubToken(url: string, token: string): string {
-  try {
-    const u = new URL(url);
-    if (u.protocol === 'https:' && u.hostname === GITHUB_HTTPS_HOST) {
-      u.username = GIT_TOKEN_USERNAME;
-      u.password = token;
-      return u.toString();
-    }
-  } catch {
-    /* non-URL (e.g. git@github.com:...) — leave as-is */
-  }
-  return url;
+const CLONE_STATUS: Record<CloneAttempt['status'], RepoCloneStatus> = {
+  queued: 'pending',
+  running: 'cloning',
+  done: 'ready',
+  failed: 'failed',
+};
+
+/** Spec 005, rule 7: the clone state from the latest clone job. */
+export function cloneStatusOf(
+  job: CloneAttempt | undefined,
+  clonePath: string | null,
+): RepoCloneStatus {
+  if (job) return CLONE_STATUS[job.status];
+  return clonePath ? 'ready' : 'none';
 }
 
-/** Map a stored repo to the API `Repo` DTO. */
-export function toRepoDto(row: RepoRecord): Repo {
+/**
+ * Spec 005, rule 12: retry the clone after a GitHub call for the repo worked?
+ * Only when its latest clone job failed with an access code, and not when that
+ * job was itself the automatic retry. A queued or running job, a network or
+ * unknown failure, or no job at all: no. An existing clone does not matter: a
+ * failed re-fetch of it is as stale as a failed first clone, and the one-shot
+ * trigger already stops a loop.
+ */
+export function shouldRetryCloneOnAccess(job: CloneAttempt | undefined): boolean {
+  if (job?.status !== 'failed') return false;
+  if (job.trigger === ACCESS_RESTORED_TRIGGER) return false;
+  return isAccessCode(classifyGitError(job.error));
+}
+
+/** Spec 005, rules 1-6: one problem from the clone job and the stored PR-sync outcome. */
+export function accessProblemOf(
+  row: RepoRecord,
+  job: CloneAttempt | undefined,
+): RepoAccessProblem | null {
+  const clone: RepoAccessProblem | null =
+    job?.status === 'failed'
+      ? { code: classifyGitError(job.error), source: 'clone', at: job.at.toISOString() }
+      : null;
+  const sync: RepoAccessProblem | null =
+    row.syncProblem && row.syncProblemAt
+      ? { code: row.syncProblem, source: 'pr_sync', at: row.syncProblemAt.toISOString() }
+      : null;
+  return pickAccessProblem(clone, sync);
+}
+
+/** Map a stored repo and its latest clone job to the API `Repo` DTO. */
+export function toRepoDto(row: RepoRecord, cloneJob?: CloneAttempt): Repo {
   return {
     id: row.id,
     workspace_id: row.workspaceId,
@@ -52,5 +77,7 @@ export function toRepoDto(row: RepoRecord): Repo {
     clone_path: row.clonePath,
     last_polled_at: row.lastPolledAt?.toISOString() ?? null,
     created_by: row.createdBy,
+    clone_status: cloneStatusOf(cloneJob, row.clonePath),
+    access_problem: accessProblemOf(row, cloneJob),
   };
 }

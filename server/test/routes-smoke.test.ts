@@ -5,8 +5,9 @@ import { MockGitHubClient, MockLLMProvider } from '../src/adapters/mocks.js';
 
 /**
  * No-DB route smoke tests via app.inject(). `/health` and the validation/error
- * envelope don't touch the database (postgres-js connects lazily), so these run
- * without Docker. DB-backed routes are covered in integration.test.ts.
+ * envelope don't touch the database, so these run without Docker. The boot reap
+ * does connect: `test/setup/test-database-url.ts` points it at a refused port and
+ * the reap failure is non-fatal. DB-backed routes are covered in integration.test.ts.
  */
 const config = loadConfig({ ...process.env, NODE_ENV: 'test' } as NodeJS.ProcessEnv);
 

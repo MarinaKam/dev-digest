@@ -9,3 +9,4 @@ Features that span packages (API plus web app) are specified here too.
 - [002 — Review state on the PR list and the run timeline](002-pr-list-review-state.md)
 - [003 — Skills for review agents](003-review-agent-skills.md)
 - [004 — Conventions Extractor](004-conventions-extractor.md)
+- [005 — Repo access problems](005-repo-access-problems.md)

@@ -8,19 +8,10 @@ const reposState = vi.hoisted(() => ({ data: undefined as Repo[] | undefined, is
 vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
 vi.mock("@/lib/hooks/repos", () => ({ useRepos: () => reposState }));
 
+import { makeRepo } from "@/test/fixtures/repos";
 import { RepoProvider, useActiveRepo } from "./repo-context";
 
-const repo = (id: string): Repo => ({
-  id,
-  workspace_id: "w1",
-  owner: "acme",
-  name: id,
-  full_name: `acme/${id}`,
-  default_branch: "main",
-  clone_path: null,
-  last_polled_at: null,
-  created_by: null,
-});
+const repo = (id: string): Repo => makeRepo({ id, name: id, full_name: `acme/${id}` });
 
 function Probe() {
   const { repoId } = useActiveRepo();

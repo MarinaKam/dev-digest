@@ -100,6 +100,14 @@ not done until they pass; quote the output, do not summarise it.
   `reviewer-core/package-lock.json`, `e2e/package-lock.json`, `skills-lock.json`.
   Never edit them by hand. They change only as the result of an install
   command, and installs are run by the user, not by the agent.
+- The running app (`:3000`, `:3001`) and its development database. Verify a
+  change with the package checks, or with the e2e suite (its own database);
+  never by clicking Remove, Delete, Save or Run in the live app, and never with
+  SQL against the dev database. Browser automation accepts a `window.confirm`
+  on its own, so a "click, then cancel" check deletes the data (a seeded repo
+  and its reviews were lost this way). Only the `demo-video` skill drives the
+  live app, with its data-changing steps marked and approved by the user
+  first. A subagent brief repeats this rule.
 
 ## Read when
 - Read `README.md` when you need the end-to-end review flow.

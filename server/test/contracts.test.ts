@@ -195,6 +195,8 @@ describe('platform DTOs', () => {
         clone_path: null,
         last_polled_at: null,
         created_by: null,
+        clone_status: 'failed',
+        access_problem: { code: 'no_access', source: 'clone', at: '2026-11-28T10:00:00.000Z' },
       }),
     ).not.toThrow();
     expect(() =>

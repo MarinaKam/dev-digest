@@ -65,7 +65,7 @@ Each module owns its routes (`modules/<name>/routes.ts`). Grouped by domain:
 flowchart TB
   subgraph Repos_PRs["Repos & PRs"]
     repos["repos<br/>/repos"]
-    pulls["pulls<br/>/pulls/:id · /pulls/:id/comments"]
+    pulls["pulls<br/>/repos/:id/pulls · /pulls/:id · /pulls/:id/comments"]
     polling["polling<br/>/repos/:id/poll"]
   end
   subgraph Review["Review & runs"]
@@ -85,6 +85,18 @@ flowchart TB
   end
   HEALTH["/health (liveness) · /health/ready (DB ping → 200/503)"]
 ```
+
+Route notes:
+
+- `GET /repos/:id/pulls` syncs the list from GitHub, then answers the stored
+  PRs (`PrMeta[]`). When GitHub refuses the repository to the token (sync
+  failure classified `no_access`, `not_found` or `auth_failed`) it answers
+  `424` instead, lists nothing, and records the problem on the repo:
+  `{ "error": { "code": "repo_access_problem", "message": "...", "details":
+  { "code": "no_access", "source": "pr_sync", "at": "<ISO 8601>" } } }`. A
+  network or unknown sync failure, and no token at all, still answer `200`
+  with the stored PRs. Stored PRs are never deleted. Spec:
+  `specs/005-repo-access-problems.md`, rule 8.
 
 ## Environment
 

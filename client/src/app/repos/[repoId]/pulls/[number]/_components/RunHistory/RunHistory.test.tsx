@@ -94,7 +94,7 @@ describe("RunHistory — run cost", () => {
     expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
   });
 
-  it.each(["running", "failed", "cancelled"])("a %s run never shows a price", (status) => {
+  it.each(["running", "failed", "cancelled"] as const)("a %s run never shows a price", (status) => {
     renderRuns([run({ status, cost_usd: 0.5, error: status === "failed" ? "boom" : null })]);
     expect(screen.getByText("—")).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).not.toBeInTheDocument();

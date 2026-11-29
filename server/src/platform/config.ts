@@ -61,8 +61,35 @@ export type AppConfig = {
   repoIntelEnabled: boolean;
 };
 
+/**
+ * Host ports of the development Postgres: 5432 in `docker-compose.yml`, 5433
+ * where a local Compose override moves it (`e2e/docs/flow-conventions.md`).
+ * Testcontainers publishes on a random high port, so it never matches.
+ */
+const DEV_DATABASE_PORTS = new Set(['5432', '5433']);
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** True when the URL points at the development database on this machine. */
+function isDevDatabase(databaseUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    return false;
+  }
+  return LOOPBACK_HOSTS.has(url.hostname) && DEV_DATABASE_PORTS.has(url.port || '5432');
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = EnvSchema.parse(env);
+  // Booting the app reaps every `running` review in its database. A test run
+  // pointed at the development database would fail the developer's reviews.
+  if (parsed.NODE_ENV === 'test' && isDevDatabase(parsed.DATABASE_URL)) {
+    throw new Error(
+      'NODE_ENV=test refuses the development database (localhost:5432/5433). ' +
+        'Tests get DATABASE_URL from test/setup/test-database-url.ts or a Testcontainers handle.',
+    );
+  }
   const cloneDirRaw =
     parsed.DEVDIGEST_CLONE_DIR ?? join(homedir(), '.devdigest', 'workspace');
   const cloneDir = isAbsolute(cloneDirRaw) ? cloneDirRaw : resolve(process.cwd(), cloneDirRaw);

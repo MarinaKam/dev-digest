@@ -1,5 +1,6 @@
 import type { LogLine } from "@devdigest/ui";
-import type { RunTrace } from "@devdigest/shared";
+import type { RunStatus, RunTrace } from "@devdigest/shared";
+import { DRAWER_STATUS, DRAWER_STATUS_FALLBACK } from "./constants";
 
 interface RawEvent {
   t: string;
@@ -13,7 +14,7 @@ export function eventsToLog(events: RawEvent[]): LogLine[] {
 }
 
 /** Map a persisted trace's log to the LiveLogStream LogLine shape. */
-export function traceLog(trace: RunTrace | undefined): LogLine[] {
+export function traceLog(trace: RunTrace | null | undefined): LogLine[] {
   return trace?.log.map((l) => ({ t: l.t, k: l.kind as LogLine["k"], m: l.msg })) ?? [];
 }
 
@@ -25,4 +26,12 @@ export function formatSeconds(ms: number): string {
 /** Token in→out summary (e.g. "12k→1.5k"). */
 export function formatTokens(tokensIn: number, tokensOut: number): string {
   return `${(tokensIn / 1000).toFixed(0)}k→${(tokensOut / 1000).toFixed(1)}k`;
+}
+
+export type DrawerRunStatus = "running" | "completed" | "failed" | "cancelled";
+
+/** The status the drawer shows, read from the run's row in the PR's run history. */
+export function drawerRunStatus(status: RunStatus | null | undefined): DrawerRunStatus {
+  // The rows are not parsed at runtime, so an unknown status from a newer server misses the map.
+  return (status ? DRAWER_STATUS[status] : undefined) ?? DRAWER_STATUS_FALLBACK;
 }

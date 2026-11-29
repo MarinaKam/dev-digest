@@ -5,17 +5,31 @@
  * while `tsc` and Vitest stay green. Keep runtime values in the client.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SRC = join(__dirname, "..");
+// Test fixture factories parse with the Zod contracts, so they import values.
+// Next never bundles them: only tests import this folder (checked below).
+const FIXTURES = join(SRC, "test", "fixtures");
 
-function sourceFiles(dir: string): string[] {
+/** Every source file Next may bundle: no vendored copy, no test, no fixture. */
+function appFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);
-    if (statSync(path).isDirectory()) return entry === "vendor" ? [] : sourceFiles(path);
+    if (statSync(path).isDirectory()) return entry === "vendor" || path === FIXTURES ? [] : appFiles(path);
     // Tests are not bundled by Next, so they may import values.
     return /\.(ts|tsx)$/.test(entry) && !/\.test\.tsx?$/.test(entry) ? [path] : [];
+  });
+}
+
+/** Import specifiers that reach the fixtures folder, by alias or by a relative path. */
+function fixtureImports(file: string, source: string): string[] {
+  const specs = [...source.matchAll(/\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)]
+    .map((m) => m[1] ?? m[2] ?? "");
+  return specs.filter((spec) => {
+    if (spec.startsWith("@/")) return join(SRC, spec.slice(2)).startsWith(FIXTURES);
+    return spec.startsWith(".") && join(dirname(file), spec).startsWith(FIXTURES);
   });
 }
 
@@ -71,10 +85,28 @@ describe("valueImports", () => {
 
 describe("imports from @devdigest/shared", () => {
   it("are type-only everywhere outside src/vendor", () => {
-    const offenders = sourceFiles(SRC)
+    const offenders = appFiles(SRC)
       .map((file) => ({ file, names: valueImports(readFileSync(file, "utf8")) }))
       .filter((r) => r.names.length > 0)
       .map((r) => `${r.file.slice(SRC.length + 1)}: ${r.names.join(", ")}`);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("test fixtures", () => {
+  it("finds an import of the fixtures folder by alias and by relative path", () => {
+    const file = join(SRC, "lib", "x.ts");
+    expect(fixtureImports(file, 'import { makeRepo } from "@/test/fixtures/repos";')).toHaveLength(1);
+    expect(fixtureImports(file, 'import { makeRepo } from "../test/fixtures/repos";')).toHaveLength(1);
+    expect(fixtureImports(file, 'const m = import("@/test/fixtures/runs");')).toHaveLength(1);
+    expect(fixtureImports(file, 'import { api } from "@/lib/api";')).toEqual([]);
+  });
+
+  it("are imported only by tests, so Next never bundles their value imports", () => {
+    const offenders = appFiles(SRC)
+      .map((file) => ({ file, specs: fixtureImports(file, readFileSync(file, "utf8")) }))
+      .filter((r) => r.specs.length > 0)
+      .map((r) => `${r.file.slice(SRC.length + 1)}: ${r.specs.join(", ")}`);
     expect(offenders).toEqual([]);
   });
 });

@@ -24,7 +24,8 @@ export const agentRuns = pgTable('agent_runs', {
    * column existed). 0 = a free model. NULL and 0 are not interchangeable.
    */
   costUsd: doublePrecision('cost_usd'),
-  status: text('status'),
+  /** RunStatus of the shared contract; type-only, the column stays plain text (no migration). */
+  status: text('status', { enum: ['running', 'done', 'failed', 'cancelled'] }),
   /** Failure reason when status='failed' (LLM/API error, timeout, quota, …). */
   error: text('error'),
   source: text('source', { enum: ['local', 'ci'] }).notNull().default('local'),

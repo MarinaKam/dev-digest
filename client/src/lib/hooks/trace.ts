@@ -6,13 +6,23 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import type { RunTrace } from "@devdigest/shared";
+
+/** A run that died without writing its trace (a reaped run) answers 404: no trace, not an error. */
+async function getRunTrace(runId: string): Promise<RunTrace | null> {
+  try {
+    return await api.get<RunTrace>(`/runs/${runId}/trace`);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
 
 export function useRunTrace(runId: string | null | undefined, enabled = true) {
   return useQuery({
     queryKey: ["run-trace", runId],
-    queryFn: () => api.get<RunTrace>(`/runs/${runId}/trace`),
+    queryFn: () => getRunTrace(runId as string),
     enabled: !!runId && enabled,
     retry: false,
   });

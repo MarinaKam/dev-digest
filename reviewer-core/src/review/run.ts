@@ -1,6 +1,7 @@
 import type {
   Finding,
   LLMProvider,
+  LlmAttempt,
   PromptAssembly,
   Review,
   RunEventKind,
@@ -30,6 +31,15 @@ import { reduceReviews, scoreFromFindings, sliceDiff } from './reduce.js';
 export const DEFAULT_MAP_THRESHOLD_LINES = 400;
 /** Default structured-output reprompt retries (matches REVIEW_MAX_RETRIES). */
 export const DEFAULT_REVIEW_MAX_RETRIES = 2;
+/**
+ * Wall-clock budget of ONE model call (one chunk), its transport retries and
+ * JSON reprompts included. Three stalled attempts at the provider's 180 s
+ * limit plus backoff take about 9 min, so 12 min lets a call use every retry
+ * and still ends well under the 25 min hang that prompted it. Each call gets
+ * its own budget, so a review's limit grows with its calls: a map-reduce
+ * review of 30 files is bounded by 30 x 12 min, not cut at 12 min in all.
+ */
+export const DEFAULT_CALL_BUDGET_MS = 12 * 60_000;
 
 export type ReviewStrategy = 'auto' | 'single-pass' | 'map-reduce';
 export type ReviewMode = 'single-pass' | 'map-reduce';
@@ -77,6 +87,8 @@ export interface ReviewInput {
   maxRetries?: number;
   /** Override the map-reduce line threshold. */
   mapThresholdLines?: number;
+  /** Override the time budget of each model call (ms); see DEFAULT_CALL_BUDGET_MS. */
+  budgetMs?: number;
   /**
    * OpenRouter session id — forwarded on every LLM call so all chunks of this
    * review group into one session in the OpenRouter dashboard.
@@ -120,7 +132,41 @@ function selectMode(strategy: ReviewStrategy, diff: UnifiedDiff, threshold: numb
   return totalLines > threshold && diff.files.length > 1 ? 'map-reduce' : 'single-pass';
 }
 
+function formatBudget(ms: number): string {
+  return ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Number((ms / 1000).toFixed(2))} s`;
+}
+
+/** Log line for one transport attempt of a model call. */
+function attemptLine(a: LlmAttempt): string {
+  return `model attempt ${a.attempt}/${a.maxAttempts}: ${a.detail}${a.willRetry ? ', retrying' : ''}`;
+}
+
+/**
+ * Run `call` under a fresh budget of its own. A budget per call, not one for
+ * the whole review, so a map-reduce review's limit scales with its file count.
+ */
+async function withCallBudget<R>(
+  budgetMs: number,
+  label: string,
+  call: (signal: AbortSignal) => Promise<R>,
+): Promise<R> {
+  const budget = new AbortController();
+  const timer = setTimeout(
+    () =>
+      budget.abort(
+        new Error(`Time budget of ${formatBudget(budgetMs)} for one model call used up (${label})`),
+      ),
+    budgetMs,
+  );
+  try {
+    return await call(budget.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutcome> {
+  const budgetMs = input.budgetMs ?? DEFAULT_CALL_BUDGET_MS;
   const threshold = input.mapThresholdLines ?? DEFAULT_MAP_THRESHOLD_LINES;
   const maxRetries = input.maxRetries ?? DEFAULT_REVIEW_MAX_RETRIES;
   const mode = selectMode(input.strategy ?? 'auto', input.diff, threshold);
@@ -171,14 +217,19 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
     );
     const a = assemblePrompt({ ...promptParts, diff: chunk.diffText });
     if (mode === 'single-pass') assembly = a.assembly;
-    const res = await input.llm.completeStructured<Review>({
-      model: input.model,
-      schema: ReviewSchema,
-      schemaName: 'Review',
-      messages: a.messages,
-      maxRetries,
-      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-    });
+    const res = await withCallBudget(budgetMs, chunk.label, (signal) =>
+      input.llm.completeStructured<Review>({
+        model: input.model,
+        schema: ReviewSchema,
+        schemaName: 'Review',
+        messages: a.messages,
+        maxRetries,
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        signal,
+        onAttempt: (attempt) =>
+          emit(attempt.outcome === 'answered' ? 'info' : 'error', attemptLine(attempt), attempt),
+      }),
+    );
     tokensIn += res.tokensIn;
     tokensOut += res.tokensOut;
     costUsd = costUsd == null || res.costUsd == null ? null : costUsd + res.costUsd;

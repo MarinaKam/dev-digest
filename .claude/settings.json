@@ -9,6 +9,12 @@
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/skills/pr-self-review/scripts/check-gate.sh\"",
             "timeout": 30,
             "statusMessage": "pr-self-review gate"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-user-commands.mjs\"",
+            "timeout": 10,
+            "statusMessage": "user-only command guard"
           }
         ]
       }

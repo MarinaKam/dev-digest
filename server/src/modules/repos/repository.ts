@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
+import type { RepoAccessCode } from '@devdigest/shared';
 import type { DbExecutor } from '../../db/client.js';
 import * as t from '../../db/schema.js';
 import type { RepoRecord } from './types.js';
@@ -80,6 +81,36 @@ export class RepoRepository {
   /** Record that the repo's PR list was just synced from GitHub. */
   async markPolled(repoId: string): Promise<void> {
     await this.db.update(t.repos).set({ lastPolledAt: new Date() }).where(eq(t.repos.id, repoId));
+  }
+
+  /**
+   * Record the outcome of a PR-list sync from GitHub (spec 005): a code when it
+   * failed, seen at `at`; null when it worked. A success writes only when a
+   * problem is stored.
+   */
+  async setSyncProblem(
+    workspaceId: string,
+    repoId: string,
+    code: RepoAccessCode | null,
+    at: Date = new Date(),
+  ): Promise<void> {
+    if (code === null) {
+      await this.db
+        .update(t.repos)
+        .set({ syncProblem: null, syncProblemAt: null })
+        .where(
+          and(
+            eq(t.repos.workspaceId, workspaceId),
+            eq(t.repos.id, repoId),
+            isNotNull(t.repos.syncProblem),
+          ),
+        );
+      return;
+    }
+    await this.db
+      .update(t.repos)
+      .set({ syncProblem: code, syncProblemAt: at })
+      .where(and(eq(t.repos.workspaceId, workspaceId), eq(t.repos.id, repoId)));
   }
 
   async remove(workspaceId: string, id: string): Promise<boolean> {

@@ -16,6 +16,7 @@ only if it is not obvious from reading the code.
 
 ## What Works
 <!-- Approaches and solutions that proved effective here. -->
+- **2026-11-29** — To test a provider's transport, run a `node:http` server on `127.0.0.1:0` and point `baseURL` at it. A fake `fetch` would skip node-fetch, and node-fetch is where the hang and the "Invalid response body" error live. `writeHead` + `flushHeaders` with no body reproduces the OpenRouter stall, and `req.socket.destroy()` after a partial write reproduces the reset. Close with `closeAllConnections()` first, or `close()` waits for the stalled sockets. Evidence: `reviewer-core/test/openrouter-transport.test.ts:58`.
 
 ## What Doesn't Work
 <!-- Failed approaches, dead ends and antipatterns, each with the reason it failed. -->
@@ -28,6 +29,7 @@ only if it is not obvious from reading the code.
 <!-- Quirks and gotchas of dependencies and tooling. -->
 - **2026-11-27** — A model chooses the language of its findings itself unless the prompt fixes it: `openrouter/deepseek/deepseek-v4-flash` returned a whole review of an English diff in Chinese (PR #8 in the fork, 3 findings), after earlier runs of the same agent on the same PR came back in English. The agent's own system prompt is not the place for the rule, because every agent needs it; it is the trusted `OUTPUT_LANGUAGE` block that `assemblePrompt` appends after the injection guard. Evidence: `reviewer-core/src/prompt.ts:32`.
 - **2026-11-27** — `test/run.test.ts` imports the server's mock adapters (`../../server/src/adapters/mocks.js`), so every import those files make is resolved by this package's Vitest. When a server adapter imports `@devdigest/reviewer-core` by name, the suite fails with "Failed to load url @devdigest/reviewer-core" until `vitest.config.ts` aliases that name to `src/index.ts`. `npm run typecheck` does not show it: the tsconfig includes only `src/`. Evidence: `reviewer-core/vitest.config.ts:12`.
+- **2026-11-29** — The `timeout` option of openai 4.104 covers only the wait for response headers: `fetchWithTimeout` clears its timer once `fetch` resolves, and the body is read with no limit. OpenRouter sends headers early, so a stalled generation hung a run for 25+ min. A per-request `signal` does reach the body: the SDK bridges it to its own AbortController, which node-fetch 2.7 keeps watching while the body streams. The SDK also retries a header timeout inside that signal's window unless `maxRetries: 0`. In Node the SDK uses node-fetch, not undici: a dropped body reads as `FetchError: Invalid response body while trying to fetch …: Premature close` (or `read ETIMEDOUT`). Evidence: `reviewer-core/node_modules/openai/core.js:382`, `reviewer-core/src/llm/attempts.ts:1`.
 
 ## Recurring Errors & Fixes
 <!-- Errors seen more than once, with the fix. -->

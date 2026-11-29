@@ -1,4 +1,6 @@
 /** Constants for the Run Trace + Live Log drawer (A5). */
+import type { RunStatus } from "@devdigest/shared";
+import type { DrawerRunStatus } from "./helpers";
 
 /** Drawer width (px). */
 export const DRAWER_WIDTH = 720;
@@ -24,3 +26,14 @@ export const PROMPT_COLORS = {
 /** How long a Copy button shows "Copied" (ms). */
 export const RAW_COPIED_MS = 1500;
 export const PROMPT_COPIED_MS = 1200;
+
+/** The drawer header's word for each run status, exhaustive over the contract's `RunStatus`. */
+export const DRAWER_STATUS = {
+  running: "running",
+  done: "completed",
+  failed: "failed",
+  cancelled: "cancelled",
+} as const satisfies Record<RunStatus, DrawerRunStatus>;
+
+/** A run row without a status (or one this client does not know) reads as completed. */
+export const DRAWER_STATUS_FALLBACK: DrawerRunStatus = "completed";

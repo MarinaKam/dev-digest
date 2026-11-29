@@ -5,11 +5,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ShellContext } from "@devdigest/ui";
+import type { RepoAccessCode } from "@devdigest/shared";
 import { useTheme } from "@/lib/theme";
 import { useActiveRepo } from "@/lib/repo-context";
 import { usePulls } from "@/lib/hooks/pulls";
 import { useDeleteRepo } from "@/lib/hooks/repos";
-import { activeKeyFor, followsActiveRepo, toShellRepo } from "../helpers";
+import { activeKeyFor, followsActiveRepo, needsReviewBadge, toShellRepo } from "../helpers";
+import { ACCESS_LABEL_KEY } from "../constants";
 
 interface ShellContextOptions {
   onOpenCommandPalette: () => void;
@@ -26,7 +28,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
   const router = useRouter();
   const { theme, toggle } = useTheme();
   const { repoId, repos, activeRepo, setRepoId } = useActiveRepo();
-  const { data: pulls } = usePulls(repoId);
+  const { data: pulls, error: pullsError } = usePulls(repoId);
   const deleteRepo = useDeleteRepo();
 
   const onSelectRepo = useCallback(
@@ -59,13 +61,15 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
     [repos, repoId, t, deleteRepo, router],
   );
 
+  const accessLabel = useCallback((code: RepoAccessCode) => t(`repoAccess.${ACCESS_LABEL_KEY[code]}`), [t]);
+
   return useMemo<ShellContext>(
     () => ({
       Link,
       activeKey: activeKeyFor(pathname),
       repoId,
-      repos: repos.map(toShellRepo),
-      activeRepo: activeRepo ? toShellRepo(activeRepo) : null,
+      repos: repos.map((r) => toShellRepo(r, accessLabel)),
+      activeRepo: activeRepo ? toShellRepo(activeRepo, accessLabel) : null,
       theme,
       onToggleTheme: toggle,
       onOpenCommandPalette,
@@ -73,8 +77,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
       onAddRepo,
       onRemoveRepo,
       // Sidebar badge = PRs that still NEED review, not the total PR count.
-      // 0 → undefined so the badge hides entirely when nothing needs review.
-      prCount: pulls?.filter((p) => p.status === "needs_review").length || undefined,
+      prCount: needsReviewBadge(pulls, pullsError),
     }),
     [
       pathname,
@@ -88,6 +91,8 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
       onAddRepo,
       onRemoveRepo,
       pulls,
+      pullsError,
+      accessLabel,
     ],
   );
 }
