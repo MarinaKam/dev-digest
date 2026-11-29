@@ -26,14 +26,23 @@ describe("useCopyToClipboard", () => {
     expect(result.current.copied).toBe(false);
   });
 
-  it("unmounting while copied: the pending reset runs without an error", () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("unmounting while copied clears the pending reset", () => {
     const { result, unmount } = renderHook(() => useCopyToClipboard(1500));
     act(() => result.current.copy("raw output"));
+    expect(vi.getTimerCount()).toBe(1);
     unmount();
-    expect(() => vi.runAllTimers()).not.toThrow();
-    expect(consoleError).not.toHaveBeenCalled();
-    consoleError.mockRestore();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a second copy within the window restarts the full window", () => {
+    const { result } = renderHook(() => useCopyToClipboard(1500));
+    act(() => result.current.copy("first"));
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => result.current.copy("second"));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(result.current.copied).toBe(true);
+    act(() => vi.advanceTimersByTime(500));
+    expect(result.current.copied).toBe(false);
   });
 
   it("does not throw where the browser offers no clipboard", () => {

@@ -283,6 +283,7 @@ describe("Run Trace drawer — a run still in progress", () => {
       );
     }
     expect(screen.getByText("PR #4 · completed")).toBeInTheDocument();
+    expect(subscribed.every((ids) => ids.length === 0)).toBe(true);
     expect(refreshRuns).not.toHaveBeenCalled();
   });
 });
