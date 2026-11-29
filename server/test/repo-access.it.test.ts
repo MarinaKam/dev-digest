@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import type { Repo } from '@devdigest/shared';
+// The responses are parsed with the same strict contracts the web app's test fixtures use.
+import { ApiErrorBody, PrMeta, Repo, RepoAccessProblem } from '@devdigest/shared';
 import { startPg, dockerAvailable, type PgFixture } from './helpers/pg.js';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/platform/config.js';
@@ -124,7 +125,7 @@ d('repo access problems on the repo DTO', () => {
   async function listRepos(app: Awaited<ReturnType<typeof makeApp>>) {
     const res = await app.inject({ method: 'GET', url: '/repos' });
     expect(res.statusCode).toBe(200);
-    return { raw: res.body, repos: res.json() as Repo[] };
+    return { raw: res.body, repos: Repo.strict().array().parse(res.json()) };
   }
 
   it('a repo whose latest clone failed with git 403 reports no_access and no git output', async () => {
@@ -221,9 +222,9 @@ d('repo access problems on the repo DTO', () => {
       const res = await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
 
       expect(res.statusCode).toBe(424);
-      const body = res.json() as { error: { code: string; details: unknown } };
+      const body = ApiErrorBody.parse(res.json());
       expect(body.error.code).toBe('repo_access_problem');
-      expect(body.error.details).toEqual({
+      expect(RepoAccessProblem.strict().parse(body.error.details)).toEqual({
         code,
         source: 'pr_sync',
         at: expect.any(String),
@@ -253,11 +254,25 @@ d('repo access problems on the repo DTO', () => {
       const res = await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
 
       expect(res.statusCode).toBe(200);
-      expect((res.json() as { title: string }[]).map((p) => p.title)).toEqual(['Stored title']);
+      expect(PrMeta.strict().array().parse(res.json()).map((p) => p.title)).toEqual(['Stored title']);
       expect((await syncProblemOf(repo.id))?.code).toBe(status === 500 ? 'network' : 'unknown');
       await app.close();
     },
   );
+
+  it('a sync outcome recorded for another workspace leaves the repo untouched', async () => {
+    const app = await makeApp();
+    const repo = await insertRepo();
+    const otherWorkspaceId = '00000000-0000-4000-8000-000000000000';
+
+    await app.container.reposRepo.setSyncProblem(otherWorkspaceId, repo.id, 'auth_failed');
+    expect((await syncProblemOf(repo.id))?.code).toBeNull();
+
+    await app.container.reposRepo.setSyncProblem(workspaceId, repo.id, 'auth_failed');
+    await app.container.reposRepo.setSyncProblem(otherWorkspaceId, repo.id, null);
+    expect((await syncProblemOf(repo.id))?.code).toBe('auth_failed');
+    await app.close();
+  });
 
   it('a sync that works again lists the PRs and clears the problem', async () => {
     const failing = await makeApp(githubFailingWith(404));
@@ -273,7 +288,7 @@ d('repo access problems on the repo DTO', () => {
     const res = await working.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
 
     expect(res.statusCode).toBe(200);
-    expect((res.json() as { title: string }[]).map((p) => p.title)).toContain('Stored title');
+    expect(PrMeta.strict().array().parse(res.json()).map((p) => p.title)).toContain('Stored title');
     expect((await syncProblemOf(repo.id))?.code).toBeNull();
     // Rule 12 still runs: the access-type clone failure is retried once.
     expect(await cloneJobCount(repo.id)).toBe(2);

@@ -44,9 +44,9 @@
     "addComment": "Add a comment on this line"
   },
   "repoAccess": {
-    "no_access": "no access",
-    "not_found": "not found",
-    "auth_failed": "token rejected",
+    "noAccess": "no access",
+    "notFound": "not found",
+    "authFailed": "token rejected",
     "network": "unreachable",
     "unknown": "sync failed"
   }

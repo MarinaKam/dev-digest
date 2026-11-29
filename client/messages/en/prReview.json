@@ -167,17 +167,17 @@
     "retrying": "Retrying…",
     "openSettings": "Open Settings",
     "hiddenNote": "Pull requests will show again once GitHub access works.",
-    "no_access": {
+    "noAccess": {
       "title": "DevDigest can’t read {repo} on GitHub",
       "why": "The GitHub token in Settings has no access to this private repository.",
       "fix": "Give the fine-grained token access to this repository with Contents: Read and Pull requests: Read and write, then retry."
     },
-    "not_found": {
+    "notFound": {
       "title": "GitHub can’t find {repo}",
       "why": "The repository was renamed or deleted, or it is private and the GitHub token in Settings can’t see it.",
       "fix": "Give the fine-grained token access to this repository with Contents: Read and Pull requests: Read and write, then retry."
     },
-    "auth_failed": {
+    "authFailed": {
       "title": "GitHub rejected the token",
       "why": "The GitHub token in Settings is missing, invalid or expired.",
       "fix": "Create a new fine-grained token with Contents: Read and Pull requests: Read and write, save it in Settings, then retry."

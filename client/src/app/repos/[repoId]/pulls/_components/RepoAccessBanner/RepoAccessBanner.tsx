@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { Button, Icon } from "@devdigest/ui";
 import type { RepoAccessProblem } from "@devdigest/shared";
 import { SETTINGS_HREF } from "../../constants";
+import { ACCESS_MESSAGE_KEY } from "./constants";
 import { s } from "./styles";
 
 interface RepoAccessBannerProps {
@@ -25,22 +26,22 @@ export function RepoAccessBanner({ repoFullName, problem, onRetry, retrying, pul
   const t = useTranslations("prReview.access");
   const titleId = useId();
   if (!problem) return null;
-  const { code } = problem;
+  const key = ACCESS_MESSAGE_KEY[problem.code];
 
   return (
     <section aria-labelledby={titleId} style={s.banner}>
       <Icon.AlertTriangle size={18} style={s.icon} aria-hidden />
       <div style={s.body}>
         <h2 id={titleId} style={s.title}>
-          {t(`${code}.title`, { repo: repoFullName })}
+          {t(`${key}.title`, { repo: repoFullName })}
         </h2>
         <p style={s.text}>
           <span style={s.label}>{t("whyLabel")}: </span>
-          <span>{t(`${code}.why`)}</span>
+          <span>{t(`${key}.why`)}</span>
         </p>
         <p style={s.text}>
           <span style={s.label}>{t("fixLabel")}: </span>
-          <span>{t(`${code}.fix`)}</span>
+          <span>{t(`${key}.fix`)}</span>
         </p>
         {pullsHidden && <p style={s.text}>{t("hiddenNote")}</p>}
         <div style={s.actions}>

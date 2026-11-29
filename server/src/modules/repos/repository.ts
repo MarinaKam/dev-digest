@@ -89,6 +89,7 @@ export class RepoRepository {
    * problem is stored.
    */
   async setSyncProblem(
+    workspaceId: string,
     repoId: string,
     code: RepoAccessCode | null,
     at: Date = new Date(),
@@ -97,13 +98,19 @@ export class RepoRepository {
       await this.db
         .update(t.repos)
         .set({ syncProblem: null, syncProblemAt: null })
-        .where(and(eq(t.repos.id, repoId), isNotNull(t.repos.syncProblem)));
+        .where(
+          and(
+            eq(t.repos.workspaceId, workspaceId),
+            eq(t.repos.id, repoId),
+            isNotNull(t.repos.syncProblem),
+          ),
+        );
       return;
     }
     await this.db
       .update(t.repos)
       .set({ syncProblem: code, syncProblemAt: at })
-      .where(eq(t.repos.id, repoId));
+      .where(and(eq(t.repos.workspaceId, workspaceId), eq(t.repos.id, repoId)));
   }
 
   async remove(workspaceId: string, id: string): Promise<boolean> {

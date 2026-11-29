@@ -24,19 +24,6 @@ export function redactSecrets(text: string): string {
   return PATTERNS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text);
 }
 
-/**
- * Drop the username and password from a URL. A string that is not a URL
- * (`git@github.com:owner/repo.git`) is returned unchanged.
- */
-export function stripUrlCredentials(url: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  if (!parsed.username && !parsed.password) return url;
-  parsed.username = '';
-  parsed.password = '';
-  return parsed.toString();
-}
+// The pure URL rule is domain code; re-exported here for the git adapter,
+// which may import platform but not a module file.
+export { stripUrlCredentials } from '../modules/_shared/repo-url.js';

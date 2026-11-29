@@ -11,6 +11,7 @@ import { useActiveRepo } from "@/lib/repo-context";
 import { usePulls } from "@/lib/hooks/pulls";
 import { useDeleteRepo } from "@/lib/hooks/repos";
 import { activeKeyFor, followsActiveRepo, needsReviewBadge, toShellRepo } from "../helpers";
+import { ACCESS_LABEL_KEY } from "../constants";
 
 interface ShellContextOptions {
   onOpenCommandPalette: () => void;
@@ -60,7 +61,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
     [repos, repoId, t, deleteRepo, router],
   );
 
-  const accessLabel = useCallback((code: RepoAccessCode) => t(`repoAccess.${code}`), [t]);
+  const accessLabel = useCallback((code: RepoAccessCode) => t(`repoAccess.${ACCESS_LABEL_KEY[code]}`), [t]);
 
   return useMemo<ShellContext>(
     () => ({

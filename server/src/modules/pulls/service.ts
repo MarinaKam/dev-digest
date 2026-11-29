@@ -53,7 +53,7 @@ export class PullsService {
       } catch (err) {
         const code = classifyGitHubError(err);
         const at = new Date();
-        await this.container.reposRepo.setSyncProblem(repo.id, code, at);
+        await this.container.reposRepo.setSyncProblem(workspaceId, repo.id, code, at);
         if (isAccessCode(code)) {
           log?.warn({ err, code }, 'GitHub refused the PR sync; listing nothing');
           throw new RepoAccessError('GitHub refuses this repository to the configured token.', {
@@ -65,7 +65,7 @@ export class PullsService {
         log?.warn({ err, code }, 'GitHub PR sync failed; serving persisted PRs');
       }
       if (listed) {
-        await this.container.reposRepo.setSyncProblem(repo.id, null);
+        await this.container.reposRepo.setSyncProblem(workspaceId, repo.id, null);
         await this.retryStaleClone(workspaceId, repo.id, log);
         try {
           await this.pulls.upsertFromGitHub(workspaceId, repo.id, listed);

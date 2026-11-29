@@ -3,7 +3,7 @@ import { type Repo } from '@devdigest/shared';
 import { NotFoundError } from '../../platform/errors.js';
 import type { RepoRepository } from './repository.js';
 import type { RepoRecord } from './types.js';
-import { stripUrlCredentials } from '../../platform/redact.js';
+import { stripUrlCredentials } from '../_shared/repo-url.js';
 import { parseRepoUrl, shouldRetryCloneOnAccess, toRepoDto } from './helpers.js';
 import { ACCESS_RESTORED_TRIGGER, CLONE_JOB_KIND, CLONE_DEPTH } from './constants.js';
 import { INDEX_JOB_KIND, REFRESH_JOB_KIND } from '../_shared/job-kinds.js';
