@@ -4,9 +4,12 @@ import { render, screen, cleanup } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { PrMeta, RepoAccessProblem } from "@devdigest/shared";
 import { ApiError } from "@/lib/api";
+import { makeRepoAccessRefusal } from "@/test/fixtures/api-errors";
+import { makePull } from "@/test/fixtures/pulls";
+import { makeRepo, makeRepoAccessProblem } from "@/test/fixtures/repos";
 import messages from "../../../../../../../messages/en/prReview.json";
 
-const REPO = { id: "repo-1", full_name: "acme/axiom-lab", clone_status: "ready" };
+const REPO = makeRepo({ id: "repo-1", full_name: "acme/axiom-lab" });
 
 // What the one PR-list read answered: data, or an error, as TanStack Query holds it.
 const read = vi.hoisted(() => ({
@@ -26,7 +29,7 @@ vi.mock("@/lib/hooks/pulls", async (orig) => ({
 }));
 vi.mock("@/lib/hooks/repos", async (orig) => ({
   ...(await orig<typeof import("@/lib/hooks/repos")>()),
-  useRepos: () => ({ data: [{ ...REPO, access_problem: null }] }),
+  useRepos: () => ({ data: [REPO] }),
   useRefreshRepo: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@/lib/hooks/reviews", () => ({ usePrReviews: () => ({ data: undefined }) }));
@@ -42,31 +45,12 @@ afterEach(() => {
   read.error = null;
 });
 
-function pr(number: number, title: string, status: PrMeta["status"]): PrMeta {
-  return {
-    id: `pr-${number}`,
-    number,
-    title,
-    author: "tomek.w",
-    branch: "feat/retry",
-    base: "main",
-    head_sha: "sha",
-    additions: 20,
-    deletions: 4,
-    files_count: 2,
-    status,
-    updated_at: "2026-11-01T09:00:00.000Z",
-    score: null,
-  };
-}
-
 const TITLE = "Webhook retry with exponential backoff";
 const FILTER_PLACEHOLDER = "Filter pull requests…";
 const HIDDEN_NOTE = "Pull requests will show again once GitHub access works.";
-const STORED = [pr(455, TITLE, "needs_review")];
-const refused = (problem: RepoAccessProblem) =>
-  new ApiError("refused", 424, "repo_access_problem", problem);
-const NO_ACCESS: RepoAccessProblem = { code: "no_access", source: "pr_sync", at: "2026-11-28T10:00:00.000Z" };
+const STORED = [makePull({ number: 455, title: TITLE, status: "needs_review" })];
+const refused = (problem: RepoAccessProblem) => makeRepoAccessRefusal(problem);
+const NO_ACCESS = makeRepoAccessProblem({ code: "no_access", source: "pr_sync" });
 
 function view() {
   return (

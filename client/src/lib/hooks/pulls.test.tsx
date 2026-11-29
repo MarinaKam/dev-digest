@@ -2,7 +2,11 @@ import type { ReactNode } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, waitFor, cleanup } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { RepoAccessProblem } from "@devdigest/shared";
 import { ApiError } from "@/lib/api";
+import { makeRepoAccessRefusal } from "@/test/fixtures/api-errors";
+import { makePull } from "@/test/fixtures/pulls";
+import { makeRepo, makeRepoAccessProblem } from "@/test/fixtures/repos";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("@/lib/api", async (orig) => ({
@@ -14,7 +18,7 @@ import { pullsAccessProblem, pullsRefetchInterval, retryPullsRead, usePulls } fr
 import { repoKeys } from "./repos";
 
 describe("pullsRefetchInterval", () => {
-  const row = (active_runs?: number | null) => ({ active_runs });
+  const row = (active_runs?: number | null) => makePull({ active_runs });
 
   it("polls fast while any PR has a review running", () => {
     expect(pullsRefetchInterval([row(0), row(2)])).toBe(4_000);
@@ -29,11 +33,10 @@ describe("pullsRefetchInterval", () => {
 });
 
 describe("pullsAccessProblem", () => {
-  const problem = { code: "no_access", source: "pr_sync", at: "2026-11-28T10:00:00.000Z" };
+  const problem = makeRepoAccessProblem();
 
   it("reads the access problem of a refused PR-list read", () => {
-    const err = new ApiError("refused", 424, "repo_access_problem", problem);
-    expect(pullsAccessProblem(err)).toEqual(problem);
+    expect(pullsAccessProblem(makeRepoAccessRefusal(problem))).toEqual(problem);
   });
 
   it.each([
@@ -49,12 +52,7 @@ describe("pullsAccessProblem", () => {
 
 describe("retryPullsRead", () => {
   it("never retries a read GitHub refused, since it would refuse again", () => {
-    const err = new ApiError("refused", 424, "repo_access_problem", {
-      code: "auth_failed",
-      source: "pr_sync",
-      at: "2026-11-28T10:00:00.000Z",
-    });
-    expect(retryPullsRead(0, err)).toBe(false);
+    expect(retryPullsRead(0, makeRepoAccessRefusal({ code: "auth_failed" }))).toBe(false);
   });
 
   it("retries any other failure once", () => {
@@ -66,8 +64,9 @@ describe("retryPullsRead", () => {
 
 describe("usePulls and the repos cache", () => {
   const REPO_ID = "repo-1";
-  const refused = { code: "not_found", source: "pr_sync", at: "2026-11-28T10:00:00.000Z" } as const;
-  const repo = (access_problem: unknown) => ({ id: REPO_ID, full_name: "acme/private", access_problem });
+  const refused = makeRepoAccessProblem({ code: "not_found" });
+  const repo = (access_problem: RepoAccessProblem | null) =>
+    makeRepo({ id: REPO_ID, full_name: "acme/private", access_problem });
 
   function setup(cachedRepos: unknown[]) {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -84,7 +83,7 @@ describe("usePulls and the repos cache", () => {
   });
 
   it("a refused read puts its problem on the repo in the cache, and is not retried", async () => {
-    apiMock.get.mockRejectedValue(new ApiError("refused", 424, "repo_access_problem", refused));
+    apiMock.get.mockRejectedValue(makeRepoAccessRefusal(refused));
     const { qc, wrapper } = setup([repo(null)]);
 
     const { result } = renderHook(() => usePulls(REPO_ID), { wrapper });

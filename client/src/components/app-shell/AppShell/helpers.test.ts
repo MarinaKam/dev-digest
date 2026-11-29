@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import type { Repo } from "@devdigest/shared";
 import { ApiError } from "@/lib/api";
+import { makeRepoAccessRefusal } from "@/test/fixtures/api-errors";
+import { makePull } from "@/test/fixtures/pulls";
+import { makeRepo, makeRepoAccessProblem } from "@/test/fixtures/repos";
 import { activeKeyFor, followsActiveRepo, needsReviewBadge, toShellRepo } from "./helpers";
 
 describe("followsActiveRepo", () => {
@@ -20,43 +23,31 @@ describe("activeKeyFor", () => {
 });
 
 
-const REPO: Repo = {
-  id: "repo-1",
-  workspace_id: "ws-1",
-  owner: "acme",
-  name: "private",
-  full_name: "acme/private",
-  default_branch: "main",
-  clone_path: null,
-  last_polled_at: null,
-  created_by: null,
-  clone_status: "failed",
-  access_problem: null,
-};
+const REPO: Repo = makeRepo({ name: "private", full_name: "acme/private", clone_status: "failed" });
 
 const label = (code: string) => `label:${code}`;
 
 describe("toShellRepo", () => {
   it("carries a short warning label when GitHub cannot be reached for the repo", () => {
     const shell = toShellRepo(
-      { ...REPO, access_problem: { code: "no_access", source: "clone", at: "2026-11-28T10:00:00.000Z" } },
+      makeRepo({ ...REPO, access_problem: makeRepoAccessProblem({ source: "clone" }) }),
       label,
     );
     expect(shell.warning).toBe("label:no_access");
   });
 
   it("has no warning when the repo is fine", () => {
-    expect(toShellRepo({ ...REPO, clone_status: "ready" }, label).warning).toBeUndefined();
+    expect(toShellRepo(makeRepo({ ...REPO, clone_status: "ready" }), label).warning).toBeUndefined();
   });
 });
 
 describe("needsReviewBadge", () => {
-  const pulls = [{ status: "needs_review" }, { status: "reviewed" }, { status: "needs_review" }];
-  const refused = new ApiError("refused", 424, "repo_access_problem", {
-    code: "no_access",
-    source: "pr_sync",
-    at: "2026-11-28T10:00:00.000Z",
-  });
+  const pulls = [
+    makePull({ number: 1, status: "needs_review" }),
+    makePull({ number: 2, status: "reviewed" }),
+    makePull({ number: 3, status: "needs_review" }),
+  ];
+  const refused = makeRepoAccessRefusal();
 
   it("counts the pull requests that need review", () => {
     expect(needsReviewBadge(pulls, null)).toBe(2);
@@ -71,7 +62,7 @@ describe("needsReviewBadge", () => {
   });
 
   it("hides the badge when nothing needs review or nothing is loaded", () => {
-    expect(needsReviewBadge([{ status: "reviewed" }], null)).toBeUndefined();
+    expect(needsReviewBadge([makePull({ status: "reviewed" })], null)).toBeUndefined();
     expect(needsReviewBadge(undefined, null)).toBeUndefined();
   });
 });

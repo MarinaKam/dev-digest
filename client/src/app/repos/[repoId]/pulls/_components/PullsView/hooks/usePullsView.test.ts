@@ -2,6 +2,9 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { renderHook, cleanup, act } from "@testing-library/react";
 import type { PrMeta, Repo, RepoAccessProblem } from "@devdigest/shared";
 import { ApiError } from "@/lib/api";
+import { makeRepoAccessRefusal } from "@/test/fixtures/api-errors";
+import { makePull } from "@/test/fixtures/pulls";
+import { makeRepo, makeRepoAccessProblem } from "@/test/fixtures/repos";
 
 const REPO_ID = "repo-1";
 
@@ -30,12 +33,12 @@ vi.mock("@/lib/hooks/repos", async (orig) => ({
   ...(await orig<typeof import("@/lib/hooks/repos")>()),
   useRepos: () => ({
     data: [
-      {
+      makeRepo({
         id: "repo-1",
         full_name: "acme/axiom-lab",
         clone_status: state.cloneStatus,
         access_problem: state.repoProblem,
-      },
+      }),
     ],
   }),
   useRefreshRepo: () => ({ mutate: refreshMutate, isPending: state.refreshPending }),
@@ -57,27 +60,12 @@ afterEach(() => {
 });
 
 function pr(number: number, status: PrMeta["status"], title = `PR ${number}`): PrMeta {
-  return {
-    id: `pr-${number}`,
-    number,
-    title,
-    author: "a",
-    branch: "b",
-    base: "main",
-    head_sha: "sha",
-    additions: 1,
-    deletions: 1,
-    files_count: 1,
-    status,
-    updated_at: `2026-11-0${number}T09:00:00.000Z`,
-    score: null,
-  };
+  return makePull({ id: `pr-${number}`, number, title, status, updated_at: `2026-11-0${number}T09:00:00.000Z` });
 }
 
-const PR_SYNC: RepoAccessProblem = { code: "not_found", source: "pr_sync", at: "2026-11-28T10:00:00.000Z" };
-const CLONE: RepoAccessProblem = { code: "no_access", source: "clone", at: "2026-11-28T09:00:00.000Z" };
-const refused = (problem: RepoAccessProblem) =>
-  new ApiError("refused", 424, "repo_access_problem", problem);
+const PR_SYNC = makeRepoAccessProblem({ code: "not_found", source: "pr_sync" });
+const CLONE = makeRepoAccessProblem({ code: "no_access", source: "clone", at: "2026-11-28T09:00:00.000Z" });
+const refused = (problem: RepoAccessProblem) => makeRepoAccessRefusal(problem);
 
 describe("usePullsView", () => {
   it("is loading until the first PR-list read answers", () => {

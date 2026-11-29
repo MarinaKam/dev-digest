@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
+import type { RepoCloneStatus } from "@devdigest/shared";
+import { makeRepo } from "@/test/fixtures/repos";
 import { isCloneInFlight, reposRefetchInterval } from "./repos";
 
 describe("reposRefetchInterval", () => {
-  const repo = (clone_status: string) => ({ clone_status });
+  const repo = (clone_status: RepoCloneStatus) => makeRepo({ clone_status });
 
-  it.each([["pending"], ["cloning"]])("polls while a clone is %s", (status) => {
+  it.each([["pending"], ["cloning"]] as const)("polls while a clone is %s", (status) => {
     expect(reposRefetchInterval([repo("ready"), repo(status)])).toBe(3_000);
   });
 
