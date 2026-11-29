@@ -70,6 +70,26 @@ Nothing said that the repository is unreachable, why, or what to do.
     read is what records or clears a sync problem.
 11. **No token value, no URL with credentials, no git output reaches the
     client.** Only the code and the time.
+12. **A GitHub call that works retries a stale failed clone, once.** When the
+    PR-list sync (`PullsService.list`) or a poll (`POST /repos/:id/poll`)
+    succeeds for a repo that has no clone (`clone_path` null) and whose latest
+    clone job failed with `no_access`, `not_found` or `auth_failed`, the
+    server enqueues a clone the way Retry does (`RepoService.refresh`'s
+    enqueue; other modules reach it as `container.repos`). The latest clone
+    job is then the new one, so the same read already reports
+    `clone_status: pending` and `access_problem: null`, and rule 9's polling
+    shows the outcome. Why: the token was fixed, the PRs appear, but the old
+    clone failure kept the banner up until a manual Retry.
+    **Loop guard.** No retry while a clone job of the repo is queued or
+    running, after a `network` or `unknown` failure, or for a repo that has a
+    clone. The automatic retry carries `trigger: 'access_restored'` in its job
+    payload, and a failed job with that trigger is never retried
+    automatically again: the banner comes back with the new code and stays
+    until the user retries. So a token that can list PRs but not read the
+    contents (sync works, clone gets 403) costs one extra clone, not one per
+    page load. Concurrent reads of one repo are serialised in memory in the
+    one `container.repos` instance (single API instance, see `CLAUDE.md`).
+    A failure to enqueue is logged and never fails the read or the poll.
 
 ## Texts
 
@@ -117,6 +137,13 @@ access check when the repo is added, the PR detail page, the index/refresh
 jobs of repo-intel.
 
 ## Known limits
+
+- Rule 12's guard against two concurrent reads is in memory: with more than
+  one API instance two reads could enqueue two clones (harmless, the second
+  clone overwrites the first). The PR detail and review-comment reads do not
+  trigger rule 12; they need a PR that a working list read stored first.
+- While the automatic retry runs, nothing on the page says "cloning": the PR
+  list that the working sync returned takes the banner's place.
 
 - A clone job left `queued`/`running` by a crashed or restarted server keeps
   `clone_status` at `pending`/`cloning`, and the web app keeps re-reading the
