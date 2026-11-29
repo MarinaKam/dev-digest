@@ -1,0 +1,128 @@
+# 005 — Repo access problems
+
+Spans `server/` (repo DTO, shared contract, schema) and `client/` (Pull
+Requests page, repo switcher). Number 005: 004 is taken on another branch.
+
+## Why
+
+A private repository was added while the GitHub token in Settings had no access
+to it. The clone job failed with git 403 ("Write access to repository not
+granted"), the PR list sync got GitHub 404, and the web app showed only
+`main · not synced` in the repo switcher and "No pull requests" on the list.
+Nothing said that the repository is unreachable, why, or what to do.
+
+## Where it is shown
+
+| Screen | Place | Shows |
+|---|---|---|
+| Pull Requests of the repo | in place of the table body ("No pull requests") | a banner: what happened, why, what to do, **Retry** and **Open Settings** |
+| Repo switcher | subtitle of the active repo | `main · ⚠ <short label>` in the warning colour, instead of `synced` / `not synced` |
+| Repo switcher menu | right side of the repo's row | the same short label |
+
+## Rules
+
+1. **The server says the code, never the cause text.** The DTO carries a code
+   (`no_access`, `not_found`, `auth_failed`, `network`, `unknown`) and when it
+   was seen. Raw git output, GitHub messages and anything token-like stay on
+   the server (the job's `error` column is already redacted, spec of
+   `src/platform/redact.ts`).
+2. **Two sources.** The latest `clone` job of the repo (`jobs`, kind `clone`,
+   `payload.repoId`) and the latest PR-list sync from GitHub
+   (`PullsService.list`).
+3. **Clone failure is classified from the stored, redacted git output**, at
+   read time:
+   - `auth_failed`: `returned error: 401`, `Authentication failed`,
+     `could not read Username` (no token, or a token git cannot use),
+     `Invalid username or password`, `Bad credentials`.
+   - `no_access`: `returned error: 403`, `Write access to repository not
+     granted`, `Permission to … denied`.
+   - `not_found`: `Repository not found`, `returned error: 404`.
+   - `network`: `Could not resolve host`, `Failed to connect`,
+     `Connection timed out|refused`, `Operation timed out` (the job timeout),
+     `Network is unreachable`, `returned error: 5xx`.
+   - anything else: `unknown`. Checked in this order.
+4. **PR-sync failure is classified from the GitHub HTTP status**: 401 →
+   `auth_failed`; 403 → `no_access` (a 403 that says "rate limit" →
+   `unknown`); 404 → `not_found`; 5xx or no status with a network error code
+   or message → `network`; else `unknown`.
+   GitHub answers 404, not 403, for a private repository the token cannot see,
+   so a 404 alone cannot tell "deleted" from "no access"; `not_found` text
+   names both. When the clone also failed (rule 6) the more specific clone code
+   wins, which gives `no_access` for the case in "Why".
+5. **A successful sync clears the sync problem; a new clone job replaces the
+   clone state.** A problem therefore disappears on its own once the token is
+   fixed and the user retries.
+6. **One problem per repo.** When both sources have one, the more specific
+   code wins: `auth_failed` > `no_access` > `not_found` > `network` >
+   `unknown`; on a tie the newer one.
+7. **`clone_status`** comes from the latest clone job: `queued` → `pending`,
+   `running` → `cloning`, `done` → `ready`, `failed` → `failed`. A repo with no
+   clone job is `ready` when it has a clone path, otherwise `none` (seeded demo
+   repos; nothing is in flight, so nothing to wait for).
+8. **The Pull Requests page shows the banner instead of the list body** when
+   `access_problem` is set and the list is empty. When stored PRs exist they
+   stay listed and the banner sits above them: the data is old, not gone.
+9. **Retry** calls `POST /repos/:id/refresh` (re-enqueues the clone), then the
+   repos list and the PR list are read again. While `clone_status` is
+   `pending` or `cloning` the repos list is re-read every 3 seconds, so the
+   banner goes away or changes without a reload.
+10. **After every PR-list read the repos list is read again**, because that
+    read is what records or clears a sync problem.
+11. **No token value, no URL with credentials, no git output reaches the
+    client.** Only the code and the time.
+
+## Texts
+
+The short label is shown in the switcher; title, body and steps on the page.
+`{repo}` is `owner/name`.
+
+| Code | Short label | Title | Why |
+|---|---|---|---|
+| `no_access` | no access | DevDigest can't read {repo} on GitHub | The GitHub token in Settings has no access to this private repository. |
+| `not_found` | not found | GitHub can't find {repo} | The repository was renamed or deleted, or it is private and the GitHub token in Settings can't see it. |
+| `auth_failed` | token rejected | GitHub rejected the token | The GitHub token in Settings is missing, invalid or expired. |
+| `network` | unreachable | DevDigest can't reach GitHub | The network or GitHub is unavailable right now. |
+| `unknown` | sync failed | DevDigest couldn't sync {repo} | GitHub returned an error DevDigest doesn't recognise. The server log has the details. |
+
+What to do: for `no_access` and `not_found`, "Give the fine-grained token
+access to this repository with Contents: Read and Pull requests: Read and
+write, then retry."; for `auth_failed`, "Create a new fine-grained token with
+Contents: Read and Pull requests: Read and write, save it in Settings, then
+retry."; for `network` and `unknown`, "Retry in a moment."
+
+## API changes
+
+`Repo` (`GET /repos`, `POST /repos`) gets two required fields:
+
+- `clone_status: 'none' | 'pending' | 'cloning' | 'ready' | 'failed'` — rule 7.
+- `access_problem: null | { code, source: 'clone' | 'pr_sync', at }` — rules
+  1–6; `at` is ISO 8601.
+
+**Why on the repo, and why persisted.** The problem belongs to the repository,
+not to one PR, and it must reach the switcher on every screen, not only the PR
+list. The PR list contract (`PrMeta[]`) stays as it is: a wrapper object would
+break every caller, and a response header would be invisible to the repos
+query that the switcher reads. The clone state needs no new storage: the
+`jobs` table already holds the latest clone job and its redacted error. The
+PR-sync outcome is not a job and nothing stores it, so the `repos` table gets
+two nullable columns, `sync_problem` (the code) and `sync_problem_at`, written
+only by `RepoRepository` (the owner of `repos`); `PullsService` writes through
+`container.reposRepo`. Migration `0012` (generated). The owner runs
+`pnpm db:migrate`.
+
+## Out of scope
+
+Telling "private" from "deleted" on a 404 (needs another GitHub call), an
+access check when the repo is added, the PR detail page, the index/refresh
+jobs of repo-intel.
+
+## Known limits
+
+- A clone job left `queued`/`running` by a crashed or restarted server keeps
+  `clone_status` at `pending`/`cloning`, and the web app keeps re-reading the
+  repos list every 3 seconds while that page is open. Jobs are not reaped on
+  boot today.
+- A sync problem is recorded only by the PR-list read (`GET /repos/:id/pulls`),
+  not by `POST /repos/:id/poll`, whose error already reaches its caller.
+- The shell's `synced` / `not synced` label is still English in the UI kit;
+  only the new warning label is translated.
