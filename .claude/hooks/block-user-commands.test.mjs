@@ -199,3 +199,62 @@ test('end to end: a missing, broken or failing hook script blocks the call', (t)
 test('the registered hook asks Claude Code to block on any failure of its own', () => {
   assert.equal(settingsCommand().onFailure, 'block');
 });
+
+function bash(project, command) {
+  return decide(project, payload(project, 'Bash', { command }));
+}
+
+test('an agent may add a sibling worktree on a new branch from main, and nothing looser', (t) => {
+  const project = makeProject(t);
+  const sib = `../${project.split('/').pop()}`;
+  assert.equal(bash(project, `git worktree add ${sib}-followups -b fix/pr17-followups main`), 'allow');
+  assert.equal(bash(project, `git worktree add ${sib}-followups -b fix/pr17-followups origin/main`), 'allow');
+  for (const command of [
+    'git worktree add .claude/worktrees/x -b fix/x main',
+    'git worktree add ../other-repo-x -b fix/x main',
+    `git worktree add ${sib}-x main`,
+    `git worktree add ${sib}-x -b fix/x feature/y`,
+    `git worktree add ${sib}-x -b wip main`,
+    `git worktree add ${sib}-x -b fix/x main && git push -f`,
+    `git worktree add "${sib}-x" -b fix/x main`,
+    `git worktree add ${sib}-x -b fix/x main $(rm -rf y)`,
+    `GIT_DIR=/tmp/x git worktree add ${sib}-x -b fix/x main`,
+    `git -C /tmp worktree add ${sib}-x -b fix/x main`,
+    `git worktree add ${sib}-../../etc -b fix/x main`,
+  ]) {
+    assert.equal(bash(project, command), 'deny', command);
+  }
+});
+
+test('an agent may remove a sibling worktree only once its branch is merged into origin/main', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'wt-remove-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const run = (cwd, ...args) => execFileSync('git', args, { cwd, env: ENV, encoding: 'utf8' });
+  const commit = (cwd, msg) =>
+    run(cwd, '-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-q', '--allow-empty', '-m', msg);
+  const origin = join(root, 'origin.git');
+  run(root, 'init', '-q', '--bare', '-b', 'main', origin);
+  const project = join(root, 'proj');
+  run(root, 'clone', '-q', origin, project);
+  commit(project, 'base');
+  run(project, 'push', '-q', 'origin', 'HEAD:main');
+  run(project, 'worktree', 'add', '-q', '../proj-done', '-b', 'fix/done', 'main');
+  commit(join(root, 'proj-done'), 'done');
+  run(project, 'worktree', 'add', '-q', '../proj-open', '-b', 'fix/open', 'main');
+  commit(join(root, 'proj-open'), 'open');
+  run(project, 'merge', '-q', '--ff-only', 'fix/done');
+  run(project, 'push', '-q', 'origin', 'HEAD:main');
+  run(project, 'fetch', '-q', 'origin');
+  assert.equal(bash(project, 'git worktree remove ../proj-done'), 'allow');
+  assert.equal(bash(project, 'git worktree remove ../proj-open'), 'deny', 'branch not merged');
+  assert.equal(bash(project, 'git worktree remove ../proj-missing'), 'deny', 'not a worktree');
+  assert.equal(bash(project, 'git worktree remove --force ../proj-done'), 'deny', 'force');
+  assert.equal(bash(project, 'git worktree remove ../proj-done && git branch -D fix/done'), 'deny', 'chained');
+  run(project, 'worktree', 'remove', '../proj-done');
+  assert.equal(bash(project, 'git branch -d fix/done'), 'allow', 'merged branch');
+  assert.equal(bash(project, 'git branch -d fix/open'), 'deny', 'unmerged branch');
+  assert.equal(bash(project, 'git branch -d fix/done fix/open'), 'deny', 'one of them unmerged');
+  assert.equal(bash(project, 'git branch -D fix/done'), 'deny', 'force delete stays the user');
+  assert.equal(bash(project, 'git branch -d main'), 'deny', 'main');
+  assert.equal(bash(project, 'git branch -d fix/done && git push -f'), 'deny', 'chained');
+});

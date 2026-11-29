@@ -16,7 +16,8 @@
 // be closed by porting the shell-aware command reader from the axiom-lab gate
 // once it is verified there (one reader for both hooks).
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 
 const FS_WRITES = new Set(['cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'chown', 'ln', 'tar', 'zip', 'unzip']);
 const INSTALLERS = {
@@ -98,8 +99,92 @@ function isSoleMergeOfMain(command) {
   return isMergeMainIntoFeature(ws.slice(2));
 }
 
+/** Words of a lone, plain command: one segment, no quotes, expansions, globs or redirects. */
+function plainWords(command) {
+  if (/[\n;&|`$<>(){}"'\\*?~[\]]/.test(command)) return null;
+  if (/\bGIT_[A-Z_]+=/.test(command)) return null;
+  return command.trim().split(/\s+/);
+}
+
+function projectDir() {
+  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+}
+
+function git(args) {
+  try {
+    return execFileSync('git', args, { cwd: projectDir(), encoding: 'utf8' });
+  } catch {
+    return null;
+  }
+}
+
+/** The real path (symlinks such as macOS /var -> /private/var resolved), or null. */
+function realPath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+const TRACK = /^[a-z0-9][a-z0-9-]*$/;
+const BRANCH = /^(feat|fix|refactor|docs|test|chore|perf|ci)\/[a-z0-9][a-z0-9-]*$/;
+
+/** `../<repo>-<track>`: a sibling of the project folder, never inside it. */
+function isSiblingPath(target) {
+  const prefix = `../${basename(resolve(projectDir()))}-`;
+  return target.startsWith(prefix) && TRACK.test(target.slice(prefix.length));
+}
+
+/**
+ * The worktree commands an agent may run (allowed by the user on 2026-11-29),
+ * each only as a lone plain command:
+ * - `git worktree add ../<repo>-<track> -b <type>/<slug> main|origin/main`: a
+ *   sibling folder on a new branch cut from main;
+ * - `git worktree remove ../<repo>-<track>`: only a sibling worktree whose
+ *   branch is already merged into main (git itself refuses a dirty one).
+ * Deleting a branch (`git branch -D`) stays the user's.
+ */
+function isAllowedSiblingWorktree(command) {
+  const ws = plainWords(command);
+  if (!ws || ws[0] !== 'git' || ws[1] !== 'worktree') return false;
+  if (ws[2] === 'add') {
+    return (
+      ws.length === 7 && isSiblingPath(ws[3]) && ws[4] === '-b' && BRANCH.test(ws[5]) && ['main', 'origin/main'].includes(ws[6])
+    );
+  }
+  if (ws[2] === 'remove' && ws.length === 4 && isSiblingPath(ws[3])) {
+    const target = realPath(resolve(projectDir(), ws[3]));
+    if (!target) return false;
+    const list = git(['worktree', 'list', '--porcelain']) ?? '';
+    const entry = list.split('\n\n').find((block) => realPath(block.split('\n')[0].replace(/^worktree /, '')) === target);
+    const branch = entry?.match(/^branch refs\/heads\/(.+)$/m)?.[1];
+    if (!branch || !BRANCH.test(branch)) return false;
+    const merged = (git(['branch', '--merged', 'origin/main', '--format=%(refname:short)']) ?? '').split('\n');
+    return merged.includes(branch);
+  }
+  return false;
+}
+
+/**
+ * After a merge the agent cleans up (allowed by the user on 2026-11-29):
+ * `git branch -d <branch>...` as a lone plain command, only for branches already
+ * merged into origin/main, never main or the checked-out branch. `-d` (not `-D`)
+ * also makes git itself refuse an unmerged branch. `-D` stays the user's.
+ */
+function isMergedBranchCleanup(command) {
+  const ws = plainWords(command);
+  if (!ws || ws[0] !== 'git' || ws[1] !== 'branch' || ws[2] !== '-d' || ws.length < 4) return false;
+  const names = ws.slice(3);
+  const merged = new Set((git(['branch', '--merged', 'origin/main', '--format=%(refname:short)']) ?? '').split('\n'));
+  const current = currentBranch();
+  return names.every((n) => /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(n) && n !== 'main' && n !== current && merged.has(n));
+}
+
 export function blockedReason(command) {
   if (isSoleMergeOfMain(command)) return null;
+  if (isAllowedSiblingWorktree(command)) return null;
+  if (isMergedBranchCleanup(command)) return null;
   const segments = command.split(/&&|\|\||;|\||\n|\$\(|`/);
   for (const segment of segments) {
     const ws = words(segment);
