@@ -8,6 +8,12 @@ import type {
   StructuredResult,
 } from '@devdigest/shared';
 import { toJsonSchema, parseWithRepair } from './structured.js';
+import {
+  DEFAULT_ATTEMPT_TIMEOUT_MS,
+  DEFAULT_MAX_ATTEMPTS,
+  DEFAULT_RETRY_BACKOFF_MS,
+  withAttempts,
+} from './attempts.js';
 
 /**
  * The single OpenAI-compatible structured provider, owned by the engine because
@@ -29,9 +35,18 @@ export interface OpenRouterProviderOptions {
   baseURL?: string;
   /** Provider id for traces/gating (default 'openrouter'). */
   id?: 'openai' | 'openrouter';
-  /** Per-request timeout (ms) — the SDK retries on timeout/5xx/429 with backoff. */
+  /** Wait for the response headers (ms); the SDK's own timer, headers only. */
   timeoutMs?: number;
+  /**
+   * Extra transport attempts after the first (default 2, i.e. 3 in total) on a
+   * stall, a network error, 408/409/429 or 5xx. The SDK's own retries are off:
+   * this provider's loop (`attempts.ts`) is the only one that retries.
+   */
   maxRetries?: number;
+  /** Time limit of one attempt, headers and body together (default 180 s). */
+  attemptTimeoutMs?: number;
+  /** Pause before retry n is n × this (default 2 s). */
+  retryBackoffMs?: number;
   /** Injected cost estimator; returns USD or null when the model is unknown. */
   estimateCost?: (model: string, tokensIn: number, tokensOut: number) => number | null;
 }
@@ -42,17 +57,25 @@ export class OpenRouterProvider implements LLMProvider {
   private baseURL: string;
   private apiKey: string;
   private estimateCost?: OpenRouterProviderOptions['estimateCost'];
+  private maxAttempts: number;
+  private attemptTimeoutMs: number;
+  private retryBackoffMs: number;
 
   constructor(apiKey: string, opts: OpenRouterProviderOptions = {}) {
     this.id = opts.id ?? 'openrouter';
     this.apiKey = apiKey;
     this.baseURL = opts.baseURL ?? 'https://openrouter.ai/api/v1';
     this.estimateCost = opts.estimateCost;
+    this.maxAttempts = opts.maxRetries == null ? DEFAULT_MAX_ATTEMPTS : opts.maxRetries + 1;
+    this.attemptTimeoutMs = opts.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
+    this.retryBackoffMs = opts.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS;
     this.client = new OpenAI({
       apiKey,
       baseURL: this.baseURL,
       timeout: opts.timeoutMs ?? 90_000,
-      maxRetries: opts.maxRetries ?? 2,
+      // The SDK would retry a header timeout inside one attempt's time limit,
+      // hidden from the run log; `withAttempts` retries instead.
+      maxRetries: 0,
     });
   }
 
@@ -66,7 +89,7 @@ export class OpenRouterProvider implements LLMProvider {
     let lastRaw = '';
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-      const res = await this.client.chat.completions.create({
+      const body: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming = {
         model: req.model,
         messages,
         temperature: req.temperature ?? 0,
@@ -81,7 +104,19 @@ export class OpenRouterProvider implements LLMProvider {
         // OpenRouter usage accounting — ask it to return the REAL generation
         // cost (USD) in `usage.cost`, instead of estimating from a price book.
         ...(this.id === 'openrouter' ? { usage: { include: true } } : {}),
-      });
+      };
+      // Transport retries (stall, network, 5xx) resend this same request; an
+      // answer that fails the schema is the reprompt below, not a retry here.
+      const res = await withAttempts(
+        (signal) => this.client.chat.completions.create(body, { signal }),
+        {
+          attemptTimeoutMs: this.attemptTimeoutMs,
+          maxAttempts: this.maxAttempts,
+          backoffMs: this.retryBackoffMs,
+          ...(req.signal ? { budget: req.signal } : {}),
+          ...(req.onAttempt ? { onAttempt: req.onAttempt } : {}),
+        },
+      );
 
       // OpenRouter can return HTTP 200 with no `choices` (an upstream provider
       // error / moderation / free-tier limit in the body) — surface it.

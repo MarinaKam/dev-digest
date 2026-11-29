@@ -67,6 +67,26 @@ export interface StructuredRequest<T> {
    * the `session_id` body field; ignored by providers that don't support it.
    */
   sessionId?: string;
+  /**
+   * The caller's overall budget: once it fires, the provider stops this call
+   * (including the attempt in flight) and makes no further attempt.
+   */
+  signal?: AbortSignal;
+  /** Called after each transport attempt, for the run log. */
+  onAttempt?: (attempt: LlmAttempt) => void;
+}
+
+/** How one transport attempt of a model call ended (for the run log/trace). */
+export interface LlmAttempt {
+  /** 1-based attempt number. */
+  attempt: number;
+  maxAttempts: number;
+  durationMs: number;
+  outcome: 'answered' | 'stalled' | 'network' | 'budget' | 'error';
+  /** Short reason, e.g. "stalled after 180 s", "ECONNRESET after 40 s". */
+  detail: string;
+  /** Whether another attempt follows this one. */
+  willRetry: boolean;
 }
 
 export interface StructuredResult<T> {

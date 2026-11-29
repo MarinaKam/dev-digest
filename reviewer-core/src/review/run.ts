@@ -1,6 +1,7 @@
 import type {
   Finding,
   LLMProvider,
+  LlmAttempt,
   PromptAssembly,
   Review,
   RunEventKind,
@@ -30,6 +31,13 @@ import { reduceReviews, scoreFromFindings, sliceDiff } from './reduce.js';
 export const DEFAULT_MAP_THRESHOLD_LINES = 400;
 /** Default structured-output reprompt retries (matches REVIEW_MAX_RETRIES). */
 export const DEFAULT_REVIEW_MAX_RETRIES = 2;
+/**
+ * Wall-clock budget of one agent's review, all model calls and retries
+ * together. Three stalled attempts at the provider's 180 s limit plus backoff
+ * take about 9 min, so 12 min lets a single-pass review use every retry and
+ * still caps a run well under the 25 min hang that prompted it.
+ */
+export const DEFAULT_REVIEW_BUDGET_MS = 12 * 60_000;
 
 export type ReviewStrategy = 'auto' | 'single-pass' | 'map-reduce';
 export type ReviewMode = 'single-pass' | 'map-reduce';
@@ -77,6 +85,8 @@ export interface ReviewInput {
   maxRetries?: number;
   /** Override the map-reduce line threshold. */
   mapThresholdLines?: number;
+  /** Override the review's overall time budget (ms). */
+  budgetMs?: number;
   /**
    * OpenRouter session id — forwarded on every LLM call so all chunks of this
    * review group into one session in the OpenRouter dashboard.
@@ -120,7 +130,30 @@ function selectMode(strategy: ReviewStrategy, diff: UnifiedDiff, threshold: numb
   return totalLines > threshold && diff.files.length > 1 ? 'map-reduce' : 'single-pass';
 }
 
+function formatBudget(ms: number): string {
+  return ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Number((ms / 1000).toFixed(2))} s`;
+}
+
+/** Log line for one transport attempt of a model call. */
+function attemptLine(a: LlmAttempt): string {
+  return `model attempt ${a.attempt}/${a.maxAttempts}: ${a.detail}${a.willRetry ? ', retrying' : ''}`;
+}
+
 export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutcome> {
+  const budgetMs = input.budgetMs ?? DEFAULT_REVIEW_BUDGET_MS;
+  const budget = new AbortController();
+  const timer = setTimeout(
+    () => budget.abort(new Error(`Review time budget of ${formatBudget(budgetMs)} used up`)),
+    budgetMs,
+  );
+  try {
+    return await runReview(input, budget.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runReview(input: ReviewInput, budget: AbortSignal): Promise<ReviewOutcome> {
   const threshold = input.mapThresholdLines ?? DEFAULT_MAP_THRESHOLD_LINES;
   const maxRetries = input.maxRetries ?? DEFAULT_REVIEW_MAX_RETRIES;
   const mode = selectMode(input.strategy ?? 'auto', input.diff, threshold);
@@ -162,6 +195,8 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
   for (const chunk of chunks) {
     // Cancellation checkpoint — stop before the next (expensive) LLM call.
     input.checkCancelled?.();
+    // Budget checkpoint too, for a provider that does not watch `signal`.
+    if (budget.aborted) throw budget.reason;
     // 'map:' prefix only for the map-reduce path (one call per file). In
     // single-pass there is exactly one chunk (the whole diff) — don't mislabel it.
     emit(
@@ -178,6 +213,8 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
       messages: a.messages,
       maxRetries,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      signal: budget,
+      onAttempt: (a) => emit(a.outcome === 'answered' ? 'info' : 'error', attemptLine(a), a),
     });
     tokensIn += res.tokensIn;
     tokensOut += res.tokensOut;
