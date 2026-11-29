@@ -2,6 +2,7 @@ import type { Container } from '../../platform/container.js';
 import { type Repo } from '@devdigest/shared';
 import { NotFoundError } from '../../platform/errors.js';
 import type { RepoRepository } from './repository.js';
+import type { RepoRecord } from './types.js';
 import { stripUrlCredentials } from '../../platform/redact.js';
 import { parseRepoUrl, toRepoDto } from './helpers.js';
 import { CLONE_JOB_KIND, CLONE_DEPTH } from './constants.js';
@@ -85,7 +86,7 @@ export class RepoService {
     const fullName = `${owner}/${name}`;
 
     const existing = await this.repo.findByFullName(workspaceId, fullName);
-    if (existing) return { repo: toRepoDto(existing), created: false };
+    if (existing) return { repo: await this.withAccessState(workspaceId, existing), created: false };
 
     const row = await this.repo.insert({ workspaceId, owner, name, fullName, createdBy: userId });
     await this.container.jobs.enqueue(workspaceId, CLONE_JOB_KIND, {
@@ -96,12 +97,26 @@ export class RepoService {
       url: stripUrlCredentials(url),
     } satisfies CloneJobPayload);
 
-    return { repo: toRepoDto(row), created: true };
+    return { repo: await this.withAccessState(workspaceId, row), created: true };
   }
 
   async list(workspaceId: string): Promise<Repo[]> {
-    const rows = await this.repo.list(workspaceId);
-    return rows.map(toRepoDto);
+    const [rows, cloneJobs] = await Promise.all([
+      this.repo.list(workspaceId),
+      this.latestCloneJobs(workspaceId),
+    ]);
+    return rows.map((row) => toRepoDto(row, cloneJobs.get(row.id)));
+  }
+
+  /** Spec 005: the DTO of one repo with its clone state and access problem. */
+  private async withAccessState(workspaceId: string, row: RepoRecord): Promise<Repo> {
+    const cloneJobs = await this.latestCloneJobs(workspaceId);
+    return toRepoDto(row, cloneJobs.get(row.id));
+  }
+
+  private async latestCloneJobs(workspaceId: string) {
+    const jobs = await this.container.jobsRepo.latestByRepo(workspaceId, CLONE_JOB_KIND);
+    return new Map(jobs.map(({ repoId, ...job }) => [repoId, job]));
   }
 
   /** Re-fetch the clone for an existing repo (enqueues a fresh `clone` job). */

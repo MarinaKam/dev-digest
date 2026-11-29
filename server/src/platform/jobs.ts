@@ -35,6 +35,16 @@ export interface JobStore {
   markFailed(jobId: string, error: string): Promise<void>;
 }
 
+/** The latest job of a kind for one repo (read model, `JobsRepository.latestByRepo`). */
+export interface LatestRepoJob {
+  repoId: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  /** Already redacted when it was stored. */
+  error: string | null;
+  /** Finished at, or scheduled at while it has not finished. */
+  at: Date;
+}
+
 export interface EnqueuedJob {
   id: string;
   /**

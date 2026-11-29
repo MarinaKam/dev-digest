@@ -8,6 +8,7 @@ import type {
 import type { Container } from '../../platform/container.js';
 import { AppError, NotFoundError } from '../../platform/errors.js';
 import type { Logger } from '../_shared/logger.js';
+import { classifyGitHubError } from '../_shared/repo-access.js';
 import { DIFF_STATS_BACKFILL_LIMIT } from './constants.js';
 import { toPrListItem, toStoredPrDetail } from './helpers.js';
 import type { DiffStats, PullRequest } from './types.js';
@@ -39,11 +40,23 @@ export class PullsService {
     const gh = await this.githubOrNull(log);
 
     if (gh) {
+      // Spec 005: the outcome of the sync is recorded on the repo (a code only),
+      // so the web app can say why the list is empty or old.
+      let listed: PrMeta[] | null = null;
       try {
-        const listed = await gh.listPullRequests({ owner: repo.owner, name: repo.name });
-        await this.pulls.upsertFromGitHub(workspaceId, repo.id, listed);
+        listed = await gh.listPullRequests({ owner: repo.owner, name: repo.name });
       } catch (err) {
-        log?.warn({ err }, 'GitHub PR sync skipped (no token / offline); serving persisted PRs');
+        const code = classifyGitHubError(err);
+        log?.warn({ err, code }, 'GitHub PR sync failed; serving persisted PRs');
+        await this.container.reposRepo.setSyncProblem(repo.id, code);
+      }
+      if (listed) {
+        await this.container.reposRepo.setSyncProblem(repo.id, null);
+        try {
+          await this.pulls.upsertFromGitHub(workspaceId, repo.id, listed);
+        } catch (err) {
+          log?.warn({ err }, 'Storing the synced PRs failed; serving persisted PRs');
+        }
       }
     }
 

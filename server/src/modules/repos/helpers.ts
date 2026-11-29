@@ -1,7 +1,8 @@
-import { type Repo } from '@devdigest/shared';
+import type { Repo, RepoAccessProblem, RepoCloneStatus } from '@devdigest/shared';
 import { AppError } from '../../platform/errors.js';
+import { classifyGitError, pickAccessProblem } from '../_shared/repo-access.js';
 import { GITHUB_URL_REGEX } from './constants.js';
-import type { RepoRecord } from './types.js';
+import type { CloneAttempt, RepoRecord } from './types.js';
 
 /**
  * F1 — repos pure helpers (extracted from routes.ts; no behaviour change).
@@ -18,8 +19,40 @@ export function parseRepoUrl(url: string): { owner: string; name: string } {
   return { owner: match[1], name: match[2] };
 }
 
-/** Map a stored repo to the API `Repo` DTO. */
-export function toRepoDto(row: RepoRecord): Repo {
+const CLONE_STATUS: Record<CloneAttempt['status'], RepoCloneStatus> = {
+  queued: 'pending',
+  running: 'cloning',
+  done: 'ready',
+  failed: 'failed',
+};
+
+/** Spec 005, rule 7: the clone state from the latest clone job. */
+export function cloneStatusOf(
+  job: CloneAttempt | undefined,
+  clonePath: string | null,
+): RepoCloneStatus {
+  if (job) return CLONE_STATUS[job.status];
+  return clonePath ? 'ready' : 'none';
+}
+
+/** Spec 005, rules 1-6: one problem from the clone job and the stored PR-sync outcome. */
+export function accessProblemOf(
+  row: RepoRecord,
+  job: CloneAttempt | undefined,
+): RepoAccessProblem | null {
+  const clone: RepoAccessProblem | null =
+    job?.status === 'failed'
+      ? { code: classifyGitError(job.error), source: 'clone', at: job.at.toISOString() }
+      : null;
+  const sync: RepoAccessProblem | null =
+    row.syncProblem && row.syncProblemAt
+      ? { code: row.syncProblem, source: 'pr_sync', at: row.syncProblemAt.toISOString() }
+      : null;
+  return pickAccessProblem(clone, sync);
+}
+
+/** Map a stored repo and its latest clone job to the API `Repo` DTO. */
+export function toRepoDto(row: RepoRecord, cloneJob?: CloneAttempt): Repo {
   return {
     id: row.id,
     workspace_id: row.workspaceId,
@@ -30,5 +63,7 @@ export function toRepoDto(row: RepoRecord): Repo {
     clone_path: row.clonePath,
     last_polled_at: row.lastPolledAt?.toISOString() ?? null,
     created_by: row.createdBy,
+    clone_status: cloneStatusOf(cloneJob, row.clonePath),
+    access_problem: accessProblemOf(row, cloneJob),
   };
 }

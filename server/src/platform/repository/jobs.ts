@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/client.js';
 import * as t from '../../db/schema.js';
-import type { JobStore } from '../jobs.js';
+import type { JobStore, LatestRepoJob } from '../jobs.js';
 
 /** The `jobs` table: one row per enqueued job, mirroring its progress. */
 export class JobsRepository implements JobStore {
@@ -39,5 +39,33 @@ export class JobsRepository implements JobStore {
       .update(t.jobs)
       .set({ status: 'failed', finishedAt: new Date(), error })
       .where(eq(t.jobs.id, jobId));
+  }
+
+  /**
+   * The latest job of one kind for each repo of a workspace, keyed by the
+   * payload's `repoId` (spec 005: the clone state of a repo). One query for
+   * the whole list.
+   */
+  async latestByRepo(workspaceId: string, kind: string): Promise<LatestRepoJob[]> {
+    const repoId = sql<string>`${t.jobs.payload}->>'repoId'`;
+    const rows = await this.db
+      .selectDistinctOn([repoId], {
+        repoId,
+        status: t.jobs.status,
+        error: t.jobs.error,
+        scheduledAt: t.jobs.scheduledAt,
+        finishedAt: t.jobs.finishedAt,
+      })
+      .from(t.jobs)
+      .where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.kind, kind)))
+      .orderBy(repoId, desc(t.jobs.scheduledAt), desc(t.jobs.id));
+    return rows
+      .filter((row) => typeof row.repoId === 'string')
+      .map((row) => ({
+        repoId: row.repoId,
+        status: row.status,
+        error: row.error,
+        at: row.finishedAt ?? row.scheduledAt,
+      }));
   }
 }

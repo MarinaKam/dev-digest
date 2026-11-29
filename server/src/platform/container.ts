@@ -81,6 +81,8 @@ export class Container {
   readonly secrets: SecretsProvider;
   readonly auth: AuthProvider;
   readonly jobs: JobRunner;
+  /** The `jobs` table: what the runner writes, and the reads over it (spec 005). */
+  readonly jobsRepo: JobsRepository;
   readonly runBus: RunBus;
 
   private _git?: GitClient;
@@ -115,7 +117,8 @@ export class Container {
     this.secrets = overrides.secrets ?? new LocalSecretsProvider(config.secretsPath);
     this.auth = overrides.auth ?? new LocalNoAuthProvider(db);
     this.runBus = runBus;
-    this.jobs = new JobRunner(new JobsRepository(db), { logger });
+    this.jobsRepo = new JobsRepository(db);
+    this.jobs = new JobRunner(this.jobsRepo, { logger });
   }
 
   get git(): GitClient {
