@@ -93,17 +93,22 @@ Nothing said that the repository is unreachable, why, or what to do.
     client.** Only the code and the time.
 12. **A GitHub call that works retries a stale failed clone, once.** When the
     PR-list sync (`PullsService.list`) or a poll (`POST /repos/:id/poll`)
-    succeeds for a repo that has no clone (`clone_path` null) and whose latest
-    clone job failed with `no_access`, `not_found` or `auth_failed`, the
+    succeeds for a repo whose latest clone job failed with `no_access`,
+    `not_found` or `auth_failed`, the
     server enqueues a clone the way Retry does (`RepoService.refresh`'s
     enqueue; other modules reach it as `container.repos`). The latest clone
     job is then the new one, so the same read already reports
     `clone_status: pending` and `access_problem: null`, and rule 9's polling
     shows the outcome. Why: the token was fixed, the PRs appear, but the old
     clone failure kept the banner up until a manual Retry.
+    **An existing clone does not stop the retry.** A clone job on a repo that
+    is already cloned is a re-fetch (`git fetch` into the copy); when it fails
+    for access, the failure is as stale as a failed first clone once GitHub
+    works again. An earlier version skipped repos with a `clone_path`, and a
+    re-fetch that failed while the token was broken kept the banner up forever
+    after the token was fixed.
     **Loop guard.** No retry while a clone job of the repo is queued or
-    running, after a `network` or `unknown` failure, or for a repo that has a
-    clone. The automatic retry carries `trigger: 'access_restored'` in its job
+    running, or after a `network` or `unknown` failure. The automatic retry carries `trigger: 'access_restored'` in its job
     payload, and a failed job with that trigger is never retried
     automatically again: the banner comes back with the new code and stays
     until the user retries. So a token that can list PRs but not read the

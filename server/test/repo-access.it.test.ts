@@ -87,6 +87,13 @@ d('repo access problems on the repo DTO', () => {
     return Number([...rows][0]?.count ?? 0);
   }
 
+  async function latestCloneTrigger(repoId: string): Promise<string | null> {
+    const rows = await pg.handle.db.execute<{ trigger: string | null }>(
+      sql`select payload->>'trigger' as trigger from jobs where kind = 'clone' and payload->>'repoId' = ${repoId} order by scheduled_at desc limit 1`,
+    );
+    return [...rows][0]?.trigger ?? null;
+  }
+
   async function insertRepo() {
     const name = `access-${seq++}`;
     const [repo] = await pg.handle.db
@@ -383,8 +390,9 @@ d('repo access problems on the repo DTO', () => {
       await app.close();
     });
 
-    it('a repo that already has a clone is not re-cloned by a sync', async () => {
-      const app = await makeApp();
+    it('a failed re-fetch of an existing clone is retried once, and that retry not again', async () => {
+      const git = new GatedGitClient(GIT_404);
+      const app = await makeApp(undefined, git);
       const repo = await insertRepo();
       await pg.handle.db
         .update(t.repos)
@@ -392,9 +400,24 @@ d('repo access problems on the repo DTO', () => {
         .where(sql`${t.repos.id} = ${repo.id}`);
       await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_403);
 
-      await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      const res = await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      expect(res.statusCode).toBe(200);
 
-      expect(await cloneJobCount(repo.id)).toBe(1);
+      expect(await cloneJobCount(repo.id)).toBe(2);
+      expect(await latestCloneTrigger(repo.id)).toBe('access_restored');
+
+      // The retry fails too: its failure is shown and never retried automatically.
+      git.open();
+      await app.container.jobs.onIdle();
+      await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      await app.container.jobs.onIdle();
+      expect(await cloneJobCount(repo.id)).toBe(2);
+      const { repos } = await listRepos(app);
+      expect(repos.find((r) => r.id === repo.id)).toMatchObject({
+        clone_path: '/mock/clones/acme/already',
+        clone_status: 'failed',
+        access_problem: { code: 'not_found', source: 'clone' },
+      });
       await app.close();
     });
 

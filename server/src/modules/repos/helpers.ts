@@ -37,15 +37,14 @@ export function cloneStatusOf(
 
 /**
  * Spec 005, rule 12: retry the clone after a GitHub call for the repo worked?
- * Only for a repo with no clone whose latest clone job failed with an access
- * code, and not when that job was itself the automatic retry. A queued or
- * running job, a network or unknown failure, or no job at all: no.
+ * Only when its latest clone job failed with an access code, and not when that
+ * job was itself the automatic retry. A queued or running job, a network or
+ * unknown failure, or no job at all: no. An existing clone does not matter: a
+ * failed re-fetch of it is as stale as a failed first clone, and the one-shot
+ * trigger already stops a loop.
  */
-export function shouldRetryCloneOnAccess(
-  row: Pick<RepoRecord, 'clonePath'>,
-  job: CloneAttempt | undefined,
-): boolean {
-  if (row.clonePath || job?.status !== 'failed') return false;
+export function shouldRetryCloneOnAccess(job: CloneAttempt | undefined): boolean {
+  if (job?.status !== 'failed') return false;
   if (job.trigger === ACCESS_RESTORED_TRIGGER) return false;
   return isAccessCode(classifyGitError(job.error));
 }

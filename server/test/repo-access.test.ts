@@ -160,32 +160,28 @@ describe('shouldRetryCloneOnAccess (spec 005, rule 12)', () => {
   const AT = new Date('2026-11-28T10:00:00.000Z');
   const failed = (error: string, trigger: string | null = null) =>
     ({ status: 'failed', error, at: AT, trigger }) as const;
-  const NO_CLONE = { clonePath: null };
 
   it.each([
     ['no_access', GIT_403],
     ['not_found', 'remote: Repository not found.'],
     ['auth_failed', "fatal: Authentication failed for 'https://github.com/a/b.git/'"],
-  ])('retries a %s clone failure of a repo with no clone', (_code, error) => {
-    expect(shouldRetryCloneOnAccess(NO_CLONE, failed(error))).toBe(true);
+  ])('retries a %s clone failure, whether or not an older clone exists', (_code, error) => {
+    expect(shouldRetryCloneOnAccess(failed(error))).toBe(true);
   });
 
   it('does not retry a network or unknown failure', () => {
-    expect(shouldRetryCloneOnAccess(NO_CLONE, failed('Could not resolve host: github.com'))).toBe(false);
-    expect(shouldRetryCloneOnAccess(NO_CLONE, failed('fatal: something else'))).toBe(false);
+    expect(shouldRetryCloneOnAccess(failed('Could not resolve host: github.com'))).toBe(false);
+    expect(shouldRetryCloneOnAccess(failed('fatal: something else'))).toBe(false);
   });
 
   it('does not retry a failure that was itself the automatic retry', () => {
-    expect(shouldRetryCloneOnAccess(NO_CLONE, failed(GIT_403, 'access_restored'))).toBe(false);
+    expect(shouldRetryCloneOnAccess(failed(GIT_403, 'access_restored'))).toBe(false);
   });
 
-  it('does not retry a repo that has a clone, a job in flight, or no job', () => {
-    expect(shouldRetryCloneOnAccess({ clonePath: '/clones/acme/x' }, failed(GIT_403))).toBe(false);
+  it('does not retry a job in flight, a job that worked, or no job', () => {
     for (const status of ['queued', 'running', 'done'] as const) {
-      expect(shouldRetryCloneOnAccess(NO_CLONE, { status, error: null, at: AT, trigger: null })).toBe(
-        false,
-      );
+      expect(shouldRetryCloneOnAccess({ status, error: null, at: AT, trigger: null })).toBe(false);
     }
-    expect(shouldRetryCloneOnAccess(NO_CLONE, undefined)).toBe(false);
+    expect(shouldRetryCloneOnAccess(undefined)).toBe(false);
   });
 });

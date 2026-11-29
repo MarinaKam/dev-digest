@@ -152,8 +152,8 @@ export class RepoService {
 
   /**
    * Spec 005, rule 12: a GitHub call for the repo has just worked. When its
-   * latest clone failed for an access reason and it has no clone, that failure
-   * is stale: enqueue the clone once, the way Retry does. Returns whether it
+   * latest clone job (a first clone or a re-fetch) failed for an access reason,
+   * that failure is stale: enqueue the clone once, the way Retry does. Returns whether it
    * enqueued. At most one automatic retry per failure (the retry carries
    * `trigger`, and a failed retry is not retried again); none while a clone is
    * queued or running.
@@ -165,7 +165,7 @@ export class RepoService {
       const repo = await this.repo.getById(workspaceId, repoId);
       if (!repo) return false;
       const job = (await this.latestCloneJobs(workspaceId)).get(repoId);
-      if (!shouldRetryCloneOnAccess(repo, job)) return false;
+      if (!shouldRetryCloneOnAccess(job)) return false;
       await this.enqueueClone(workspaceId, repo, ACCESS_RESTORED_TRIGGER);
       return true;
     } finally {
