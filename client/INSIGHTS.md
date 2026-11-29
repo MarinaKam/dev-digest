@@ -52,6 +52,7 @@ only if it is not obvious from reading the code.
 - **2026-11-27** — A tab or view calls the data hooks it needs itself instead of taking the data as props. `FindingsTab` went from thirteen props (with a `UseMutationResult<any, …>` among them) to seven; two components calling `usePrReviews(prId)` share one cache entry and one request. Evidence: `client/src/app/repos/[repoId]/pulls/[number]/_components/FindingsTab/FindingsTab.tsx:43`.
 - **2026-11-27** — A form that edits a server record keeps one state object and is reset by `key={record.id}` on the form component, not by an effect that copies props into state. The key resets on another record and keeps unsaved edits when the same record is refetched; both cases are tested. Evidence: `client/src/app/agents/[id]/_components/AgentEditor/AgentEditor.tsx:29`.
 - **2026-11-28** — A page without a repo id in its URL (`/conventions`) works on `useActiveRepo()`; the repo switcher stays on such a page (`followsActiveRepo`), and the repo opened last by URL becomes the active one. Anything that redirects on the active repo waits for `ready` (repos loaded and `localStorage` read), or the first repo wins the race. Evidence: `client/src/lib/repo-context.tsx:73`.
+- **2026-11-28** — The server records a repo's GitHub sync problem while it serves the PR list, so the repos query is stale right after every PR-list read. `useRepoAccess` invalidates `repoKeys.all` in an effect keyed on the PR list's `dataUpdatedAt` (shared cache, no extra pulls request), and lives in `repos.ts` because `repos.ts` already imports from `pulls.ts`; the reverse import would make a cycle. Only the Pull Requests page calls it; on other screens the switcher warning refreshes on focus or after a retry. Evidence: `client/src/lib/hooks/repos.ts:56`.
 
 ## Tool & Library Notes
 <!-- Quirks and gotchas of dependencies and tooling. -->
@@ -65,6 +66,7 @@ only if it is not obvious from reading the code.
 - **2026-11-28** — After a route folder is deleted, `pnpm typecheck` keeps failing on `.next/types/app/<old route>/page.ts` until the dev server regenerates its types (restart `pnpm dev`); the error is in generated files, not in `src/`.
 
 - **2026-11-28** — A failed mutation is not silent in this app even without an `onError` in the hook: the `MutationCache` in `src/lib/providers.tsx` toasts every mutation error. Adding a per-call error toast shows two. The UI kit's `Dropdown` rendered its trailing remove action as a `<span role="button">` inside the row `<button>`: invalid markup and unreachable from the keyboard, although a mouse click did reach the handler in Chrome. It is now a sibling native button. Evidence: `client/src/lib/providers.tsx:44`, `client/src/vendor/ui/kit/Dropdown.tsx:5`.
+- **2026-11-28** — `@testing-library/user-event` is not installed in `client/` (the `react-testing-library` skill assumes it); a test that imports it fails at transform time. Use `fireEvent`, as the existing tests do. Installing it is the owner's call. Evidence: `client/src/app/onboarding/_components/AddRepoView/AddRepoView.test.tsx:2`.
 
 ## Recurring Errors & Fixes
 <!-- Errors seen more than once, with the fix. -->

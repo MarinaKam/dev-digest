@@ -124,5 +124,10 @@ jobs of repo-intel.
   boot today.
 - A sync problem is recorded only by the PR-list read (`GET /repos/:id/pulls`),
   not by `POST /repos/:id/poll`, whose error already reaches its caller.
+- Rule 10 runs on the Pull Requests page only. On other screens the switcher
+  warning refreshes when the window regains focus or after a retry.
+- While a clone is in flight Retry is disabled, so a clone job stuck in
+  `running` (first limit) also keeps Retry disabled; the list toolbar's
+  Refresh still works when stored PRs are shown.
 - The shell's `synced` / `not synced` label is still English in the UI kit;
   only the new warning label is translated.
