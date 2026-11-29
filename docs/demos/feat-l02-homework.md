@@ -15,7 +15,7 @@ sidebar is a cloned repo (`MarinaKam/dev-digest`). Spec:
 
 ## Video 1 — Conventions → skill → review with the skill
 
-**Status:** ✅ recorded 2026-11-28 · [01-conventions-to-skill.mp4](../../demo/feat-l02-homework/01-conventions-to-skill.mp4) · 47 s
+**Status:** ✅ recorded 2026-11-28 · [01-conventions-to-skill.mp4](../../demo/feat-l02-homework/01-conventions-to-skill.mp4) · 73 s
 
 **Preconditions:** no scan of the active repo yet (the empty state shows);
 the model of the `conventions` feature is the default
@@ -42,6 +42,8 @@ one new skill, one link on General Reviewer, one review run (paid).
    Caption: The draft holds the accepted rules and their evidence only
 8. Click **Create skill** in the modal **(changes data)**, then **Open skill**.
    Caption: Saved as type convention, source Extracted
+   Scroll the saved body.
+   Caption: The body holds the two accepted rules — the rejected one is not in it
 9. Open **Agents → General Reviewer → Skills**, switch the new skill on
    **(changes data)**.
    Caption: Linked like any other skill: its switch and its drag handle
