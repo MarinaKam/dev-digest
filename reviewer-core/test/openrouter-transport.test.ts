@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MockGitClient } from '../../server/src/adapters/mocks.js';
+import type { LlmAttempt } from '@devdigest/shared';
+import { withAttempts } from '../src/llm/attempts.js';
 import { OpenRouterProvider, reviewPullRequest, type ReviewEvent } from '../src/index.js';
 
 /**
@@ -111,11 +113,15 @@ afterEach(async () => {
 /** Time limit of one attempt in these tests: short, with room for a loaded machine. */
 const ATTEMPT_MS = 400;
 
-function provider(attemptTimeoutMs = ATTEMPT_MS): OpenRouterProvider {
+function provider(
+  attemptTimeoutMs = ATTEMPT_MS,
+  extra: { retryBackoffMs?: number; maxRetries?: number } = {},
+): OpenRouterProvider {
   return new OpenRouterProvider('test-key', {
     baseURL,
     attemptTimeoutMs,
     retryBackoffMs: 0,
+    ...extra,
   });
 }
 
@@ -270,6 +276,89 @@ describe('OpenRouterProvider transport: stalled and broken responses', () => {
 
     await expect(review(provider(), events)).rejects.toThrow(/401/);
     expect(fake.requests).toHaveLength(1);
+  });
+});
+
+describe('OpenRouterProvider transport: budget, final errors and no retries', () => {
+  it('the budget runs out during the retry backoff: no further attempt, and the error names the budget', async () => {
+    await start([{ kind: 'stall' }, { kind: 'ok' }]);
+    const events: ReviewEvent[] = [];
+
+    // Attempt 1 stalls at 300 ms; the backoff before attempt 2 would last 2 s;
+    // the 700 ms budget fires inside it. The run must end then, not after it.
+    const started = Date.now();
+    await expect(review(provider(300, { retryBackoffMs: 2_000 }), events, { budgetMs: 700 })).rejects.toThrow(
+      /^Time budget of 0\.7 s for one model call used up \(all files\): 1 attempt: #1 stalled after [\d.]+ s$/,
+    );
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it('maxRetries: 0 makes exactly one attempt on a stall', async () => {
+    await start([{ kind: 'stall' }, { kind: 'ok' }]);
+    const events: ReviewEvent[] = [];
+
+    await expect(review(provider(ATTEMPT_MS, { maxRetries: 0 }), events)).rejects.toThrow(
+      /^The model did not answer: 1 attempt: #1 stalled after [\d.]+ s$/,
+    );
+    expect(fake.requests).toHaveLength(1);
+    expect(attemptLines(events)).toEqual([expect.stringMatching(/^model attempt 1\/1: stalled after [\d.]+ s$/)]);
+  });
+});
+
+describe('withAttempts error mapping', () => {
+  const OPTS = { attemptTimeoutMs: 5_000, maxAttempts: 3, backoffMs: 0 };
+
+  it('a plain Error from the request is not retried and keeps its message', async () => {
+    let calls = 0;
+    const attempts: LlmAttempt[] = [];
+    const boom = new Error('schema mismatch in the answer');
+
+    const run = withAttempts(
+      async () => {
+        calls++;
+        throw boom;
+      },
+      { ...OPTS, onAttempt: (a) => attempts.push(a) },
+    );
+
+    await expect(run).rejects.toBe(boom);
+    expect(calls).toBe(1);
+    expect(attempts).toEqual([
+      expect.objectContaining({ attempt: 1, outcome: 'error', willRetry: false }),
+    ]);
+    expect(attempts[0]?.detail).toMatch(/^schema mismatch in the answer after [\d.]+ s$/);
+  });
+
+  it('the budget fires between the budget check and the limit check: the attempt is a budget cut, not a stall', async () => {
+    // A budget whose `aborted` turns true right after classify() first reads it,
+    // i.e. it fires while the stall is being classified. The request fails like a
+    // stalled one: it rejects once its own time limit has aborted the signal.
+    const budget = new AbortController().signal;
+    let failed = false;
+    let readsAfterFailure = 0;
+    Object.defineProperty(budget, 'aborted', {
+      get: () => failed && readsAfterFailure++ > 0,
+    });
+    let calls = 0;
+    const attempts: LlmAttempt[] = [];
+
+    const run = withAttempts(
+      (signal) => {
+        calls++;
+        return new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => {
+            failed = true;
+            reject(signal.reason);
+          });
+        });
+      },
+      { ...OPTS, attemptTimeoutMs: 50, budget, onAttempt: (a) => attempts.push(a) },
+    );
+
+    await expect(run).rejects.toThrow(/^The time budget was used up: 1 attempt: #1 cut by the budget after [\d.]+ s$/);
+    expect(calls).toBe(1);
+    expect(attempts).toEqual([expect.objectContaining({ outcome: 'budget', willRetry: false })]);
   });
 });
 

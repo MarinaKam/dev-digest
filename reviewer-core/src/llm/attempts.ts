@@ -123,6 +123,8 @@ function budgetError(budget: AbortSignal | undefined, attempts: LlmAttempt[]): E
 function classify(err: unknown, limit: AbortSignal, budget: AbortSignal | undefined): Classified {
   if (budget?.aborted) return { outcome: 'budget', reason: 'cut by the budget', retryable: false };
   if (limit.aborted || err instanceof OpenAI.APIConnectionTimeoutError) {
+    // The budget may have fired between the check above and this one: it wins.
+    if (budget?.aborted) return { outcome: 'budget', reason: 'cut by the budget', retryable: false };
     return { outcome: 'stalled', reason: 'stalled', retryable: true };
   }
   if (err instanceof OpenAI.APIError && typeof err.status === 'number') {
