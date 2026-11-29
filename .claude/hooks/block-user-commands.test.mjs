@@ -218,6 +218,11 @@ test('an agent may add a sibling worktree on a new branch from main, and nothing
   for (const command of [
     `git worktree add ${sib}-x -b fix/x origin/main`,
     'git update-ref refs/remotes/origin/main HEAD',
+    'git symbolic-ref refs/remotes/origin/main refs/heads/fix/x',
+    'git fetch origin fix/x:refs/remotes/origin/main',
+    'git fetch origin +fix/x:main',
+    'git push . fix/x:refs/remotes/origin/main',
+    'git branch -f main fix/x',
     'git worktree add .claude/worktrees/x -b fix/x main',
     'git worktree add ../other-repo-x -b fix/x main',
     `git worktree add ${sib}-x main`,
@@ -259,6 +264,8 @@ test('an agent may remove a sibling worktree only once its branch is merged into
   assert.equal(bash(project, 'git worktree remove ../proj-done'), 'allow', 'only node_modules is ignored');
   writeFileSync(join(root, 'proj-done', '.env'), 'SECRET=x\n');
   assert.equal(bash(project, 'git worktree remove ../proj-done'), 'deny', 'an ignored .env would be lost');
+  run(join(root, 'proj-done'), 'config', 'status.showUntrackedFiles', 'no');
+  assert.equal(bash(project, 'git worktree remove ../proj-done'), 'deny', 'local config cannot hide the .env');
   rmSync(join(root, 'proj-done', '.env'));
   assert.equal(bash(project, 'git worktree remove ../proj-open'), 'deny', 'branch not merged');
   assert.equal(bash(project, 'git worktree remove ../proj-missing'), 'deny', 'not a worktree');
