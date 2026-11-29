@@ -62,6 +62,7 @@ export function SkillsView() {
           onSelect={select}
           onCreate={() => setModal("create")}
           onImport={() => setModal("import")}
+          onDeleted={afterDelete}
         />
         {editor}
       </div>

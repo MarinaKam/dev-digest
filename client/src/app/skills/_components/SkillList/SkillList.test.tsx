@@ -13,6 +13,7 @@ const skillsState = vi.hoisted(() => ({
 vi.mock("@/lib/hooks/skills", () => ({
   useSkills: () => ({ ...skillsState, refetch }),
   useUpdateSkill: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteSkill: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 import { SkillList } from "./SkillList";
@@ -34,6 +35,7 @@ function renderList(handlers: { onCreate?: () => void; onImport?: () => void } =
       onSelect={() => {}}
       onCreate={handlers.onCreate ?? (() => {})}
       onImport={handlers.onImport ?? (() => {})}
+      onDeleted={() => {}}
     />,
   );
   return container;
