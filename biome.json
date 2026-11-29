@@ -32,6 +32,26 @@
   },
   "overrides": [
     {
+      "includes": ["client/**", "!client/src/vendor/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react": {
+                    "importNames": ["default", "*"],
+                    "message": "Import hooks by name: import { useState } from \"react\"."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "client/src/vendor/ui/**",
         "client/src/app/agents/**",
