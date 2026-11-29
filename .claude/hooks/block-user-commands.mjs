@@ -8,12 +8,13 @@
 // The one exception is scripts/demo-reset-conventions.sh (agent may run it).
 // It fails closed: a tool call it cannot read, or a crash of the hook, blocks the call.
 //
-// Known limit (by design, same as the pr-self-review gate): it does not parse
-// shell, so a command hidden by its spelling passes — quoted or escaped words
-// ("rm", \rm, git "reset"), a line continuation, `bash -c "…"`, `eval`, or a
-// command held in a variable. It guards against an agent's mistake, not an
-// agent that hides a command on purpose; a full shell lexer would also block
-// ordinary commands such as `git commit -m "$(cat <<EOF …)"`.
+// Known gap (open, same as the pr-self-review gate): it does not parse shell,
+// so a command inside quotes or a wrapper passes — `bash -c "…"`, `sh -c`,
+// `eval`, `"$(…)"`, backticks in quotes, quoted or escaped words ("rm", \rm,
+// git "reset"), a line continuation, a variable. An agent writes `bash -c` and
+// `"$(…)"` on its own, so this is a real hole, not only deliberate hiding. To
+// be closed by porting the shell-aware command reader from the axiom-lab gate
+// once it is verified there (one reader for both hooks).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 

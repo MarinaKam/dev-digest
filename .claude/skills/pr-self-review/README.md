@@ -177,7 +177,10 @@ Checked in a live session: with the hook registered and no verdict recorded,
   install one.
 - Bad input fails closed: an unreadable tool call or a crash of the gate
   blocks the call. Command spelling does not: `"git" push`, `g\it push`,
-  `echo "$(git push)"`, `bash -c "git push"` still pass, as described above.
+  `echo "$(git push)"`, `bash -c "git push"`, `eval "git push"` still pass, as
+  described above. An agent writes `bash -c` and `"$(…)"` on its own, so this
+  is an open hole, not only deliberate hiding; it is to be closed by porting the
+  shell-aware command reader from the axiom-lab gate once verified there.
 - The same growth started again while 1.3.0 was written: reviewer notes on the
   new incremental mode led to a review id, an integrity check of the verdict
   file, reading of `sh -c` and `eval`, and a `--full` option. All four were
