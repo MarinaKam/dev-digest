@@ -58,6 +58,8 @@ only if it is not obvious from reading the code.
 
 - **2026-11-28** — The run drawer decides "live" from the run row's status (`usePrRuns`), not from a prop: it used to stream only when a `running` prop was true, and `PrDetailView` never passed one, so a running run showed "0 lines". While live it subscribes to `/runs/:id/events` and leaves the trace query disabled; when the stream closes it re-reads the run history (`useRefreshPrRuns`), and the streamed lines stay shown until the persisted trace log arrives. No client test mocks `EventSource`; tests mock `useRunEvents` in `@/lib/hooks/reviews` instead. Evidence: `client/src/app/repos/[repoId]/pulls/[number]/_components/RunTraceDrawer/hooks/useDrawerRun.ts:1`.
 
+- **2026-11-29** — `SkillCard` is one transparent select button stretched over the card, with the content above it at `pointerEvents: "none"`; any control placed in the content (the enabled toggle, the Delete button) needs `pointerEvents: "auto"` in its own style, or a click on it selects the card instead. A card-level delete reports `onDeleted` up to `SkillsView`, which picks another skill, as the editor's Delete does. Evidence: `client/src/app/skills/_components/SkillCard/styles.ts:26`.
+
 ## Tool & Library Notes
 <!-- Quirks and gotchas of dependencies and tooling. -->
 
