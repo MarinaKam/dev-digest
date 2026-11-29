@@ -1,4 +1,4 @@
-import type React from "react";
+import type { ReactElement } from "react";
 import { render } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ConventionCandidate } from "@devdigest/shared";
@@ -30,7 +30,7 @@ export const ERROR_RULE: ConventionCandidate = {
   confidence: 0.7,
 };
 
-export function renderWithIntl(ui: React.ReactElement) {
+export function renderWithIntl(ui: ReactElement) {
   return render(
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ conventions, skills }}>
       <ToastProvider>{ui}</ToastProvider>

@@ -8,9 +8,10 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Drawer, LiveLogStream, Tabs } from "@devdigest/ui";
 import type { FindingRecord } from "@devdigest/shared";
-import { DRAWER_WIDTH, LOG_HEIGHT, TABS } from "./constants";
+import { DRAWER_WIDTH, LOG_HEIGHT, RAW_COPIED_MS, TABS } from "./constants";
 import { s } from "./styles";
-import { TraceBody } from "./_components/TraceBody";
+import { TracePanel } from "./_components/TracePanel";
+import { useCopyToClipboard } from "./hooks/useCopyToClipboard";
 import { useDrawerRun } from "./hooks/useDrawerRun";
 
 export interface RunTraceDrawerProps {
@@ -43,16 +44,8 @@ export function RunTraceDrawer({
   // Until the user picks a tab, follow the run: the log while it streams, else the trace.
   const [pickedTab, setTab] = useState<string | null>(null);
   const tab = pickedTab ?? defaultTab;
-
-  // Copy the model's raw output to the clipboard (footer button), with a brief
-  // visual confirmation. Disabled until the trace (and its raw output) loads.
-  const [rawCopied, setRawCopied] = useState(false);
-  const copyRaw = () => {
-    if (!trace?.raw_output) return;
-    void navigator.clipboard?.writeText(trace.raw_output);
-    setRawCopied(true);
-    setTimeout(() => setRawCopied(false), 1500);
-  };
+  // Copy the model's raw output (footer button); disabled until the trace loads.
+  const raw = useCopyToClipboard(RAW_COPIED_MS);
 
   const prCtx = prNumber != null ? `${t("drawer.pr", { number: prNumber })} · ` : "";
   const subtitle = `${prCtx}${t(`drawer.${outcome.status}`)}`;
@@ -68,11 +61,11 @@ export function RunTraceDrawer({
           <Button
             kind="secondary"
             size="sm"
-            icon={rawCopied ? "Check" : "Copy"}
-            onClick={copyRaw}
+            icon={raw.copied ? "Check" : "Copy"}
+            onClick={() => trace?.raw_output && raw.copy(trace.raw_output)}
             disabled={!trace?.raw_output}
           >
-            {rawCopied ? t("drawer.copied") : t("drawer.copyRawOutput")}
+            {raw.copied ? t("drawer.copied") : t("drawer.copyRawOutput")}
           </Button>
         </div>
       }
@@ -80,15 +73,13 @@ export function RunTraceDrawer({
       <Tabs tabs={[...TABS]} value={tab} onChange={setTab} pad="0" />
       <div style={s.tabBody}>
         {tab === "trace" ? (
-          live ? (
-            <div style={s.emptyNote}>{t("drawer.tracePending")}</div>
-          ) : traceLoading && !trace ? (
-            <div style={s.emptyNote}>{t("drawer.loadingTrace")}</div>
-          ) : trace ? (
-            <TraceBody trace={trace} findings={findings} />
-          ) : (
-            <div style={s.emptyNote}>{outcome.error ?? t("drawer.noTrace")}</div>
-          )
+          <TracePanel
+            trace={trace}
+            loading={traceLoading}
+            live={live}
+            error={outcome.error}
+            findings={findings}
+          />
         ) : (
           <LiveLogStream log={log} running={live} height={LOG_HEIGHT} />
         )}

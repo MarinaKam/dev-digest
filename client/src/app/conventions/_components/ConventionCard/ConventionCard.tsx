@@ -1,12 +1,13 @@
 "use client";
 
-import React from "react";
 import { useTranslations } from "next-intl";
 import type { ConventionCandidate, ConventionStatus } from "@devdigest/shared";
 import { Button, Icon, ProgressBar, TextInput } from "@devdigest/ui";
 import { useToast } from "@/lib/toast";
 import { CONVENTION_RULE_MAX, HIGH_CONFIDENCE } from "../../constants";
 import { evidenceLabel } from "../../helpers";
+import { StatusActions } from "./_components/StatusActions";
+import { useRuleDraft } from "./hooks/useRuleDraft";
 import { s } from "./styles";
 
 interface ConventionCardProps {
@@ -26,19 +27,9 @@ interface ConventionCardProps {
 export function ConventionCard({ convention, githubUrl, busy, onStatus, onRule }: ConventionCardProps) {
   const t = useTranslations("conventions");
   const toast = useToast();
-  const [draft, setDraft] = React.useState<string | null>(null);
-  const accepted = convention.status === "accepted";
-  const rejected = convention.status === "rejected";
+  const rule = useRuleDraft(convention.rule, onRule);
   const percent = Math.round(convention.confidence * 100);
   const label = evidenceLabel(convention);
-  const trimmed = draft?.trim() ?? "";
-  const canSave = trimmed.length > 0 && trimmed.length <= CONVENTION_RULE_MAX && trimmed !== convention.rule;
-
-  const save = () => {
-    if (canSave) onRule(trimmed);
-    setDraft(null);
-  };
-
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(convention.evidence_snippet);
@@ -52,28 +43,28 @@ export function ConventionCard({ convention, githubUrl, busy, onStatus, onRule }
     <article style={s.card(convention.status)} aria-label={convention.rule}>
       <div style={s.row}>
         <div style={s.main}>
-          {draft === null ? (
-            <button type="button" style={s.rule} title={t("card.editRule")} onClick={() => setDraft(convention.rule)}>
+          {rule.draft === null ? (
+            <button type="button" style={s.rule} title={t("card.editRule")} onClick={rule.edit}>
               {convention.rule}
             </button>
           ) : (
             <div>
               <TextInput
                 aria-label={t("card.ruleLabel")}
-                value={draft}
-                onChange={setDraft}
+                value={rule.draft}
+                onChange={rule.change}
                 maxLength={CONVENTION_RULE_MAX}
                 autoFocus
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") save();
-                  if (e.key === "Escape") setDraft(null);
+                  if (e.key === "Enter") rule.save();
+                  if (e.key === "Escape") rule.cancel();
                 }}
               />
               <div style={s.editActions}>
-                <Button kind="primary" size="sm" onClick={save} disabled={!canSave}>
+                <Button kind="primary" size="sm" onClick={rule.save} disabled={!rule.canSave}>
                   {t("card.save")}
                 </Button>
-                <Button kind="ghost" size="sm" onClick={() => setDraft(null)}>
+                <Button kind="ghost" size="sm" onClick={rule.cancel}>
                   {t("card.cancel")}
                 </Button>
               </div>
@@ -119,43 +110,7 @@ export function ConventionCard({ convention, githubUrl, busy, onStatus, onRule }
           </div>
         </div>
 
-        <div style={s.actions}>
-          {/* Accepted / Rejected are marks that undo on click (back to undecided). */}
-          {accepted ? (
-            <Button
-              kind="primary"
-              size="sm"
-              icon="Check"
-              full
-              disabled={busy}
-              title={t("card.undo")}
-              onClick={() => onStatus("pending")}
-            >
-              {t("card.accepted")}
-            </Button>
-          ) : (
-            <Button kind="secondary" size="sm" icon="Plus" full disabled={busy} onClick={() => onStatus("accepted")}>
-              {t("card.accept")}
-            </Button>
-          )}
-          {rejected ? (
-            <Button
-              kind="danger"
-              size="sm"
-              icon="X"
-              full
-              disabled={busy}
-              title={t("card.undo")}
-              onClick={() => onStatus("pending")}
-            >
-              {t("card.rejected")}
-            </Button>
-          ) : (
-            <Button kind="ghost" size="sm" icon="X" full disabled={busy} onClick={() => onStatus("rejected")}>
-              {t("card.reject")}
-            </Button>
-          )}
-        </div>
+        <StatusActions status={convention.status} busy={busy} onStatus={onStatus} />
       </div>
     </article>
   );

@@ -2,7 +2,7 @@
    navigates to the 5-tab editor at /agents/:id. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, Dropdown, EmptyState, ErrorState, Skeleton, Icon } from "@devdigest/ui";
@@ -19,8 +19,8 @@ export function AgentsListView() {
   const router = useRouter();
   const { data: agents, isLoading, isError, refetch } = useAgents();
   const update = useUpdateAgent();
-  const [creating, setCreating] = React.useState(false);
-  const [search, setSearch] = React.useState("");
+  const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState("");
 
   const list = filterAgents(agents ?? [], search);
 

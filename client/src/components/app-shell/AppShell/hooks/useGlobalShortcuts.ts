@@ -1,11 +1,10 @@
 "use client";
 
-import React from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { NAV, SETTINGS_ITEM, resolveHref } from "@devdigest/ui";
 import { useActiveRepo } from "@/lib/repo-context";
 import { G_NAV_TIMEOUT_MS } from "../constants";
-import { isTextInput } from "../helpers";
+import { shortcutFor } from "../helpers";
 
 interface GlobalShortcutHandlers {
   onOpenPalette: () => void;
@@ -20,31 +19,28 @@ export function useGlobalShortcuts({ onOpenPalette, onOpenHelp }: GlobalShortcut
   const router = useRouter();
   const { repoId } = useActiveRepo();
 
-  React.useEffect(() => {
+  useEffect(() => {
     let gPending = false;
     let gTimer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        onOpenPalette();
-        return;
-      }
-      if (isTextInput(e.target)) return;
-      if (e.key === "?") {
-        onOpenHelp();
-        return;
-      }
-      if (e.key === "g") {
-        gPending = true;
-        clearTimeout(gTimer);
-        gTimer = setTimeout(() => (gPending = false), G_NAV_TIMEOUT_MS);
-        return;
-      }
-      if (gPending) {
-        gPending = false;
-        const target = NAV.flatMap((g) => g.items).find((it) => it.gKey === e.key);
-        if (target) router.push(resolveHref(target.href, repoId));
-        else if (e.key === SETTINGS_ITEM.gKey) router.push(SETTINGS_ITEM.href);
+      const action = shortcutFor(e, gPending, repoId);
+      switch (action?.type) {
+        case "palette":
+          e.preventDefault();
+          onOpenPalette();
+          break;
+        case "help":
+          onOpenHelp();
+          break;
+        case "gPrefix":
+          gPending = true;
+          clearTimeout(gTimer);
+          gTimer = setTimeout(() => (gPending = false), G_NAV_TIMEOUT_MS);
+          break;
+        case "go":
+          gPending = false;
+          if (action.href) router.push(action.href);
+          break;
       }
     };
     window.addEventListener("keydown", onKey);

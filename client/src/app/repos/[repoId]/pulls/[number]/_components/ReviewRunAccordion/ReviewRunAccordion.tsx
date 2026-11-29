@@ -5,11 +5,11 @@
    and collapsible so older runs don't bury the latest. */
 "use client";
 
-import React from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Badge } from "@devdigest/ui";
 import type { ReviewRecord, RunSummary, Verdict } from "@devdigest/shared";
-import { formatDateTime } from "@/lib/format-date";
+import { formatDateTime } from "@/utils/format-date";
 import { useDeleteReview } from "@/lib/hooks/reviews";
 import { completedRunCost } from "../../../helpers";
 import { FindingsPanel } from "../FindingsPanel";
@@ -47,12 +47,12 @@ export function ReviewRunAccordion({
   scrollTarget = null,
 }: ReviewRunAccordionProps) {
   const t = useTranslations("prReview");
-  const [open, setOpen] = React.useState(defaultOpen);
-  const rootRef = React.useRef<HTMLDivElement | null>(null);
-  const panelId = React.useId();
+  const [open, setOpen] = useState(defaultOpen);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const panelId = useId();
   const del = useDeleteReview(prId);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (!scrollTarget || !review.run_id || scrollTarget.runId !== review.run_id) return;
     setOpen(true);
     rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });

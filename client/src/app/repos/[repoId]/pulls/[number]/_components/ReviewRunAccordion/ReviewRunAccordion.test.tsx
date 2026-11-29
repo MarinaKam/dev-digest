@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -59,7 +60,7 @@ function review(findings: FindingRecord[], o: Partial<ReviewRecord> = {}): Revie
   };
 }
 
-function renderAccordion(props: Partial<React.ComponentProps<typeof ReviewRunAccordion>> = {}) {
+function renderAccordion(props: Partial<ComponentProps<typeof ReviewRunAccordion>> = {}) {
   return render(
     <NextIntlClientProvider locale="en" messages={{ prReview: messages }}>
       <ReviewRunAccordion review={review([finding("f1", "CRITICAL")])} prId="pr-1" {...props} />

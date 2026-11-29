@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button, FormField, Modal, Toggle } from "@devdigest/ui";
 import { useCreateSkill } from "@/lib/hooks/skills";
@@ -18,7 +18,7 @@ interface CreateSkillModalProps {
 export function CreateSkillModal({ onClose, onCreated }: CreateSkillModalProps) {
   const t = useTranslations("skills");
   const create = useCreateSkill();
-  const [form, setForm] = React.useState<SkillFormValues>(EMPTY_FORM);
+  const [form, setForm] = useState<SkillFormValues>(EMPTY_FORM);
   const invalid = hasErrors(validateSkillForm(form));
 
   const submit = () =>

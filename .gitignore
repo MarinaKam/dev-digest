@@ -39,3 +39,6 @@ docker-compose.override.yml
 # Output of the demo-video skill (flows, videos, contact sheets). The scenarios
 # they are built from are tracked in docs/demos/.
 /demo/
+
+# Demo skill archives, rebuilt with the zip command in docs/demos/skills/README.md
+docs/demos/skills/*.zip

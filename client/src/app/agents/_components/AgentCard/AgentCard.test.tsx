@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -29,7 +30,7 @@ const AGENT: Agent = {
   version: 1,
 };
 
-function renderWithIntl(ui: React.ReactElement) {
+function renderWithIntl(ui: ReactElement) {
   const qc = new QueryClient();
   return render(
     <QueryClientProvider client={qc}>

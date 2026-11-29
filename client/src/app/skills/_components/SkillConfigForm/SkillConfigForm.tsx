@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Badge, Button, FormField, TextInput, Toggle } from "@devdigest/ui";
 import type { Skill } from "@devdigest/shared";
@@ -25,8 +25,8 @@ export function SkillConfigForm({ skill, onDeleted }: SkillConfigFormProps) {
   const toast = useToast();
   const update = useUpdateSkill();
   const remove = useDeleteSkill();
-  const [form, setForm] = React.useState<SkillFormValues>(() => toFormValues(skill));
-  const [versionNote, setVersionNote] = React.useState("");
+  const [form, setForm] = useState<SkillFormValues>(() => toFormValues(skill));
+  const [versionNote, setVersionNote] = useState("");
 
   // Enabled is saved at once by its toggle (like the card's), never with the
   // form: a form copy could switch back on a skill turned off on its card.

@@ -13,6 +13,7 @@ field of `SKILL.md` and in the changelog below.
 | Version | Date | Change |
 |---|---|---|
 | 1.0.0 | 2026-11-27 | First version: decision method, defaults for projects without conventions, three reference files |
+| 1.1.0 | 2026-11-28 | Three-level layout for pure functions: `helpers` beside the feature, `src/lib/<domain>`, `src/utils/<topic>`; replaces "no separate `utils/`" |
 
 `metadata.version` is used instead of a top-level `version` key because the
 Agent Skills specification defines `metadata` as the place for it. Claude Code

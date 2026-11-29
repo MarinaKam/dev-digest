@@ -1,6 +1,6 @@
 /** Pure helpers for AppShell. */
 
-import type { RepoSummary } from "@devdigest/ui";
+import { NAV, SETTINGS_ITEM, resolveHref, type RepoSummary } from "@devdigest/ui";
 import type { Repo, RepoAccessCode } from "@devdigest/shared";
 import { pullsAccessProblem } from "@/lib/hooks/pulls";
 
@@ -65,4 +65,37 @@ export function activeKeyFor(pathname: string): string {
   if (pathname.startsWith("/agent-performance")) return "agent-performance";
   if (pathname.startsWith("/ci-runs")) return "ci-runs";
   return "";
+}
+
+/** What a key press asks the shell to do. `go` with a null href: a `g` sequence that matched no section. */
+export type ShortcutAction =
+  | { type: "palette" }
+  | { type: "help" }
+  | { type: "gPrefix" }
+  | { type: "go"; href: string | null }
+  | null;
+
+/**
+ * The global shortcut for one key press: Cmd/Ctrl+K opens the palette (also
+ * while typing), `?` opens help, `g` starts a sequence and the key after it
+ * names a section. `gPending` is whether a `g` was pressed just before.
+ */
+export function shortcutFor(
+  e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "target">,
+  gPending: boolean,
+  repoId: string | null,
+): ShortcutAction {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") return { type: "palette" };
+  if (isTextInput(e.target)) return null;
+  if (e.key === "?") return { type: "help" };
+  if (e.key === "g") return { type: "gPrefix" };
+  if (!gPending) return null;
+  return { type: "go", href: sectionHref(e.key, repoId) };
+}
+
+/** The page a `g`-then-key sequence opens, or null for a key that names no section. */
+function sectionHref(key: string, repoId: string | null): string | null {
+  const target = NAV.flatMap((g) => g.items).find((it) => it.gKey === key);
+  if (target) return resolveHref(target.href, repoId);
+  return key === SETTINGS_ITEM.gKey ? SETTINGS_ITEM.href : null;
 }

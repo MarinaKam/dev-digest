@@ -75,6 +75,7 @@ Next.js web app. Talks to the API on `:3001`; has no backend logic of its own.
 - Import UI components from `@devdigest/ui` (the barrel), never from a file
   inside `src/vendor/ui/`.
 - User-facing text lives in `messages/en/*.json` (next-intl), not in components.
+- Biome enforces named React imports, at most 150 lines and cognitive complexity 15 per function (`biome.json`, `client/**`); pure functions go to `helpers.ts` beside the component, `src/lib/<domain>.ts`, or `src/utils/<topic>.ts` for generic ones, moving up only when a second consumer needs them.
 
 ## Gotchas
 - `src/vendor/shared` is a copy of `server/src/vendor/shared`. Change the server

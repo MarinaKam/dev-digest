@@ -3,17 +3,18 @@
    finds nothing. */
 "use client";
 
-import React from "react";
+import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { TextInput } from "@devdigest/ui";
 import { s } from "../../styles";
 
 /** Highlight every case-insensitive occurrence of `q` within a single line. */
-function highlightLine(line: string, q: string): React.ReactNode {
+function highlightLine(line: string, q: string): ReactNode {
   if (!q) return line;
   const lower = line.toLowerCase();
   const ql = q.toLowerCase();
-  const parts: React.ReactNode[] = [];
+  const parts: ReactNode[] = [];
   let i = 0;
   while (i <= line.length) {
     const idx = lower.indexOf(ql, i);
@@ -38,8 +39,8 @@ interface PromptModalBodyProps {
 
 export function PromptModalBody({ text }: PromptModalBodyProps) {
   const t = useTranslations("runs");
-  const [q, setQ] = React.useState("");
-  const lines = React.useMemo(() => (text || "—").split("\n"), [text]);
+  const [q, setQ] = useState("");
+  const lines = useMemo(() => (text || "—").split("\n"), [text]);
   const ql = q.trim().toLowerCase();
   const shown = ql ? lines.filter((l) => l.toLowerCase().includes(ql)) : lines;
   return (

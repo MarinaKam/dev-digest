@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { screen, cleanup, fireEvent } from "@testing-library/react";
 import type { ConventionList } from "@devdigest/shared";
@@ -28,7 +29,7 @@ vi.mock("@/lib/hooks/conventions", () => ({
   useCreateConventionsSkill: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@/components/app-shell", () => ({
-  AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
 import { ConventionsView } from "./ConventionsView";

@@ -2,7 +2,7 @@
    we render the provider/model + skill count here. */
 "use client";
 
-import type React from "react";
+import type { MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Badge, Toggle } from "@devdigest/ui";
 import type { Agent } from "@devdigest/shared";
@@ -26,7 +26,7 @@ export function AgentCard({ ag, active, onClick, onToggle }: AgentCardProps) {
   const skillCount = skills ? (skillCountsByAgent(skills).get(ag.id) ?? 0) : null;
   const color = modelColor(ag.model);
 
-  const handleDelete = (e: React.MouseEvent) => {
+  const handleDelete = (e: MouseEvent) => {
     e.stopPropagation();
     if (window.confirm(t("card.deleteConfirm", { name: ag.name }))) del.mutate(ag.id);
   };

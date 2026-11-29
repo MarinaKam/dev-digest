@@ -1,5 +1,5 @@
 /* Test helpers shared by the Skills screen's component tests. */
-import type React from "react";
+import type { ReactElement } from "react";
 import { render } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Skill } from "@devdigest/shared";
@@ -22,7 +22,7 @@ export const SKILL: Skill = {
   ],
 };
 
-export function withIntl(ui: React.ReactElement) {
+export function withIntl(ui: ReactElement) {
   return (
     <NextIntlClientProvider locale="en" messages={{ skills: messages }}>
       <ToastProvider>{ui}</ToastProvider>
@@ -30,6 +30,6 @@ export function withIntl(ui: React.ReactElement) {
   );
 }
 
-export function renderWithIntl(ui: React.ReactElement) {
+export function renderWithIntl(ui: ReactElement) {
   return render(withIntl(ui));
 }

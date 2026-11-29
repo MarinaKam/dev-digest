@@ -23,6 +23,10 @@ export const PROMPT_COLORS = {
   user: "var(--ok)",
 } as const;
 
+/** How long a Copy button shows "Copied" (ms). */
+export const RAW_COPIED_MS = 1500;
+export const PROMPT_COPIED_MS = 1200;
+
 /** The drawer header's word for each run status, exhaustive over the contract's `RunStatus`. */
 export const DRAWER_STATUS = {
   running: "running",

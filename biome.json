@@ -32,6 +32,36 @@
   },
   "overrides": [
     {
+      "includes": ["client/**", "!client/src/vendor/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react": {
+                    "importNames": ["default", "*"],
+                    "message": "Import hooks by name: import { useState } from \"react\"."
+                  }
+                }
+              }
+            }
+          },
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "error",
+              "options": { "maxLines": 150 }
+            },
+            "noExcessiveCognitiveComplexity": {
+              "level": "error",
+              "options": { "maxAllowedComplexity": 15 }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "client/src/vendor/ui/**",
         "client/src/app/agents/**",

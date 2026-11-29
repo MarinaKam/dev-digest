@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -26,7 +27,7 @@ const FINDING: FindingRecord = {
   dismissed_at: null,
 };
 
-function renderWithIntl(ui: React.ReactElement) {
+function renderWithIntl(ui: ReactElement) {
   return render(
     <NextIntlClientProvider locale="en" messages={{ prReview: messages }}>
       {ui}

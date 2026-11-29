@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Badge, CircularScore, Icon } from "@devdigest/ui";
 import type { FindingRecord, RunSummary } from "@devdigest/shared";
-import { formatTime } from "@/lib/format-date";
+import { formatTime } from "@/utils/format-date";
 import { FindingsPopover } from "../../../../../_components/FindingsPopover";
 import { RunCostBadge } from "../../../../../_components/RunCostBadge";
 import { completedRunCost, countBySeverity, visibleFindings } from "../../../../../helpers";

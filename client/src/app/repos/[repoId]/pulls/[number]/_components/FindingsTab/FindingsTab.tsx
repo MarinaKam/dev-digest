@@ -2,7 +2,7 @@
    the timeline (runs + commits) and one accordion per review run. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Badge, Button, SectionLabel, EmptyState } from "@devdigest/ui";
 import type { PrCommit, ReviewRecord, RunSummary } from "@devdigest/shared";
@@ -46,7 +46,7 @@ export function FindingsTab({
   const deleteRun = useDeleteRun(prId);
   // Timeline → Review-runs navigation: clicking an agent name in the timeline
   // opens + scrolls to that run's accordion below.
-  const [scrollTarget, setScrollTarget] = React.useState<ScrollTarget | null>(null);
+  const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(null);
 
   const reviewRunning = liveRunIds.length > 0;
   const lethalTrifectaCount = countLethalTrifecta(reviews);

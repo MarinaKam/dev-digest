@@ -1,20 +1,21 @@
 /* TraceSection — collapsible titled section used throughout the trace tab. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import { Icon } from "@devdigest/ui";
 import { s } from "../../styles";
 
 interface TraceSectionProps {
   icon: "Settings" | "Gauge" | "FileText" | "Wrench" | "Code" | "AlertOctagon";
   title: string;
-  right?: React.ReactNode;
-  children: React.ReactNode;
+  right?: ReactNode;
+  children: ReactNode;
   defaultOpen?: boolean;
 }
 
 export function TraceSection({ icon, title, right, children, defaultOpen = true }: TraceSectionProps) {
-  const [open, setOpen] = React.useState(defaultOpen);
+  const [open, setOpen] = useState(defaultOpen);
   const I = Icon[icon];
   return (
     <div style={s.section}>

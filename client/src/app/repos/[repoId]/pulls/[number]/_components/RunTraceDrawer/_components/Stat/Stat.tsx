@@ -1,9 +1,9 @@
-import type React from "react";
+import type { ReactNode } from "react";
 import { s } from "../../styles";
 
 interface StatProps {
   label: string;
-  val: React.ReactNode;
+  val: ReactNode;
 }
 
 /** One labelled figure of the trace's stats grid. */

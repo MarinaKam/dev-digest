@@ -2,7 +2,7 @@
 name: frontend-architecture
 description: "Decides where frontend code lives and how it is structured in React and Next.js App Router projects: folder strategy, component folder anatomy, constants, helpers vs utils vs lib, placement of hooks and business logic, import boundaries, route folders. Use when adding, moving, extracting or splitting a file and the right location is not obvious, when asking 'where should this go', when a second screen starts using existing code, when setting up or reviewing a project's folder structure, or when a project has no written structure conventions yet. Not for how a component is written: splitting criteria, state, effects and anti-patterns belong to react-best-practices; Server Components, data fetching and file-convention reference belong to next-best-practices; tests belong to react-testing-library."
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Frontend Architecture
@@ -99,13 +99,13 @@ instructions.
 | Route-private code | `src/app/<route>/_components/`, plus `constants.ts` and `helpers.ts` beside `page.tsx` when several of the route's components share them |
 | Imports between routes | A route may import from its own and its ancestors' private folders, never from a sibling route's |
 | Shared components | `src/components/<area>/<Name>/` for components that know a business area; `src/components/ui/<Name>/` for primitives that do not |
-| Shared modules | `src/lib/<topic>.ts`: one folder for domain rules, generic utilities and integrations alike; no separate `utils/` |
+| Shared modules | Domain rules and integrations: `src/lib/<domain>.ts`. Generic utilities that know nothing about the app: `src/utils/<topic>.ts`, one topic per file, never one `utils.ts` |
 | Data hooks | `src/hooks/<domain>.ts`, with the query keys for that domain in the same file |
 | UI hooks | `hooks/useThing.ts` inside the folder of the one component that uses it |
 | Component | A folder from the start: `Name/Name.tsx` and `Name/index.ts`; other files are added only when they have content |
 | Component public surface | The folder's `index` re-exports that one component; no aggregate barrels in app code |
 | Constants | In the consumer's file; the folder's `constants` file once a second file there needs them |
-| Pure functions | `helpers` file beside the consumer; `src/lib/<topic>.ts` once promoted |
+| Pure functions | Three levels: `helpers` file beside the consumer (feature level); `src/lib/<domain>.ts` once a second consumer needs a domain rule; `src/utils/<topic>.ts` once a second consumer needs a generic one. A function moves up only for a real second consumer |
 | Types | Props type in the component file; a domain type, its schema and its enums in that domain's shared module, `src/lib/<domain>.ts` |
 | File case | PascalCase for a component file and its folder; `useThing.ts` for a file that holds one hook; kebab-case for every other file and folder, including the per-domain data-hook files |
 
@@ -115,9 +115,11 @@ Vocabulary, because these three words are used loosely:
   consumers in one component or route. Lives beside them.
 - **util**: a pure function that knows nothing about this project and could be
   copied into another one unchanged.
-- **lib**: the shared folder for non-component modules. A promoted helper and
-  a util both land here; the difference between them is what the code knows,
-  not which folder holds it.
+- **lib**: the shared folder for domain modules, promoted domain helpers and
+  integrations (the API client, query hooks).
+- **utils**: the shared folder for promoted utils, one topic per file
+  (`src/utils/format-date.ts`). What the code knows decides between `lib` and
+  `utils`.
 
 At the shared level, name a module after its topic (`money`, `order-rules`),
 not after its kind. A shared `utils` or `helpers` file with unrelated

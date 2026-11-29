@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import { useRef } from "react";
+import type { UIEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Badge, Icon } from "@devdigest/ui";
 import { countLines, estimateTokens } from "./helpers";
@@ -23,10 +24,10 @@ interface BodyEditorProps {
  */
 export function BodyEditor({ name, value, onChange, unsaved, invalid }: BodyEditorProps) {
   const t = useTranslations("skills");
-  const gutterRef = React.useRef<HTMLDivElement>(null);
+  const gutterRef = useRef<HTMLDivElement>(null);
   const lines = Array.from({ length: countLines(value) }, (_, i) => i + 1).join("\n");
 
-  const syncScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
+  const syncScroll = (e: UIEvent<HTMLTextAreaElement>) => {
     if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
   };
 

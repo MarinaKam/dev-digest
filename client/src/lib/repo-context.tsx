@@ -3,12 +3,13 @@
    picked, if it still exists) > first repo from the API. */
 "use client";
 
-import React from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useRepos } from "@/lib/hooks/repos";
 import type { Repo } from "@devdigest/shared";
 
-const RepoCtx = React.createContext<{
+const RepoCtx = createContext<{
   repoId: string | null;
   setRepoId: (id: string) => void;
   repos: Repo[];
@@ -25,18 +26,18 @@ function repoIdFromPath(pathname: string | null): string | null {
 }
 
 interface RepoProviderProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export function RepoProvider({ children }: RepoProviderProps) {
   const pathname = usePathname();
   const { data: repos, isSuccess: reposLoaded } = useRepos();
-  const [stored, setStored] = React.useState<string | null>(null);
+  const [stored, setStored] = useState<string | null>(null);
   // localStorage is read after mount (the server render has none); until then
   // the active repo may still change from the first repo to the stored one.
-  const [storageRead, setStorageRead] = React.useState(false);
+  const [storageRead, setStorageRead] = useState(false);
 
-  React.useEffect(() => {
+  useEffect(() => {
     try {
       setStored(localStorage.getItem("dd-repo"));
     } catch {
@@ -45,7 +46,7 @@ export function RepoProvider({ children }: RepoProviderProps) {
     setStorageRead(true);
   }, []);
 
-  const setRepoId = React.useCallback((id: string) => {
+  const setRepoId = useCallback((id: string) => {
     setStored(id);
     try {
       localStorage.setItem("dd-repo", id);
@@ -59,7 +60,7 @@ export function RepoProvider({ children }: RepoProviderProps) {
 
   // The repo last opened by URL becomes the active one, so a page without a
   // repo in its URL (/conventions) shows the repo the user came from.
-  React.useEffect(() => {
+  useEffect(() => {
     if (fromPath && fromPath !== stored && list.some((r) => r.id === fromPath)) setRepoId(fromPath);
   }, [fromPath, stored, list, setRepoId]);
 
@@ -78,7 +79,7 @@ export function RepoProvider({ children }: RepoProviderProps) {
 }
 
 export function useActiveRepo() {
-  return React.useContext(RepoCtx);
+  return useContext(RepoCtx);
 }
 
 /**

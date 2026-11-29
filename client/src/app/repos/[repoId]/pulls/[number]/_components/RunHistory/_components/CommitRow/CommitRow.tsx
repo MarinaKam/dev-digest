@@ -1,6 +1,6 @@
 import { Icon } from "@devdigest/ui";
 import type { PrCommit } from "@devdigest/shared";
-import { formatTime } from "@/lib/format-date";
+import { formatTime } from "@/utils/format-date";
 import { s } from "../../styles";
 
 const SHORT_SHA_LENGTH = 7;

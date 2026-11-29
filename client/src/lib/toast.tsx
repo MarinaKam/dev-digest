@@ -3,7 +3,8 @@
    critical → full-screen (ErrorState fullScreen). */
 "use client";
 
-import React from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 type ToastKind = "success" | "error" | "info";
 interface Toast {
@@ -19,10 +20,10 @@ interface ToastApi {
   info: (m: string) => void;
 }
 
-const ToastCtx = React.createContext<ToastApi | null>(null);
+const ToastCtx = createContext<ToastApi | null>(null);
 
 export function useToast(): ToastApi {
-  const ctx = React.useContext(ToastCtx);
+  const ctx = useContext(ToastCtx);
   if (!ctx) throw new Error("useToast must be used within <ToastProvider>");
   return ctx;
 }
@@ -45,21 +46,21 @@ const COLORS: Record<ToastKind, { bg: string; border: string; icon: string }> = 
 };
 
 interface ToastProviderProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export function ToastProvider({ children }: ToastProviderProps) {
-  const [items, setItems] = React.useState<Toast[]>([]);
-  const seq = React.useRef(1);
+  const [items, setItems] = useState<Toast[]>([]);
+  const seq = useRef(1);
 
-  const push = React.useCallback((message: string, kind: ToastKind = "info") => {
+  const push = useCallback((message: string, kind: ToastKind = "info") => {
     const id = seq.current++;
     setItems((prev) => [...prev, { id, kind, message }]);
     // auto-dismiss after 4s
     setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 4000);
   }, []);
 
-  const api = React.useMemo<ToastApi>(
+  const api = useMemo<ToastApi>(
     () => ({
       toast: push,
       success: (m) => push(m, "success"),
@@ -70,7 +71,7 @@ export function ToastProvider({ children }: ToastProviderProps) {
   );
 
   // Expose this provider's pusher to the module-level `notify` bridge.
-  React.useEffect(() => {
+  useEffect(() => {
     activePusher = push;
     return () => {
       if (activePusher === push) activePusher = null;

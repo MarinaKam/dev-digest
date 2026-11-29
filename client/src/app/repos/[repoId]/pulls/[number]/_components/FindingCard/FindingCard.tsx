@@ -4,7 +4,7 @@
    timestamps. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Icon,
@@ -43,7 +43,7 @@ export function FindingCard({
   headSha,
 }: FindingCardProps) {
   const t = useTranslations("prReview");
-  const [expanded, setExpanded] = React.useState(defaultExpanded ?? false);
+  const [expanded, setExpanded] = useState(defaultExpanded ?? false);
   const sevColor = SEV_COLOR[f.severity] ?? SEV_COLOR_FALLBACK;
   const fileHref =
     repoFullName && headSha
