@@ -15,7 +15,7 @@ Nothing said that the repository is unreachable, why, or what to do.
 
 | Screen | Place | Shows |
 |---|---|---|
-| Pull Requests of the repo | in place of the table body ("No pull requests") | a banner: what happened, why, what to do, **Retry** and **Open Settings** |
+| Pull Requests of the repo | in place of the PR table, its toolbar and the "N open · N need review" counts | a banner: what happened, why, what to do, **Retry** and **Open Settings** |
 | Repo switcher | subtitle of the active repo | `main · ⚠ <short label>` in the warning colour, instead of `synced` / `not synced` |
 | Repo switcher menu | right side of the repo's row | the same short label |
 
@@ -59,9 +59,17 @@ Nothing said that the repository is unreachable, why, or what to do.
    `running` → `cloning`, `done` → `ready`, `failed` → `failed`. A repo with no
    clone job is `ready` when it has a clone path, otherwise `none` (seeded demo
    repos; nothing is in flight, so nothing to wait for).
-8. **The Pull Requests page shows the banner instead of the list body** when
-   `access_problem` is set and the list is empty. When stored PRs exist they
-   stay listed and the banner sits above them: the data is old, not gone.
+8. **While `access_problem` is set, the Pull Requests page shows the banner
+   and hides the stored PRs**: no table, filters or toolbar, no
+   "N open · N need review" counts, and no "Pull Requests" badge in the
+   sidebar for that repo. The banner says the pull requests will show again
+   once GitHub access works. This is UI only: the PRs and their review history
+   stay in the database and `GET /repos/:id/pulls` is unchanged. Banner and
+   list derive their visibility from the one field, `access_problem` on the
+   repos query, so they swap in the same render: the list is never shown under
+   the banner, and the page is never without both. When access works again
+   (rules 5 and 12) the repos re-read that follows the PR-list read (rule 10)
+   clears the problem and the list comes back by itself.
 9. **Retry** calls `POST /repos/:id/refresh` (re-enqueues the clone), then the
    repos list and the PR list are read again. While `clone_status` is
    `pending` or `cloning` the repos list is re-read every 3 seconds, so the
@@ -154,7 +162,8 @@ jobs of repo-intel.
 - Rule 10 runs on the Pull Requests page only. On other screens the switcher
   warning refreshes when the window regains focus or after a retry.
 - While a clone is in flight Retry is disabled, so a clone job stuck in
-  `running` (first limit) also keeps Retry disabled; the list toolbar's
-  Refresh still works when stored PRs are shown.
+  `running` (first limit) also keeps Retry disabled. The list toolbar's
+  Refresh is hidden with the list (rule 8), so the page has no other retry
+  then; the 60 s PR-list poll and a window refocus still re-read the list.
 - The shell's `synced` / `not synced` label is still English in the UI kit;
   only the new warning label is translated.

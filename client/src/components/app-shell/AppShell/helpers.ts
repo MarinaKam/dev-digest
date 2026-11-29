@@ -18,6 +18,19 @@ export function toShellRepo(r: Repo, accessLabel: (code: RepoAccessCode) => stri
   };
 }
 
+/**
+ * The sidebar "Pull Requests" badge: how many PRs still need review, or
+ * undefined to hide it. Hidden while the repo has an access problem, because
+ * the list hides its stale PRs then too (spec 005, rule 8).
+ */
+export function needsReviewBadge(
+  pulls: readonly { status: string }[] | undefined,
+  repo: Pick<Repo, "access_problem"> | null | undefined,
+): number | undefined {
+  if (repo?.access_problem) return undefined;
+  return pulls?.filter((p) => p.status === "needs_review").length || undefined;
+}
+
 /** Whether an event target is a text-entry element (guards typing-aware shortcuts). */
 export function isTextInput(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null;

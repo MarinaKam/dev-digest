@@ -166,7 +166,7 @@
     "retry": "Retry",
     "retrying": "Retrying…",
     "openSettings": "Open Settings",
-    "staleNote": "The pull requests below are the last ones DevDigest stored.",
+    "hiddenNote": "Pull requests will show again once GitHub access works.",
     "no_access": {
       "title": "DevDigest can’t read {repo} on GitHub",
       "why": "The GitHub token in Settings has no access to this private repository.",

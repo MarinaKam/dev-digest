@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Repo } from "@devdigest/shared";
-import { activeKeyFor, followsActiveRepo, toShellRepo } from "./helpers";
+import { activeKeyFor, followsActiveRepo, needsReviewBadge, toShellRepo } from "./helpers";
 
 describe("followsActiveRepo", () => {
   it("is true only for pages without a repo id in the URL that use the active repo", () => {
@@ -46,5 +46,23 @@ describe("toShellRepo", () => {
 
   it("has no warning when the repo is fine", () => {
     expect(toShellRepo({ ...REPO, clone_status: "ready" }, label).warning).toBeUndefined();
+  });
+});
+
+describe("needsReviewBadge", () => {
+  const pulls = [{ status: "needs_review" }, { status: "reviewed" }, { status: "needs_review" }];
+  const problem = { code: "no_access", source: "clone", at: "2026-11-28T10:00:00.000Z" } as const;
+
+  it("counts the pull requests that need review", () => {
+    expect(needsReviewBadge(pulls, REPO)).toBe(2);
+  });
+
+  it("hides the badge while the repo is unreachable, as the list hides its stale pull requests", () => {
+    expect(needsReviewBadge(pulls, { ...REPO, access_problem: problem })).toBeUndefined();
+  });
+
+  it("hides the badge when nothing needs review or nothing is loaded", () => {
+    expect(needsReviewBadge([{ status: "reviewed" }], REPO)).toBeUndefined();
+    expect(needsReviewBadge(undefined, REPO)).toBeUndefined();
   });
 });

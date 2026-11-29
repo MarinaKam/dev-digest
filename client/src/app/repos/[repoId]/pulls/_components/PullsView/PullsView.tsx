@@ -2,7 +2,7 @@
    status filter and the sort order live in the URL query (?status, ?sort). */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AutoTriggerStatus } from "@devdigest/ui";
@@ -32,16 +32,16 @@ export function PullsView() {
   const refresh = useRefreshRepo();
   const access = useRepoAccess(repoId);
   // The text filter is typed, not linked to: it stays local to the screen.
-  const [query, setQuery] = React.useState("");
+  const [query, setQuery] = useState("");
 
   const status = params.get(STATUS_PARAM) ?? DEFAULT_STATUS;
   const sort = params.get(SORT_PARAM) ?? SORT_NEWEST;
   const all = pulls ?? [];
   const openCount = all.filter((pr) => OPEN_STATUSES.has(pr.status)).length;
   const needsReviewCount = all.filter((pr) => pr.status === DEFAULT_STATUS).length;
-  // Spec 005, rule 8: an unreachable repo with nothing stored shows the banner
-  // in place of "No pull requests"; with stored PRs it sits above them.
-  const unreachableAndEmpty = access.problem !== null && !isLoading && !error && all.length === 0;
+  // Spec 005, rule 8: while the repo is unreachable the banner takes the list's
+  // place. Stored PRs are hidden, not deleted: they show again once access works.
+  const unreachable = access.problem !== null;
   const crumb = [{ label: activeRepo?.full_name ?? repoId, mono: true }, { label: t("list.breadcrumb") }];
 
   // Stale/unknown :repoId → friendly empty state instead of a 404 error.
@@ -58,11 +58,13 @@ export function PullsView() {
       <div style={s.pageHeader}>
         <div>
           <h1 style={s.pageTitle}>{t("list.title")}</h1>
-          <p style={s.pageSubtitle}>
-            {pulls
-              ? t("list.summary", { open: openCount, needsReview: needsReviewCount })
-              : t("list.loading")}
-          </p>
+          {!unreachable && (
+            <p style={s.pageSubtitle}>
+              {pulls
+                ? t("list.summary", { open: openCount, needsReview: needsReviewCount })
+                : t("list.loading")}
+            </p>
+          )}
         </div>
         <div style={s.headerActions}>
           <AutoTriggerStatus on={false} />
@@ -74,10 +76,9 @@ export function PullsView() {
         problem={access.problem}
         onRetry={access.retry}
         retrying={access.retrying}
-        stale={all.length > 0}
       />
 
-      {!unreachableAndEmpty && (
+      {!unreachable && (
         <div style={s.tableCard}>
           <FilterBar
             active={status}

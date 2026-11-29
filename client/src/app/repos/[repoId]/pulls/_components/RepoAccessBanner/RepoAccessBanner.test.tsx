@@ -34,6 +34,7 @@ describe("RepoAccessBanner", () => {
       screen.getByText("The GitHub token in Settings has no access to this private repository."),
     ).toBeInTheDocument();
     expect(screen.getByText(/Contents: Read and Pull requests: Read and write/)).toBeInTheDocument();
+    expect(screen.getByText("Pull requests will show again once GitHub access works.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute(
       "href",
       "/settings/api-keys",
