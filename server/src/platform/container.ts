@@ -11,7 +11,7 @@ import type {
 } from '@devdigest/shared';
 import type { AppConfig } from './config.js';
 import type { Db } from '../db/client.js';
-import { JobRunner } from './jobs.js';
+import { JobRunner, type JobLogger } from './jobs.js';
 import { JobsRepository } from './repository/jobs.js';
 import { runBus, type RunBus } from './sse.js';
 import { LocalSecretsProvider } from '../adapters/secrets/local.js';
@@ -104,18 +104,27 @@ export class Container {
   private _sourceParser?: SourceParser;
   private _priceBook?: PriceBook;
 
-  constructor(config: AppConfig, db: Db, private overrides: ContainerOverrides = {}) {
+  constructor(
+    config: AppConfig,
+    db: Db,
+    private overrides: ContainerOverrides = {},
+    logger?: JobLogger,
+  ) {
     this.config = config;
     this.db = db;
     this.secrets = overrides.secrets ?? new LocalSecretsProvider(config.secretsPath);
     this.auth = overrides.auth ?? new LocalNoAuthProvider(db);
     this.runBus = runBus;
-    this.jobs = new JobRunner(new JobsRepository(db));
+    this.jobs = new JobRunner(new JobsRepository(db), { logger });
   }
 
   get git(): GitClient {
     if (this.overrides.git) return this.overrides.git;
-    this._git ??= new SimpleGitClient(this.config.cloneDir);
+    // The token is read per network command, so a token changed in Settings
+    // applies without a restart; it reaches git only as a transient header.
+    this._git ??= new SimpleGitClient(this.config.cloneDir, {
+      token: () => this.secrets.get('GITHUB_TOKEN'),
+    });
     return this._git;
   }
 

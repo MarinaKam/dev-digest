@@ -2,12 +2,9 @@ import type { Container } from '../../platform/container.js';
 import { type Repo } from '@devdigest/shared';
 import { NotFoundError } from '../../platform/errors.js';
 import type { RepoRepository } from './repository.js';
-import { parseRepoUrl, withGitHubToken, toRepoDto } from './helpers.js';
-import {
-  CLONE_JOB_KIND,
-  CLONE_DEPTH,
-  GITHUB_TOKEN_SECRET,
-} from './constants.js';
+import { stripUrlCredentials } from '../../platform/redact.js';
+import { parseRepoUrl, toRepoDto } from './helpers.js';
+import { CLONE_JOB_KIND, CLONE_DEPTH } from './constants.js';
 import { INDEX_JOB_KIND, REFRESH_JOB_KIND } from '../_shared/job-kinds.js';
 
 /**
@@ -35,9 +32,10 @@ export class RepoService {
   }
 
   /**
-   * Register the `clone` job handler once. Authenticates the clone with the
-   * stored GitHub PAT (so private repos work), clones via the GitClient adapter,
-   * then persists the resulting path + last_polled_at.
+   * Register the `clone` job handler once. Clones via the GitClient adapter,
+   * which authenticates with the stored GitHub PAT itself (so private repos
+   * work) without putting it into the URL, then persists the resulting path +
+   * last_polled_at.
    */
   registerCloneJobHandler(): void {
     this.container.jobs.register(CLONE_JOB_KIND, async (payload) => {
@@ -47,9 +45,7 @@ export class RepoService {
 
   async runCloneJob(payload: CloneJobPayload): Promise<void> {
     const { repoId, owner, name, url } = payload;
-    const token = await this.container.secrets.get(GITHUB_TOKEN_SECRET);
-    const cloneUrl = token ? withGitHubToken(url, token) : url;
-    const { path } = await this.container.git.clone({ owner, name }, cloneUrl, {
+    const { path } = await this.container.git.clone({ owner, name }, url, {
       depth: CLONE_DEPTH,
     });
     await this.repo.updateClonePath(repoId, path);
@@ -96,7 +92,8 @@ export class RepoService {
       repoId: row.id,
       owner,
       name,
-      url,
+      // The payload is stored in `jobs`: a pasted URL keeps no credentials.
+      url: stripUrlCredentials(url),
     } satisfies CloneJobPayload);
 
     return { repo: toRepoDto(row), created: true };
