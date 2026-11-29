@@ -77,5 +77,4 @@ export const s = {
   confidenceLabel: { fontSize: 11, color: "var(--text-muted)" } satisfies CSSProperties,
   confidenceBar: { width: 90 } satisfies CSSProperties,
   confidenceValue: { fontSize: 11, color: "var(--text-secondary)" } satisfies CSSProperties,
-  actions: { display: "flex", flexDirection: "column", gap: 7, flexShrink: 0, width: 150 } satisfies CSSProperties,
 } as const;

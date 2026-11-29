@@ -1,14 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ConventionCandidate, Skill } from "@devdigest/shared";
 import { Button, Checkbox, FormField, Icon, Modal, TextInput, Toggle } from "@devdigest/ui";
 import { BodyEditor } from "@/components/skill-body-editor";
 import { SkillTypeBadge } from "@/components/skill-type";
 import { useCreateConventionsSkill } from "@/lib/hooks/conventions";
-import { SKILL_BODY_MAX, SKILL_DESCRIPTION_MAX } from "../../constants";
-import { conventionsToDraft, isValidSkillName, type ConventionsSkillDraft } from "../../helpers";
+import { useConventionsSkillForm } from "./hooks/useConventionsSkillForm";
 import { s } from "./styles";
 
 interface CreateConventionsSkillModalProps {
@@ -21,12 +19,9 @@ interface CreateConventionsSkillModalProps {
   onCreated: (skill: Skill) => void;
 }
 
-type Overrides = Partial<ConventionsSkillDraft>;
-
 /**
- * "Create skill from conventions" (design: `CreateSkillModal`). The draft is
- * built from the checked conventions; a field the user edited keeps the edit
- * when the selection changes. Saves a `convention` skill with source `extracted`.
+ * "Create skill from conventions" (design: `CreateSkillModal`); the form state
+ * is `useConventionsSkillForm`. Saves a `convention` skill with source `extracted`.
  */
 export function CreateConventionsSkillModal({
   repoId,
@@ -38,42 +33,12 @@ export function CreateConventionsSkillModal({
   const t = useTranslations("conventions");
   const tSkills = useTranslations("skills");
   const create = useCreateConventionsSkill();
-  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set(conventions.map((c) => c.id)));
-  const [overrides, setOverrides] = useState<Overrides>({});
-  const [enabled, setEnabled] = useState(true);
-
-  const selected = conventions.filter((c) => checked.has(c.id));
-  // The body's title follows the name the user types, until the body is edited.
-  const draft = conventionsToDraft(selected, repoName, overrides.name);
-  const name = draft.name;
-  const description = overrides.description ?? draft.description;
-  const body = overrides.body ?? draft.body;
-
-  const nameOk = isValidSkillName(name);
-  const descriptionOk = description.trim().length > 0 && description.length <= SKILL_DESCRIPTION_MAX;
-  const bodyOk = body.trim().length > 0 && body.length <= SKILL_BODY_MAX;
-  const valid = selected.length > 0 && nameOk && descriptionOk && bodyOk;
-
-  const toggle = (id: string, on: boolean) =>
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  const form = useConventionsSkillForm(conventions, repoName);
+  const { name, description, body, nameOk, bodyOk } = form;
 
   const submit = () =>
     create.mutate(
-      {
-        repoId,
-        input: {
-          convention_ids: selected.map((c) => c.id),
-          name,
-          description: description.trim(),
-          body: body.trim(),
-          enabled,
-        },
-      },
+      { repoId, input: form.input },
       {
         onSuccess: (skill) => {
           onCreated(skill);
@@ -97,7 +62,7 @@ export function CreateConventionsSkillModal({
           <Button kind="ghost" onClick={onClose}>
             {t("modal.cancel")}
           </Button>
-          <Button kind="primary" icon="Sparkles" onClick={submit} disabled={!valid || create.isPending}>
+          <Button kind="primary" icon="Sparkles" onClick={submit} disabled={!form.valid || create.isPending}>
             {create.isPending ? t("modal.creating") : t("modal.submit")}
           </Button>
         </div>
@@ -106,7 +71,7 @@ export function CreateConventionsSkillModal({
       <div style={s.body}>
         <div style={s.merged}>
           <Icon.Wrench size={15} style={s.mergedIcon} />
-          <span>{t("modal.merged", { count: selected.length, repo: repoName })}</span>
+          <span>{t("modal.merged", { count: form.selected.length, repo: repoName })}</span>
         </div>
 
         <FormField label={t("modal.include")} hint={t("modal.includeHint")}>
@@ -114,8 +79,8 @@ export function CreateConventionsSkillModal({
             {conventions.map((c) => (
               <Checkbox
                 key={c.id}
-                checked={checked.has(c.id)}
-                onChange={(on) => toggle(c.id, on)}
+                checked={form.checked.has(c.id)}
+                onChange={(on) => form.toggle(c.id, on)}
                 label={<span style={s.includeRule}>{c.rule}</span>}
               />
             ))}
@@ -131,7 +96,7 @@ export function CreateConventionsSkillModal({
             mono
             aria-label={t("modal.name")}
             value={name}
-            onChange={(v) => setOverrides((o) => ({ ...o, name: v }))}
+            onChange={form.setName}
             aria-invalid={!nameOk}
           />
         </FormField>
@@ -139,7 +104,7 @@ export function CreateConventionsSkillModal({
           <TextInput
             aria-label={t("modal.description")}
             value={description}
-            onChange={(v) => setOverrides((o) => ({ ...o, description: v }))}
+            onChange={form.setDescription}
           />
         </FormField>
         <div style={s.pair}>
@@ -153,7 +118,7 @@ export function CreateConventionsSkillModal({
           <div style={s.half}>
             <FormField label={t("modal.enabled")} hint={t("modal.enabledHint")}>
               <div style={s.toggleRow}>
-                <Toggle on={enabled} onChange={setEnabled} size={17} />
+                <Toggle on={form.enabled} onChange={form.setEnabled} size={17} />
               </div>
             </FormField>
           </div>
@@ -162,7 +127,7 @@ export function CreateConventionsSkillModal({
           <BodyEditor
             name={name}
             value={body}
-            onChange={(v) => setOverrides((o) => ({ ...o, body: v }))}
+            onChange={form.setBody}
             invalid={!bodyOk}
           />
         </FormField>
