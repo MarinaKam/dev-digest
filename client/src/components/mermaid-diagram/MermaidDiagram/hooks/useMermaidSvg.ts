@@ -11,11 +11,12 @@ let seq = 0;
  * `parse({ suppressErrors })` before rendering: on bad input mermaid otherwise
  * injects a "Syntax error" bomb graphic into the DOM instead of throwing.
  */
-async function renderMermaid(src: string): Promise<string | null> {
+async function renderMermaid(src: string, isCancelled: () => boolean): Promise<string | null> {
   const mermaid = (await import("mermaid")).default;
   mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
   const valid = await mermaid.parse(src, { suppressErrors: true });
-  if (!valid) return null;
+  // Unmounted or the chart changed while parsing: skip the (DOM-touching) render.
+  if (!valid || isCancelled()) return null;
   const { svg } = await mermaid.render(`dd-mermaid-${seq++}`, src);
   return svg;
 }
@@ -36,7 +37,7 @@ export function useMermaidSvg(chart: string) {
       return;
     }
     setState("pending");
-    renderMermaid(src)
+    renderMermaid(src, () => cancelled)
       .then((svg) => {
         if (cancelled) return;
         if (svg == null) {

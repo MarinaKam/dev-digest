@@ -50,11 +50,23 @@ function isMergeMainIntoFeature(rest) {
   return branch !== null && branch !== 'main';
 }
 
+/**
+ * Drop git's global options before the subcommand, together with their values,
+ * so `git -C <dir> reset --hard` is read as `reset`, not as subcommand `<dir>`.
+ */
+function withoutGitGlobalOptions(args) {
+  const rest = [...args];
+  while (rest.length && rest[0].startsWith('-')) {
+    const opt = rest.shift();
+    if (['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(opt)) rest.shift();
+  }
+  return rest;
+}
+
 function gitReason(args) {
   const [sub, ...rest] = args;
   if (sub === 'worktree' && ['add', 'remove', 'prune'].includes(rest[0])) return `git worktree ${rest[0]}`;
   if (sub === 'branch' && rest.some((a) => a === '-D' || a === '--delete' || a === '-d')) return 'git branch delete';
-  if (sub === 'merge' && isMergeMainIntoFeature(rest)) return null;
   if (['reset', 'merge', 'rebase', 'stash', 'clean', 'tag'].includes(sub)) return `git ${sub}`;
   if (sub === 'push' && rest.some((a) => a === '-f' || a === '--force' || a.startsWith('--force-with-lease'))) return 'git push --force';
   if (sub === 'checkout' && rest.includes('--')) return 'git checkout -- (discards changes)';
@@ -62,7 +74,23 @@ function gitReason(args) {
   return null;
 }
 
+/**
+ * The merge exception holds only for a command that is that one merge and
+ * nothing else: no earlier `git checkout main` / `cd elsewhere` can change the
+ * branch or the repo between this check and the merge, and no `-C`,
+ * `--git-dir`, `--work-tree` or GIT_DIR / GIT_WORK_TREE points it at another repo.
+ */
+function isSoleMergeOfMain(command) {
+  const segments = command.split(/&&|\|\||;|\||\n|\$\(|`|&/).filter((s) => s.trim());
+  if (segments.length !== 1) return false;
+  const ws = segments[0].trim().split(/\s+/);
+  if (ws[0] !== 'git' || ws[1] !== 'merge') return false;
+  if (/\bGIT_(DIR|WORK_TREE)=|--git-dir|--work-tree|\s-C\s|\s-c\s/.test(command)) return false;
+  return isMergeMainIntoFeature(ws.slice(2));
+}
+
 export function blockedReason(command) {
+  if (isSoleMergeOfMain(command)) return null;
   const segments = command.split(/&&|\|\||;|\||\n|\$\(|`/);
   for (const segment of segments) {
     const ws = words(segment);
@@ -73,7 +101,7 @@ export function blockedReason(command) {
     if (cmd === 'xargs' && ws.slice(1).some((w) => FS_WRITES.has(w))) return '`xargs` with a file-system write';
     if (cmd === 'find' && ws.some((w) => w === '-delete' || w === '-exec' || w === '-execdir')) return '`find` that deletes or executes';
     if (cmd === 'git') {
-      const reason = gitReason(ws.slice(1).filter((w) => !w.startsWith('-C') && w !== '--no-pager'));
+      const reason = gitReason(withoutGitGlobalOptions(ws.slice(1)));
       if (reason) return `\`${reason}\` is destructive git`;
     }
     if (INSTALLERS[cmd]?.includes(ws[1])) return `\`${cmd} ${ws[1]}\` installs or removes packages`;
