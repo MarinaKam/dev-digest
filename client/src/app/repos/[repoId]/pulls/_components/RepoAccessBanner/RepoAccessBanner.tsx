@@ -17,9 +17,11 @@ interface RepoAccessBannerProps {
   onRetry: () => void;
   /** A retry was sent, or the clone it started still runs. */
   retrying: boolean;
+  /** The pull requests are hidden while the problem lasts (spec 005, rule 8). */
+  pullsHidden?: boolean;
 }
 
-export function RepoAccessBanner({ repoFullName, problem, onRetry, retrying }: RepoAccessBannerProps) {
+export function RepoAccessBanner({ repoFullName, problem, onRetry, retrying, pullsHidden }: RepoAccessBannerProps) {
   const t = useTranslations("prReview.access");
   const titleId = useId();
   if (!problem) return null;
@@ -40,7 +42,7 @@ export function RepoAccessBanner({ repoFullName, problem, onRetry, retrying }: R
           <span style={s.label}>{t("fixLabel")}: </span>
           <span>{t(`${code}.fix`)}</span>
         </p>
-        <p style={s.text}>{t("hiddenNote")}</p>
+        {pullsHidden && <p style={s.text}>{t("hiddenNote")}</p>}
         <div style={s.actions}>
           <Button kind="secondary" icon="RefreshCw" onClick={onRetry} loading={retrying}>
             {retrying ? t("retrying") : t("retry")}

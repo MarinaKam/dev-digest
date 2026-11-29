@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Repo } from "@devdigest/shared";
+import { ApiError } from "@/lib/api";
 import { activeKeyFor, followsActiveRepo, needsReviewBadge, toShellRepo } from "./helpers";
 
 describe("followsActiveRepo", () => {
@@ -51,18 +52,26 @@ describe("toShellRepo", () => {
 
 describe("needsReviewBadge", () => {
   const pulls = [{ status: "needs_review" }, { status: "reviewed" }, { status: "needs_review" }];
-  const problem = { code: "no_access", source: "clone", at: "2026-11-28T10:00:00.000Z" } as const;
-
-  it("counts the pull requests that need review", () => {
-    expect(needsReviewBadge(pulls, REPO)).toBe(2);
+  const refused = new ApiError("refused", 424, "repo_access_problem", {
+    code: "no_access",
+    source: "pr_sync",
+    at: "2026-11-28T10:00:00.000Z",
   });
 
-  it("hides the badge while the repo is unreachable, as the list hides its stale pull requests", () => {
-    expect(needsReviewBadge(pulls, { ...REPO, access_problem: problem })).toBeUndefined();
+  it("counts the pull requests that need review", () => {
+    expect(needsReviewBadge(pulls, null)).toBe(2);
+  });
+
+  it("hides the badge when the PR-list read was refused, as the list is hidden then", () => {
+    expect(needsReviewBadge(pulls, refused)).toBeUndefined();
+  });
+
+  it("keeps the badge through another failed read, as the list is still shown", () => {
+    expect(needsReviewBadge(pulls, new ApiError("down", 500))).toBe(2);
   });
 
   it("hides the badge when nothing needs review or nothing is loaded", () => {
-    expect(needsReviewBadge([{ status: "reviewed" }], REPO)).toBeUndefined();
-    expect(needsReviewBadge(undefined, REPO)).toBeUndefined();
+    expect(needsReviewBadge([{ status: "reviewed" }], null)).toBeUndefined();
+    expect(needsReviewBadge(undefined, null)).toBeUndefined();
   });
 });

@@ -8,8 +8,14 @@ import { RepoAccessBanner } from "./RepoAccessBanner";
 afterEach(cleanup);
 
 const REPO = "acme/axiom-lab";
+const HIDDEN_NOTE = "Pull requests will show again once GitHub access works.";
 
-function renderBanner(code: RepoAccessCode | null, onRetry = vi.fn(), retrying = false) {
+function renderBanner(
+  code: RepoAccessCode | null,
+  onRetry = vi.fn(),
+  retrying = false,
+  pullsHidden = false,
+) {
   render(
     <NextIntlClientProvider locale="en" messages={{ prReview: messages }}>
       <RepoAccessBanner
@@ -17,6 +23,7 @@ function renderBanner(code: RepoAccessCode | null, onRetry = vi.fn(), retrying =
         problem={code ? { code, source: "clone", at: "2026-11-28T10:00:00.000Z" } : null}
         onRetry={onRetry}
         retrying={retrying}
+        pullsHidden={pullsHidden}
       />
     </NextIntlClientProvider>,
   );
@@ -34,7 +41,6 @@ describe("RepoAccessBanner", () => {
       screen.getByText("The GitHub token in Settings has no access to this private repository."),
     ).toBeInTheDocument();
     expect(screen.getByText(/Contents: Read and Pull requests: Read and write/)).toBeInTheDocument();
-    expect(screen.getByText("Pull requests will show again once GitHub access works.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute(
       "href",
       "/settings/api-keys",
@@ -53,6 +59,15 @@ describe("RepoAccessBanner", () => {
     renderBanner(code);
     expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
     expect(screen.getByText(why)).toBeInTheDocument();
+  });
+
+  it("says the pull requests come back only when it hides them", () => {
+    renderBanner("no_access", vi.fn(), false, true);
+    expect(screen.getByText(HIDDEN_NOTE)).toBeInTheDocument();
+    cleanup();
+
+    renderBanner("no_access");
+    expect(screen.queryByText(HIDDEN_NOTE)).not.toBeInTheDocument();
   });
 
   it("cannot be retried again while a retry runs", () => {

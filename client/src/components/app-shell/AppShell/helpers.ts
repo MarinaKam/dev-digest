@@ -2,6 +2,7 @@
 
 import type { RepoSummary } from "@devdigest/ui";
 import type { Repo, RepoAccessCode } from "@devdigest/shared";
+import { pullsAccessProblem } from "@/lib/hooks/pulls";
 
 /**
  * Map a lib `Repo` to the `RepoSummary` shape the AppFrame shell context expects.
@@ -20,14 +21,15 @@ export function toShellRepo(r: Repo, accessLabel: (code: RepoAccessCode) => stri
 
 /**
  * The sidebar "Pull Requests" badge: how many PRs still need review, or
- * undefined to hide it. Hidden while the repo has an access problem, because
- * the list hides its stale PRs then too (spec 005, rule 8).
+ * undefined to hide it. Hidden when GitHub refused the PR-list read, because
+ * the page hides the list then (spec 005, rule 8); the query still holds the
+ * last list in `pulls`, so the error decides.
  */
 export function needsReviewBadge(
   pulls: readonly { status: string }[] | undefined,
-  repo: Pick<Repo, "access_problem"> | null | undefined,
+  pullsError: unknown,
 ): number | undefined {
-  if (repo?.access_problem) return undefined;
+  if (pullsAccessProblem(pullsError)) return undefined;
   return pulls?.filter((p) => p.status === "needs_review").length || undefined;
 }
 

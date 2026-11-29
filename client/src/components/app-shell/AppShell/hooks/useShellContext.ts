@@ -27,7 +27,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
   const router = useRouter();
   const { theme, toggle } = useTheme();
   const { repoId, repos, activeRepo, setRepoId } = useActiveRepo();
-  const { data: pulls } = usePulls(repoId);
+  const { data: pulls, error: pullsError } = usePulls(repoId);
   const deleteRepo = useDeleteRepo();
 
   const onSelectRepo = useCallback(
@@ -76,7 +76,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
       onAddRepo,
       onRemoveRepo,
       // Sidebar badge = PRs that still NEED review, not the total PR count.
-      prCount: needsReviewBadge(pulls, activeRepo),
+      prCount: needsReviewBadge(pulls, pullsError),
     }),
     [
       pathname,
@@ -90,6 +90,7 @@ export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): 
       onAddRepo,
       onRemoveRepo,
       pulls,
+      pullsError,
       accessLabel,
     ],
   );

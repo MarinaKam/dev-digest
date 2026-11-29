@@ -1,48 +1,26 @@
-/* PullsView — /repos/:repoId/pulls. The PR table with its filter bar. The
-   status filter and the sort order live in the URL query (?status, ?sort). */
+/* PullsView — /repos/:repoId/pulls. The PR table with its filter bar, or the
+   repo access banner in its place (spec 005, rule 8). It renders the state of
+   usePullsView by `kind` and holds no logic of its own. */
 "use client";
 
-import { useState } from "react";
-import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AutoTriggerStatus } from "@devdigest/ui";
 import { AppShell } from "@/components/app-shell";
 import { RepoNotFound } from "@/components/repo-not-found";
-import { usePulls } from "@/lib/hooks/pulls";
-import { useRefreshRepo, useRepoAccess } from "@/lib/hooks/repos";
-import { useQueryParams } from "@/lib/query-params";
-import { useActiveRepo, useRepoNotFound } from "@/lib/repo-context";
-import { COLUMN_KEYS, DEFAULT_STATUS, OPEN_STATUSES, SORT_NEWEST } from "../../constants";
-import { filterPulls } from "../../helpers";
+import { COLUMN_KEYS } from "../../constants";
 import { s } from "../../styles";
 import { FilterBar } from "../FilterBar";
 import { PullsList } from "../PullsList";
 import { RepoAccessBanner } from "../RepoAccessBanner";
-
-const STATUS_PARAM = "status";
-const SORT_PARAM = "sort";
+import { usePullsView } from "./hooks/usePullsView";
 
 export function PullsView() {
   const t = useTranslations("prReview");
-  const { repoId } = useParams<{ repoId: string }>();
-  const params = useQueryParams();
-  const { activeRepo } = useActiveRepo();
-  const repoNotFound = useRepoNotFound(repoId);
-  const { data: pulls, isLoading, error, refetch } = usePulls(repoId);
-  const refresh = useRefreshRepo();
-  const access = useRepoAccess(repoId);
-  // The text filter is typed, not linked to: it stays local to the screen.
-  const [query, setQuery] = useState("");
-
-  const status = params.get(STATUS_PARAM) ?? DEFAULT_STATUS;
-  const sort = params.get(SORT_PARAM) ?? SORT_NEWEST;
-  const all = pulls ?? [];
-  const openCount = all.filter((pr) => OPEN_STATUSES.has(pr.status)).length;
-  const needsReviewCount = all.filter((pr) => pr.status === DEFAULT_STATUS).length;
-  // Spec 005, rule 8: while the repo is unreachable the banner takes the list's
-  // place. Stored PRs are hidden, not deleted: they show again once access works.
-  const unreachable = access.problem !== null;
-  const crumb = [{ label: activeRepo?.full_name ?? repoId, mono: true }, { label: t("list.breadcrumb") }];
+  const { repoId, repoFullName, repoNotFound, state, filters, refresh, refreshing } = usePullsView();
+  const repoName = repoFullName ?? repoId;
+  const crumb = [{ label: repoName, mono: true }, { label: t("list.breadcrumb") }];
+  // The banner belongs to both: in place of the list, or above a fresh one.
+  const access = state.kind === "unreachable" || state.kind === "list" ? state : null;
 
   // Stale/unknown :repoId → friendly empty state instead of a 404 error.
   if (repoNotFound) {
@@ -58,38 +36,39 @@ export function PullsView() {
       <div style={s.pageHeader}>
         <div>
           <h1 style={s.pageTitle}>{t("list.title")}</h1>
-          {!unreachable && (
+          {state.kind === "list" && (
             <p style={s.pageSubtitle}>
-              {pulls
-                ? t("list.summary", { open: openCount, needsReview: needsReviewCount })
-                : t("list.loading")}
+              {t("list.summary", { open: state.openCount, needsReview: state.needsReviewCount })}
             </p>
           )}
+          {state.kind === "loading" && <p style={s.pageSubtitle}>{t("list.loading")}</p>}
         </div>
         <div style={s.headerActions}>
           <AutoTriggerStatus on={false} />
         </div>
       </div>
 
-      <RepoAccessBanner
-        repoFullName={activeRepo?.full_name ?? repoId}
-        problem={access.problem}
-        onRetry={access.retry}
-        retrying={access.retrying}
-      />
+      {access && (
+        <RepoAccessBanner
+          repoFullName={repoName}
+          problem={access.problem}
+          onRetry={access.retry}
+          retrying={access.retrying}
+          pullsHidden={access.kind === "unreachable"}
+        />
+      )}
 
-      {!unreachable && (
+      {state.kind !== "unreachable" && (
         <div style={s.tableCard}>
           <FilterBar
-            active={status}
-            // Always explicit, so that "all" sticks over the needs-review default.
-            onActive={(next) => params.set(STATUS_PARAM, next)}
-            query={query}
-            onQuery={setQuery}
-            sort={sort}
-            onSort={(next) => params.set(SORT_PARAM, next)}
-            onRefresh={() => refresh.mutate(repoId)}
-            refreshing={refresh.isPending}
+            active={filters.status}
+            onActive={filters.onStatus}
+            query={filters.query}
+            onQuery={filters.onQuery}
+            sort={filters.sort}
+            onSort={filters.onSort}
+            onRefresh={refresh}
+            refreshing={refreshing}
           />
           <div style={s.headRow}>
             {COLUMN_KEYS.map((key, column) => (
@@ -99,13 +78,13 @@ export function PullsView() {
             ))}
           </div>
           <PullsList
-            pulls={filterPulls(all, { status, query, sort })}
+            pulls={state.kind === "list" ? state.pulls : []}
             repoId={repoId}
-            repoFullName={activeRepo?.full_name}
-            status={status}
-            loading={isLoading}
-            error={error}
-            onRetry={() => refetch()}
+            repoFullName={repoFullName}
+            status={filters.status}
+            loading={state.kind === "loading"}
+            error={state.kind === "error" ? state.error : null}
+            onRetry={state.kind === "error" ? state.reload : () => undefined}
           />
         </div>
       )}
