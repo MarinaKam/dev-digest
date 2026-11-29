@@ -77,7 +77,12 @@ function gitReason(args) {
   const [sub, ...rest] = args;
   if (sub === 'worktree' && ['add', 'remove', 'prune'].includes(rest[0])) return `git worktree ${rest[0]}`;
   if (sub === 'branch' && rest.some((a) => a === '-D' || a === '--delete' || a === '-d')) return 'git branch delete';
-  if (['reset', 'merge', 'rebase', 'stash', 'clean', 'tag', 'update-ref'].includes(sub)) return `git ${sub}`;
+  if (['reset', 'merge', 'rebase', 'stash', 'clean', 'tag', 'update-ref', 'symbolic-ref'].includes(sub)) return `git ${sub}`;
+  // Anything that can move a remote-tracking ref would fake the merged check.
+  if (['fetch', 'push'].includes(sub) && rest.some((a) => a.includes('refs/remotes') || /^\+/.test(a) || a === '.')) {
+    return `git ${sub} writing a remote-tracking ref`;
+  }
+  if (sub === 'branch' && rest.some((a) => a === '-f' || a === '--force' || a === '-M' || a === '-C')) return 'git branch --force';
   if (sub === 'push' && rest.some((a) => a === '-f' || a === '--force' || a.startsWith('--force-with-lease'))) return 'git push --force';
   if (sub === 'checkout' && rest.includes('--')) return 'git checkout -- (discards changes)';
   if (sub === 'restore' && !rest.includes('--staged')) return 'git restore (discards changes)';
@@ -174,10 +179,14 @@ function isAllowedSiblingWorktree(command) {
     if (!merged.includes(branch)) return false;
     // `worktree remove` refuses tracked and untracked changes but deletes ignored
     // files (.env, local data) silently: allow it only when none is there but node_modules.
-    const status = execGit(target, ['status', '--porcelain', '--ignored']);
+    // Options pinned on the command line, so a local config cannot hide entries.
+    const status = execGit(target, [
+      '-c', 'status.showUntrackedFiles=all', '-c', 'core.quotePath=false',
+      'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching',
+    ]);
     if (status === null) return false;
-    const ignored = status.split('\n').filter((l) => l.startsWith('!! '));
-    return ignored.every((l) => /(^|\/)node_modules\/$/.test(l.slice(3)));
+    const ignored = status.split('\0').filter((e) => e.startsWith('!! '));
+    return ignored.every((e) => /(^|\/)node_modules\/$/.test(e.slice(3)));
   }
   return false;
 }
