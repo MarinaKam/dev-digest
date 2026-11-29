@@ -11,6 +11,8 @@ import { PullsService } from './service.js';
  *   GET  /repos/:id/pulls    → PRs of a repo (open + recently merged/closed,
  *                              synced from GitHub, persisted). `status` is the
  *                              review status derived from GitHub's merge state.
+ *                              424 `repo_access_problem` when GitHub refuses
+ *                              the repo to the token (spec 005, rule 8).
  *   GET  /pulls/:id          → full PR detail (diff/files, commits, body)
  *   GET  /pulls/:id/comments → inline review comments, live from GitHub
  *   POST /pulls/:id/comments → create one inline review comment on GitHub

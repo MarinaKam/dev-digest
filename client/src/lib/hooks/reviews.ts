@@ -63,6 +63,14 @@ export function usePrRuns(prId: string | null | undefined) {
   });
 }
 
+/** Re-read the PR's run history now instead of at its next poll (e.g. when a run's stream ends). */
+export function useRefreshPrRuns(prId: PrId) {
+  const qc = useQueryClient();
+  return React.useCallback(() => {
+    if (prId) qc.invalidateQueries({ queryKey: reviewKeys.runs(prId) });
+  }, [prId, qc]);
+}
+
 // ---- Persisted reviews + findings for a PR ----
 export function usePrReviews(prId: string | null | undefined) {
   return useQuery({

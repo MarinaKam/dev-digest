@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { GRID } from "./constants";
+import { GRID, PAGE_INSET_X, SECTION_GAP } from "./constants";
 
 /** Co-located styles for the PR list page (extracted from inline styles). */
 export const s = {
@@ -63,7 +63,7 @@ export const s = {
     gap: 12,
   } satisfies CSSProperties,
   pageHeader: {
-    padding: "24px 32px 10px",
+    padding: `24px ${PAGE_INSET_X}px 10px`,
     display: "flex",
     alignItems: "flex-end",
     gap: 16,
@@ -85,7 +85,7 @@ export const s = {
     alignItems: "center",
   } satisfies CSSProperties,
   tableCard: {
-    margin: "14px 32px 44px",
+    margin: `${SECTION_GAP}px ${PAGE_INSET_X}px 44px`,
     border: "1px solid var(--border)",
     borderRadius: 10,
     overflow: "hidden",

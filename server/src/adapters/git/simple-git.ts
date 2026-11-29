@@ -12,6 +12,8 @@ import type {
 } from '@devdigest/shared';
 import { parseUnifiedDiff } from './diff-parser.js';
 import { readCloneFile } from '../../platform/clone-files.js';
+import { redactSecrets, stripUrlCredentials } from '../../platform/redact.js';
+import { githubAuthConfig, GITHUB_AUTH_BASE_URL } from './auth.js';
 
 /**
  * Depth fetched by `sync()`. Deeper than the shallow clone (CLONE_DEPTH=1) so the
@@ -20,12 +22,28 @@ import { readCloneFile } from '../../platform/clone-files.js';
  */
 const RESYNC_FETCH_DEPTH = 50;
 
+export interface SimpleGitClientOptions {
+  /** Reads the GitHub token before each network command. */
+  token?: () => Promise<string | undefined>;
+  /** URL prefix the auth header is scoped to. Tests point it at a local server. */
+  authBaseUrl?: string;
+}
+
 /**
  * GitClient over simple-git. Repos clone to
  * `<cloneDir>/<owner>/<repo>`. We NEVER execute repo code — only git ops.
+ *
+ * Auth: the token never goes into a URL. Each network command (clone, fetch)
+ * gets it as a transient `-c http.<base>.extraHeader` (see `auth.ts`), so it is
+ * not in `.git/config`, not in the URL git prints, and not in a `GitError`'s
+ * `task.commands`. Errors of network commands are rethrown with credentials
+ * redacted and without the original error object.
  */
 export class SimpleGitClient implements GitClient {
-  constructor(private cloneDir: string) {
+  constructor(
+    private cloneDir: string,
+    private opts: SimpleGitClientOptions = {},
+  ) {
     // Force non-interactive auth so an unauthenticated/private clone fails in
     // ~1s with a clear error instead of hanging on a credential prompt until the
     // job timeout. Set on process.env (inherited by git subprocesses) rather
@@ -43,6 +61,35 @@ export class SimpleGitClient implements GitClient {
     return simpleGit(this.clonePathFor(repo));
   }
 
+  /** A simple-git instance for a command that talks to the remote. */
+  private async remoteGit(baseDir: string): Promise<SimpleGit> {
+    const token = await this.opts.token?.();
+    const config = token
+      ? [githubAuthConfig(token, this.opts.authBaseUrl ?? GITHUB_AUTH_BASE_URL)]
+      : [];
+    return simpleGit({ baseDir, config });
+  }
+
+  /** Run a network command; its error leaves here with no credential in it. */
+  private async network<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      throw new Error(redactSecrets(err instanceof Error ? err.message : String(err)));
+    }
+  }
+
+  /**
+   * A clone made before the token moved to a header has it in
+   * `remote.origin.url`. Rewrite that URL to its plain form before any fetch.
+   */
+  private async scrubOriginUrl(dir: string): Promise<void> {
+    const g = simpleGit(dir);
+    const url = String((await g.remote(['get-url', 'origin'])) ?? '').trim();
+    const plain = stripUrlCredentials(url);
+    if (plain !== url) await g.remote(['set-url', 'origin', plain]);
+  }
+
   private async exists(path: string): Promise<boolean> {
     try {
       await access(path, constants.F_OK);
@@ -57,7 +104,10 @@ export class SimpleGitClient implements GitClient {
     await mkdir(join(this.cloneDir, repo.owner), { recursive: true });
     if (await this.exists(join(dest, '.git'))) {
       // already cloned → fetch latest
-      await simpleGit(dest).fetch();
+      await this.network(async () => {
+        await this.scrubOriginUrl(dest);
+        await (await this.remoteGit(dest)).fetch();
+      });
       return { path: dest };
     }
     // A prior clone may have timed out mid-write, leaving a partial dir without
@@ -66,13 +116,20 @@ export class SimpleGitClient implements GitClient {
     const args: string[] = [];
     if (opts?.depth) args.push('--depth', String(opts.depth));
     if (opts?.branch) args.push('--branch', opts.branch);
-    await simpleGit(this.cloneDir).clone(url, dest, args);
+    const plainUrl = stripUrlCredentials(url);
+    await this.network(async () => {
+      await (await this.remoteGit(this.cloneDir)).clone(plainUrl, dest, args);
+    });
     return { path: dest };
   }
 
   async fetchPullHead(repo: RepoRef, n: number): Promise<void> {
     // Fetch the PR head ref into a local ref (GitHub exposes pull/<n>/head).
-    await this.git(repo).fetch(['origin', `pull/${n}/head:pr-${n}`]);
+    const dir = this.clonePathFor(repo);
+    await this.network(async () => {
+      await this.scrubOriginUrl(dir);
+      await (await this.remoteGit(dir)).fetch(['origin', `pull/${n}/head:pr-${n}`]);
+    });
   }
 
   async sync(repo: RepoRef, branch: string): Promise<{ head: string }> {
@@ -83,7 +140,16 @@ export class SimpleGitClient implements GitClient {
     // is usually reachable for an incremental diff; the indexer falls back to a
     // full reindex when it isn't.
     const g = this.git(repo);
-    await g.fetch(['origin', branch, '--depth', String(RESYNC_FETCH_DEPTH)]);
+    const dir = this.clonePathFor(repo);
+    await this.network(async () => {
+      await this.scrubOriginUrl(dir);
+      await (await this.remoteGit(dir)).fetch([
+        'origin',
+        branch,
+        '--depth',
+        String(RESYNC_FETCH_DEPTH),
+      ]);
+    });
     await g.reset(['--hard', `origin/${branch}`]);
     return { head: (await g.revparse(['HEAD'])).trim() };
   }

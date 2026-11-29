@@ -71,6 +71,12 @@ export interface ReviewAgent {
   version: number;
 }
 
+/** How a stored agent run stands now: its status and the reason it carries. */
+export interface RunState {
+  status: 'running' | 'done' | 'failed' | 'cancelled' | null;
+  error: string | null;
+}
+
 /** One stored file patch of a pull request. */
 export interface PrFilePatch {
   path: string;

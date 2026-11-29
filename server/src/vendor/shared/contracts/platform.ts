@@ -137,6 +137,29 @@ export const RepoInput = z.object({
 });
 export type RepoInput = z.infer<typeof RepoInput>;
 
+/**
+ * State of the repo's latest clone job (spec 005). `none`: no clone was ever
+ * attempted and there is no clone (a seeded repo), so nothing is in flight.
+ */
+export const RepoCloneStatus = z.enum(['none', 'pending', 'cloning', 'ready', 'failed']);
+export type RepoCloneStatus = z.infer<typeof RepoCloneStatus>;
+
+/** Why GitHub cannot be reached for a repo. Only the code leaves the server, never the cause text. */
+export const RepoAccessCode = z.enum(['no_access', 'not_found', 'auth_failed', 'network', 'unknown']);
+export type RepoAccessCode = z.infer<typeof RepoAccessCode>;
+
+/** Where the problem was seen: the clone job, or the PR-list sync from GitHub. */
+export const RepoAccessSource = z.enum(['clone', 'pr_sync']);
+export type RepoAccessSource = z.infer<typeof RepoAccessSource>;
+
+export const RepoAccessProblem = z.object({
+  code: RepoAccessCode,
+  source: RepoAccessSource,
+  /** ISO 8601: when it was seen. */
+  at: z.string(),
+});
+export type RepoAccessProblem = z.infer<typeof RepoAccessProblem>;
+
 export const Repo = z.object({
   id: z.string(),
   workspace_id: z.string(),
@@ -147,6 +170,8 @@ export const Repo = z.object({
   clone_path: z.string().nullable(),
   last_polled_at: z.string().nullable(),
   created_by: z.string().nullable(),
+  clone_status: RepoCloneStatus,
+  access_problem: RepoAccessProblem.nullable(),
 });
 export type Repo = z.infer<typeof Repo>;
 

@@ -131,6 +131,7 @@ export function PrDetailView() {
       {traceRunId && (
         <RunTraceDrawer
           runId={traceRunId}
+          prId={prId}
           prNumber={pr.number}
           findings={tracedReview?.findings}
           agentName={tracedReview?.agent_name ?? null}

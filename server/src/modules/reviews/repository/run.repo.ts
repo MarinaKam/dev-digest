@@ -3,6 +3,7 @@ import type { DbExecutor } from '../../../db/client.js';
 import * as t from '../../../db/schema.js';
 import type { RunSummary, RunTrace } from '@devdigest/shared';
 import { RESTARTED_RUN_ERROR } from '../constants.js';
+import type { RunState } from '../types.js';
 
 // ---- in-flight / history --------------------------------------------------
 
@@ -105,6 +106,19 @@ export async function runExists(
     .from(t.agentRuns)
     .where(and(eq(t.agentRuns.id, runId), eq(t.agentRuns.workspaceId, workspaceId)));
   return row !== undefined;
+}
+
+/** The run's current status and error in this workspace; undefined when it is gone. */
+export async function getRunState(
+  db: DbExecutor,
+  workspaceId: string,
+  runId: string,
+): Promise<RunState | undefined> {
+  const [row] = await db
+    .select({ status: t.agentRuns.status, error: t.agentRuns.error })
+    .from(t.agentRuns)
+    .where(and(eq(t.agentRuns.id, runId), eq(t.agentRuns.workspaceId, workspaceId)));
+  return row ? { status: row.status, error: row.error } : undefined;
 }
 
 /** Mark a still-running run as cancelled (no-op if it already finished). */

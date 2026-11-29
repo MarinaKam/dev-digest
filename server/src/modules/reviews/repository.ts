@@ -20,6 +20,7 @@ import type {
   ReviewRecord,
   ReviewedPull,
   ReviewedRepo,
+  RunState,
 } from './types.js';
 
 import * as reviewRepo from './repository/review.repo.js';
@@ -94,6 +95,11 @@ export class ReviewRepository {
   /** Whether the run exists in this workspace. */
   runExists(workspaceId: string, runId: string): Promise<boolean> {
     return runRepo.runExists(this.db, workspaceId, runId);
+  }
+
+  /** The run's current status and error; undefined when it was deleted. */
+  getRunState(workspaceId: string, runId: string): Promise<RunState | undefined> {
+    return runRepo.getRunState(this.db, workspaceId, runId);
   }
 
   /** Mark a still-running run as cancelled (no-op if it already finished). */

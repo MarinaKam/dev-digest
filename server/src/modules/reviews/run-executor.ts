@@ -11,7 +11,7 @@ import type {
   ReviewedRepo,
 } from './types.js';
 import { REVIEW_STRATEGY } from './constants.js';
-import { taskLine } from './helpers.js';
+import { supersededRunEnd, taskLine } from './helpers.js';
 import { loadDiff } from './diff-loader.js';
 import type { Logger } from '../_shared/logger.js';
 
@@ -20,6 +20,18 @@ export class RunCancelledError extends Error {
   constructor() {
     super('Run cancelled');
     this.name = 'RunCancelledError';
+  }
+}
+
+/**
+ * Thrown when a run's result arrives after its row stopped being `running`
+ * (cancelled, reaped by another API process, or deleted). The row's current
+ * state decides how the run ends: see `supersededRunEnd`.
+ */
+export class RunSupersededError extends Error {
+  constructor() {
+    super('Run is no longer running');
+    this.name = 'RunSupersededError';
   }
 }
 
@@ -126,9 +138,10 @@ export class ReviewRunExecutor {
         // runOneAgent already persisted the failure/cancel (status + error +
         // trace) and completed the bus; here we only log at the run level.
         const cancelled = err instanceof RunCancelledError;
-        logger?.[cancelled ? 'info' : 'error'](
+        const superseded = err instanceof RunSupersededError;
+        logger?.[cancelled || superseded ? 'info' : 'error'](
           { runId, agent: agent.name, err: (err as Error).message, durationMs: Date.now() - agentStart },
-          `review: agent "${agent.name}" ${cancelled ? 'cancelled' : 'failed'}`,
+          `review: agent "${agent.name}" ${cancelled ? 'cancelled' : superseded ? 'result discarded' : 'failed'}`,
         );
       }
     }
@@ -269,8 +282,9 @@ export class ReviewRunExecutor {
           error: null,
         });
         // Cancelled, reaped or deleted while the model was answering: its
-        // review must not be stored.
-        if (!completed) throw new RunCancelledError();
+        // review must not be stored. Which of the three it was is decided
+        // after the rollback, from the row as it is now.
+        if (!completed) throw new RunSupersededError();
         return { review, findingRows };
       });
       const { review, findingRows } = stored;
@@ -325,9 +339,24 @@ export class ReviewRunExecutor {
         }
         return committed;
       }
+      if (err instanceof RunSupersededError) {
+        const end = supersededRunEnd(await this.repo.getRunState(workspaceId, runId).catch(() => null));
+        if (end.kind === 'discarded') {
+          // The row already says how the run ended (or is gone): keep its
+          // status and error, and only add what ran to its trace.
+          runLog.error(end.message);
+          if (end.rowExists) {
+            await this.repo
+              .saveRunTrace(runId, this.traceFromBuffer(runId, pull, agent, '0/0 passed', Date.now() - start))
+              .catch(() => undefined);
+          }
+          this.container.runBus.complete(runId);
+          throw err;
+        }
+      }
       // Failure/cancel: persist status + the error text + the log-so-far so the
       // run (and WHY it failed) is visible on the UI after a reload.
-      const cancelled = err instanceof RunCancelledError;
+      const cancelled = err instanceof RunCancelledError || err instanceof RunSupersededError;
       const status = cancelled ? 'cancelled' : 'failed';
       const msg = cancelled ? 'Cancelled by user' : (err as Error).message;
       runLog.error(cancelled ? 'Run cancelled by user' : `Run failed: ${msg}`);

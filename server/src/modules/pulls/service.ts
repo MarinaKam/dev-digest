@@ -6,8 +6,9 @@ import type {
   PrReviewComment,
 } from '@devdigest/shared';
 import type { Container } from '../../platform/container.js';
-import { AppError, NotFoundError } from '../../platform/errors.js';
+import { AppError, NotFoundError, RepoAccessError } from '../../platform/errors.js';
 import type { Logger } from '../_shared/logger.js';
+import { classifyGitHubError, isAccessCode } from '../_shared/repo-access.js';
 import { DIFF_STATS_BACKFILL_LIMIT } from './constants.js';
 import { toPrListItem, toStoredPrDetail } from './helpers.js';
 import type { DiffStats, PullRequest } from './types.js';
@@ -33,17 +34,44 @@ export class PullsService {
     return this.container.pullsRepo;
   }
 
-  /** PRs of a repo, synced from GitHub first when it can be reached. */
+  /**
+   * PRs of a repo, synced from GitHub first when it can be reached. Spec 005,
+   * rule 8: when GitHub refuses the repo to the token, nothing is listed and the
+   * response is the access problem (`RepoAccessError`); the stored PRs stay in
+   * the database. A passing failure (network, unknown) serves the stored PRs.
+   */
   async list(workspaceId: string, repoId: string, log?: Logger): Promise<PrMeta[]> {
     const repo = await this.requireRepo(workspaceId, repoId);
     const gh = await this.githubOrNull(log);
 
     if (gh) {
+      // Spec 005: the outcome of the sync is recorded on the repo (a code only),
+      // so the repo switcher can say why on every screen.
+      let listed: PrMeta[] | null = null;
       try {
-        const listed = await gh.listPullRequests({ owner: repo.owner, name: repo.name });
-        await this.pulls.upsertFromGitHub(workspaceId, repo.id, listed);
+        listed = await gh.listPullRequests({ owner: repo.owner, name: repo.name });
       } catch (err) {
-        log?.warn({ err }, 'GitHub PR sync skipped (no token / offline); serving persisted PRs');
+        const code = classifyGitHubError(err);
+        const at = new Date();
+        await this.container.reposRepo.setSyncProblem(workspaceId, repo.id, code, at);
+        if (isAccessCode(code)) {
+          log?.warn({ err, code }, 'GitHub refused the PR sync; listing nothing');
+          throw new RepoAccessError('GitHub refuses this repository to the configured token.', {
+            code,
+            source: 'pr_sync',
+            at: at.toISOString(),
+          });
+        }
+        log?.warn({ err, code }, 'GitHub PR sync failed; serving persisted PRs');
+      }
+      if (listed) {
+        await this.container.reposRepo.setSyncProblem(workspaceId, repo.id, null);
+        await this.retryStaleClone(workspaceId, repo.id, log);
+        try {
+          await this.pulls.upsertFromGitHub(workspaceId, repo.id, listed);
+        } catch (err) {
+          log?.warn({ err }, 'Storing the synced PRs failed; serving persisted PRs');
+        }
       }
     }
 
@@ -172,6 +200,15 @@ export class PullsService {
       }
     }
     return pulls.map((pull) => ({ ...pull, ...filled.get(pull.id) }));
+  }
+
+  /** Spec 005, rule 12: the sync worked, so a clone that failed for access is retried. */
+  private async retryStaleClone(workspaceId: string, repoId: string, log?: Logger): Promise<void> {
+    try {
+      await this.container.repos.retryCloneIfAccessRestored(workspaceId, repoId);
+    } catch (err) {
+      log?.warn({ err }, 'Automatic clone retry after a working sync was not enqueued');
+    }
   }
 
   private async githubOrNull(log?: Logger): Promise<GitHubClient | null> {
