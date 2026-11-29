@@ -121,6 +121,11 @@ export function blockedReason(command) {
 // Tools whose `command` is a shell line. Claude Code also runs a `Bash` matcher for Monitor.
 // Same reading as readToolCall in the pr-self-review skill's lib.mjs; keep the two in step.
 const SHELL_TOOLS = new Set(['bash', 'monitor']);
+
+/** Monitor's WebSocket form ({ ws: { url } }) runs no shell, so it has no command to check. */
+function isMonitorWatch(name, input) {
+  return name === 'Monitor' && isPlainObject(input.ws) && typeof input.ws.url === 'string';
+}
 const PLAIN_TOOL_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
 function isPlainObject(value) {
@@ -146,6 +151,7 @@ function readToolCall(stdin) {
   const { command } = call.tool_input;
   if (typeof command === 'string') return { command };
   if (command !== undefined) return { unreadable: 'the command is not a string' };
+  if (isMonitorWatch(name, call.tool_input)) return { allow: true };
   const shellLike = !PLAIN_TOOL_NAME.test(name) || SHELL_TOOLS.has(name.toLowerCase());
   return shellLike ? { unreadable: 'the shell call has no command' } : { allow: true };
 }

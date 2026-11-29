@@ -93,6 +93,14 @@ test('a shell call without a string command is denied', (t) => {
   }
 });
 
+test("Monitor's WebSocket watch has no command and is let through; its look-alikes are not", (t) => {
+  const project = makeProject(t);
+  assert.equal(decide(project, payload(project, 'Monitor', { ws: { url: 'wss://x.invalid' }, description: 'x' })), 'allow');
+  assert.equal(decide(project, payload(project, 'monitor', { ws: { url: 'wss://x.invalid' } })), 'deny');
+  assert.equal(decide(project, payload(project, 'Monitor', { ws: { url: 1 } })), 'deny');
+  assert.equal(decide(project, payload(project, 'Monitor', { ws: 'wss://x.invalid' })), 'deny');
+});
+
 test('a missing, non-string or odd tool name is never read as a harmless tool', (t) => {
   const project = makeProject(t);
   const rm = { command: 'rm -rf build' };

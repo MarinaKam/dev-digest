@@ -103,6 +103,14 @@ test('a shell call without a string command is denied', (t) => {
   }
 });
 
+test("Monitor's WebSocket watch has no command and is let through; its look-alikes are not", (t) => {
+  const repo = makeRepo(t);
+  assert.equal(gateHook(repo, payload(repo, 'Monitor', { ws: { url: 'wss://x.invalid' }, description: 'x' })).status, 0);
+  assert.equal(gateHook(repo, payload(repo, 'monitor', { ws: { url: 'wss://x.invalid' } })).status, 2);
+  assert.equal(gateHook(repo, payload(repo, 'Monitor', { ws: { url: 1 } })).status, 2);
+  assert.equal(gateHook(repo, payload(repo, 'Monitor', { ws: 'wss://x.invalid' })).status, 2);
+});
+
 test('a missing, non-string or odd tool name is never read as a harmless tool', (t) => {
   const repo = makeRepo(t);
   const push = { command: 'git push' };

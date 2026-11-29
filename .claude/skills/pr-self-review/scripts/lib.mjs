@@ -123,6 +123,11 @@ export function overrideReason(command, env) {
 
 // Tools whose `command` is a shell line. Claude Code also runs a `Bash` matcher for Monitor.
 const SHELL_TOOLS = new Set(['bash', 'monitor']);
+
+/** Monitor's WebSocket form ({ ws: { url } }) runs no shell, so it has no command to check. */
+function isMonitorWatch(name, input) {
+  return name === 'Monitor' && isPlainObject(input.ws) && typeof input.ws.url === 'string';
+}
 const PLAIN_TOOL_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
 function isPlainObject(value) {
@@ -150,6 +155,7 @@ export function readToolCall(stdin) {
   const { command } = call.tool_input;
   if (typeof command === 'string') return { command, cwd: typeof call.cwd === 'string' ? call.cwd : null };
   if (command !== undefined) return { deny: 'the command is not a string' };
+  if (isMonitorWatch(name, call.tool_input)) return { allow: true };
   const shellLike = !PLAIN_TOOL_NAME.test(name) || SHELL_TOOLS.has(name.toLowerCase());
   return shellLike ? { deny: 'the shell call has no command' } : { allow: true };
 }

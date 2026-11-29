@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/skills/pr-self-review/scripts/check-gate.sh\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/skills/pr-self-review/scripts/check-gate.sh\" || { s=$?; [ \"$s\" -eq 2 ] && exit 2; echo 'pr-self-review gate failed; the command is blocked.' >&2; exit 2; }",
             "timeout": 30,
             "onFailure": "block",
             "statusMessage": "pr-self-review gate"
