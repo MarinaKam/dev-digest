@@ -107,8 +107,8 @@ src/app/orders/_components/OrderRow/helpers.ts   # isOrderOverdue(order): knows 
                                                  #   one consumer -> helper, colocated
 src/lib/order-rules.ts                           # isOrderOverdue once a data hook needs it too:
                                                  #   still domain logic, now shared
-src/lib/money.ts                                 # formatMoney(amount, currency): knows nothing
-                                                 #   about this app -> a util, kept in lib
+src/utils/money.ts                               # formatMoney(amount, currency): knows nothing
+                                                 #   about this app, second consumer -> a util
 src/lib/api.ts                                   # the API client: wires the app to the outside
 ```
 
@@ -124,11 +124,11 @@ Rules that hold whatever the folders are called:
 - A shared module never imports from a route. If a shared hook needs a rule
   that lives in a route's helpers, move the rule next to the hook.
 
-Some projects use only `lib/`, some only `utils/`, some both. Use what the
-project has and do not add a second shared folder for the same purpose. In a
-project with neither, create `src/lib/` and put every shared module there:
-the helper-versus-util distinction tells you whether code can be shared across
-projects, and one folder is enough to hold both.
+The default is three levels: a `helpers` file beside the feature, `src/lib/`
+for shared domain modules, and `src/utils/` for shared generic ones, each named
+after its topic. A function climbs a level only when a second consumer needs
+it. A project with its own written layout keeps it; do not add a second shared
+folder for the same purpose.
 
 ## Barrel files
 

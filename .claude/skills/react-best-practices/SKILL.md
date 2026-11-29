@@ -23,7 +23,8 @@ Each rule is tagged with a severity for use by consuming agents:
 - Business logic in hooks/helpers, NOT in component bodies
 - Container components fetch data; presentational components receive props and render UI
 - Helper functions extracted OUTSIDE the component body
-- Max 200 lines per component — split if larger
+- Max 150 lines per component function — split if larger
+- Import hooks and types by name (`import { useState } from "react"`), not `React.useState`
 - Max 5-7 props — more suggests the component does too much
 - One component per file (small colocated internal helpers are fine)
 
