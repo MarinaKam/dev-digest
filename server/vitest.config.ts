@@ -12,6 +12,8 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['test/**/*.test.ts', 'src/**/*.test.ts'],
+    // Points DATABASE_URL away from the development database before `.env` loads.
+    setupFiles: ['test/setup/test-database-url.ts'],
     // Testcontainers integration tests can be slow to spin up Postgres.
     testTimeout: 120_000,
     hookTimeout: 120_000,
