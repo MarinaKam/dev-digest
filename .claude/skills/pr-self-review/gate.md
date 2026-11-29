@@ -205,6 +205,11 @@ the change is different from the reviewed one, or the verdict is `BLOCKED`.
 Every other command goes through untouched. A documentation-only change and an
 empty change pass without a review.
 
+The hook fails closed. A tool call it cannot read (not JSON, no tool name, a
+shell call without a string command), a guarded command outside a git
+repository, and a crash, a missing `gate.mjs` or any exit other than 0 or 2
+all block the call (exit 2); the project also sets `"onFailure": "block"`.
+
 The hook does not review. It tells the agent to run this skill, and the skill
 writes the verdict the hook reads next time.
 

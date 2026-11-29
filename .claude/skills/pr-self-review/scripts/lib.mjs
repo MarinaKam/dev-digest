@@ -121,6 +121,45 @@ export function overrideReason(command, env) {
   return reasons[0];
 }
 
+// Tools whose `command` is a shell line. Claude Code also runs a `Bash` matcher for Monitor.
+const SHELL_TOOLS = new Set(['bash', 'monitor']);
+
+/** Monitor's WebSocket form ({ ws: { url } }) runs no shell, so it has no command to check. */
+function isMonitorWatch(name, input) {
+  return name === 'Monitor' && isPlainObject(input.ws) && typeof input.ws.url === 'string';
+}
+const PLAIN_TOOL_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reads a PreToolUse payload and fails closed. Returns `{ command, cwd }` when there is a
+ * shell line to classify, `{ allow: true }` for a tool that is clearly not a shell and has no
+ * command, and `{ deny: reason }` for anything else. A string `command` is classified
+ * whatever the tool name says, so a mislabelled or oddly cased name (`bash`, ` Bash`) cannot
+ * carry a command past the gate; a shell-like name without a string command is denied.
+ */
+export function readToolCall(stdin) {
+  let call;
+  try {
+    call = JSON.parse(stdin);
+  } catch {
+    return { deny: 'the tool call is not valid JSON' };
+  }
+  if (!isPlainObject(call)) return { deny: 'the tool call is not a JSON object' };
+  const name = call.tool_name;
+  if (typeof name !== 'string' || name === '') return { deny: 'the tool call has no tool name' };
+  if (!isPlainObject(call.tool_input)) return { deny: 'the tool call has no tool input' };
+  const { command } = call.tool_input;
+  if (typeof command === 'string') return { command, cwd: typeof call.cwd === 'string' ? call.cwd : null };
+  if (command !== undefined) return { deny: 'the command is not a string' };
+  if (isMonitorWatch(name, call.tool_input)) return { allow: true };
+  const shellLike = !PLAIN_TOOL_NAME.test(name) || SHELL_TOOLS.has(name.toLowerCase());
+  return shellLike ? { deny: 'the shell call has no command' } : { allow: true };
+}
+
 /** Minimal glob: `**` crosses folders, `*` stays inside one path segment. */
 export function globToRegExp(glob) {
   const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&');
