@@ -12,6 +12,7 @@ import {
   TEST_QUALITY_REVIEWER_PROMPT,
   TEST_QUALITY_SKILLS,
 } from './seed-skills.js';
+import { API_CONTRACT_REVIEWER_PROMPT, API_CONTRACT_SKILLS } from './seed-skills-api-contract.js';
 
 /** Default provider/model for the built-in reviewer agents. */
 const DEFAULT_PROVIDER = 'openrouter' as const;
@@ -24,9 +25,11 @@ const DEFAULT_MODEL = 'deepseek/deepseek-v4-flash';
  * Seeds: default workspace + system user + membership, default settings,
  * demo repo (acme/payments-api), PR #482 with files/commits, a sample review
  * with a few findings, and the three built-in agents (General + Security +
- * Performance), all on the default openrouter/deepseek-v4-flash provider+model.
+ * Performance), all on the default openrouter/deepseek-v4-flash provider+model,
+ * plus the skill-driven Test Quality and API Contract reviewers with their
+ * linked skills.
  *
- * Later milestones populate the other tables (skills, conventions, memory, eval,
+ * Later milestones populate the other tables (conventions, memory, eval,
  * …) once their features are built — they start empty here.
  */
 
@@ -227,6 +230,17 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
       version: 1,
       createdBy: userId,
     },
+    {
+      workspaceId,
+      name: 'API Contract Reviewer',
+      description: 'Finds API problems in a pull request: breaking changes, response shape, versioning, deprecation.',
+      provider: DEFAULT_PROVIDER,
+      model: DEFAULT_MODEL,
+      systemPrompt: API_CONTRACT_REVIEWER_PROMPT,
+      enabled: true,
+      version: 1,
+      createdBy: userId,
+    },
   ];
   // An agent and its skills (spec 003) are created together, in one
   // transaction: a failure while linking must not leave an agent that every
@@ -235,6 +249,7 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
   // or recreates skills the user unlinked or deleted.
   const skillSets = new Map<string, SeedSkill[]>([
     ['Test Quality Reviewer', TEST_QUALITY_SKILLS],
+    ['API Contract Reviewer', API_CONTRACT_SKILLS],
   ]);
   for (const a of seedAgents) {
     const [existing] = await db

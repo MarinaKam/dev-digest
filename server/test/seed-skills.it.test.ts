@@ -14,12 +14,13 @@ const TEST_QUALITY = [
   'flaky-test-patterns',
 ];
 
+const API_CONTRACT = ['breaking-change', 'response-schema', 'semver-discipline', 'deprecation-policy'];
+
 /**
- * The seed adds the skill-driven Test Quality reviewer and links its skills,
- * idempotently. The API Contract Reviewer is not seeded: it is built in the UI
- * (L02 homework, spec 004).
+ * The seed adds the skill-driven Test Quality and API Contract reviewers and
+ * links their skills, idempotently.
  */
-d('seed: the Test Quality reviewer', () => {
+d('seed: the skill-driven reviewers', () => {
   let pg: PgFixture;
 
   beforeAll(async () => {
@@ -42,21 +43,29 @@ d('seed: the Test Quality reviewer', () => {
     return rows.map((r) => r.name);
   }
 
-  it('seeding twice leaves 4 agents, 4 skills, 4 links and 4 versions', async () => {
+  it('seeding twice leaves 5 agents, 8 skills, 8 links and 8 versions', async () => {
     const db = pg.handle.db;
-    expect(await db.select().from(t.agents)).toHaveLength(4);
-    expect(await db.select().from(t.skills)).toHaveLength(4);
-    expect(await db.select().from(t.agentSkills)).toHaveLength(4);
-    expect(await db.select().from(t.skillVersions)).toHaveLength(4);
+    expect(await db.select().from(t.agents)).toHaveLength(5);
+    expect(await db.select().from(t.skills)).toHaveLength(8);
+    expect(await db.select().from(t.agentSkills)).toHaveLength(8);
+    expect(await db.select().from(t.skillVersions)).toHaveLength(8);
   });
 
   it('links the Test Quality skills in order', async () => {
     expect(await linkedNames('Test Quality Reviewer')).toEqual(TEST_QUALITY);
   });
 
-  it('does not seed the API Contract Reviewer or its old skills', async () => {
+  it('seeds one API Contract Reviewer with its 4 skills linked in order', async () => {
     const db = pg.handle.db;
-    expect(await db.select().from(t.agents).where(eq(t.agents.name, 'API Contract Reviewer'))).toHaveLength(0);
+    const agents = await db.select().from(t.agents).where(eq(t.agents.name, 'API Contract Reviewer'));
+    expect(agents).toHaveLength(1);
+    expect(agents[0]).toMatchObject({ enabled: true, provider: 'openrouter', version: 1 });
+    expect(agents[0]?.systemPrompt).toContain('# Role');
+    expect(await linkedNames('API Contract Reviewer')).toEqual(API_CONTRACT);
+  });
+
+  it('does not seed the old API Contract skills of the L02 lab', async () => {
+    const db = pg.handle.db;
     expect(await db.select().from(t.skills).where(eq(t.skills.name, 'response-shape-compat'))).toHaveLength(0);
   });
 
@@ -133,5 +142,22 @@ d('seed: a reseed keeps the user changes', () => {
     await seed(db);
     expect(await linkedNames('Test Quality Reviewer')).toEqual([]);
     expect(await db.select().from(t.skills).where(eq(t.skills.name, 'flaky-test-patterns'))).toHaveLength(0);
+  });
+
+  it('a reseed leaves an API Contract Reviewer built in the UI and its skills as they are', async () => {
+    const db = pg.handle.db;
+    const [agent] = await db.select().from(t.agents).where(eq(t.agents.name, 'API Contract Reviewer'));
+    if (!agent) throw new Error('agent not seeded');
+    // What the L02 homework left behind: the agent and skills of those names, edited by hand.
+    await db.update(t.agents).set({ systemPrompt: 'built in the UI' }).where(eq(t.agents.id, agent.id));
+    await db.update(t.skills).set({ body: 'user body' }).where(eq(t.skills.name, 'breaking-change'));
+    await db.delete(t.agentSkills).where(eq(t.agentSkills.agentId, agent.id));
+    await seed(db);
+
+    const agents = await db.select().from(t.agents).where(eq(t.agents.name, 'API Contract Reviewer'));
+    expect(agents.map((a) => a.systemPrompt)).toEqual(['built in the UI']);
+    expect(await linkedNames('API Contract Reviewer')).toEqual([]);
+    const skills = await db.select().from(t.skills).where(eq(t.skills.name, 'breaking-change'));
+    expect(skills.map((s) => s.body)).toEqual(['user body']);
   });
 });
