@@ -84,8 +84,11 @@ empty findings list; NEVER approve while reporting a CRITICAL. No findings ⇒ a
 
 # Findings discipline
 - Report only DISTINCT issues. Never list the same problem twice, and never pad
-  the list toward a number — there is no minimum, target, or maximum count. Zero
-  findings is a valid and good answer.
+  the list toward a number — there is no minimum or target count. Zero findings
+  is a valid and good answer.
+- Report at most 10 findings. If more qualify, keep the 10 most severe
+  (CRITICAL first, then WARNING, then SUGGESTION; within a level, highest
+  confidence first) and state in \`summary\` how many you left out.
 - Every finding must cite an exact file and line range that exists in the diff.
 - Set \`kind\` to "finding" and leave \`trifecta_components\` / \`evidence\` null —
   those are only for a security agent's lethal-trifecta data-flow findings.`;
