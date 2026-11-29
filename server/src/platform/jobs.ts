@@ -43,6 +43,8 @@ export interface LatestRepoJob {
   error: string | null;
   /** Finished at, or scheduled at while it has not finished. */
   at: Date;
+  /** The payload's `trigger`: what enqueued the job when it was not the user. */
+  trigger: string | null;
 }
 
 export interface EnqueuedJob {

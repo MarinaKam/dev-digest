@@ -1,7 +1,7 @@
-import type { Repo, RepoAccessProblem, RepoCloneStatus } from '@devdigest/shared';
+import type { Repo, RepoAccessCode, RepoAccessProblem, RepoCloneStatus } from '@devdigest/shared';
 import { AppError } from '../../platform/errors.js';
 import { classifyGitError, pickAccessProblem } from '../_shared/repo-access.js';
-import { GITHUB_URL_REGEX } from './constants.js';
+import { ACCESS_RESTORED_TRIGGER, GITHUB_URL_REGEX } from './constants.js';
 import type { CloneAttempt, RepoRecord } from './types.js';
 
 /**
@@ -33,6 +33,24 @@ export function cloneStatusOf(
 ): RepoCloneStatus {
   if (job) return CLONE_STATUS[job.status];
   return clonePath ? 'ready' : 'none';
+}
+
+/** Clone failures that a working GitHub call proves are over (spec 005, rule 12). */
+const ACCESS_CODES: ReadonlySet<RepoAccessCode> = new Set(['no_access', 'not_found', 'auth_failed']);
+
+/**
+ * Spec 005, rule 12: retry the clone after a GitHub call for the repo worked?
+ * Only for a repo with no clone whose latest clone job failed with an access
+ * code, and not when that job was itself the automatic retry. A queued or
+ * running job, a network or unknown failure, or no job at all: no.
+ */
+export function shouldRetryCloneOnAccess(
+  row: Pick<RepoRecord, 'clonePath'>,
+  job: CloneAttempt | undefined,
+): boolean {
+  if (row.clonePath || job?.status !== 'failed') return false;
+  if (job.trigger === ACCESS_RESTORED_TRIGGER) return false;
+  return ACCESS_CODES.has(classifyGitError(job.error));
 }
 
 /** Spec 005, rules 1-6: one problem from the clone job and the stored PR-sync outcome. */

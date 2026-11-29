@@ -23,4 +23,6 @@ export interface CloneAttempt {
   error: string | null;
   /** When it finished, or when it was scheduled while it has not. */
   at: Date;
+  /** `access_restored` when the job is the automatic retry of spec 005, rule 12. */
+  trigger: string | null;
 }

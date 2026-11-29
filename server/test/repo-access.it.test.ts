@@ -5,7 +5,9 @@ import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/platform/config.js';
 import { seed } from '../src/db/seed.js';
 import * as t from '../src/db/schema.js';
+import { sql } from 'drizzle-orm';
 import { MockGitClient, MockGitHubClient } from '../src/adapters/mocks.js';
+import type { CloneOptions } from '@devdigest/shared';
 
 const hasDocker = await dockerAvailable();
 const d = hasDocker ? describe : describe.skip;
@@ -14,6 +16,33 @@ const d = hasDocker ? describe : describe.skip;
 const FAKE_TOKEN = 'github_pat_TEST5555555555555555555555_fake';
 const GIT_403 =
   "remote: Write access to repository not granted.\nfatal: unable to access 'https://github.com/acme/private.git/': The requested URL returned error: 403";
+
+const GIT_404 =
+  "remote: Repository not found.\nfatal: repository 'https://github.com/acme/private.git/' not found";
+const GIT_NETWORK =
+  "fatal: unable to access 'https://github.com/acme/private.git/': Could not resolve host: github.com";
+
+/** A git client whose clone waits until the test lets it finish, or fails with `error`. */
+class GatedGitClient extends MockGitClient {
+  private release!: () => void;
+  private gate = new Promise<void>((resolve) => {
+    this.release = resolve;
+  });
+
+  constructor(private error?: string) {
+    super();
+  }
+
+  open(): void {
+    this.release();
+  }
+
+  override async clone(repo: { owner: string; name: string }, url: string, opts?: CloneOptions) {
+    await this.gate;
+    if (this.error) throw new Error(this.error);
+    return super.clone(repo, url, opts);
+  }
+}
 
 function githubFailingWith(status: number): MockGitHubClient {
   const gh = new MockGitHubClient();
@@ -40,12 +69,22 @@ d('repo access problems on the repo DTO', () => {
     await pg?.stop();
   });
 
-  function makeApp(github: MockGitHubClient = new MockGitHubClient({ pulls: [] })) {
+  function makeApp(
+    github: MockGitHubClient = new MockGitHubClient({ pulls: [] }),
+    git: MockGitClient = new MockGitClient(),
+  ) {
     return buildApp({
       config: loadConfig({ ...process.env, NODE_ENV: 'test' } as NodeJS.ProcessEnv),
       db: pg.handle.db,
-      overrides: { github, git: new MockGitClient() },
+      overrides: { github, git },
     });
+  }
+
+  async function cloneJobCount(repoId: string): Promise<number> {
+    const rows = await pg.handle.db.execute<{ count: number }>(
+      sql`select count(*)::int as count from jobs where kind = 'clone' and payload->>'repoId' = ${repoId}`,
+    );
+    return Number([...rows][0]?.count ?? 0);
   }
 
   async function insertRepo() {
@@ -181,5 +220,122 @@ d('repo access problems on the repo DTO', () => {
       access_problem: null,
     });
     await app.close();
+  });
+
+  // Spec 005, rule 12: a GitHub call that works after an access-type clone
+  // failure retries the clone once, so a fixed token does not need a manual Retry.
+  describe('automatic clone retry once access is back', () => {
+    it('a sync that works after a no_access clone enqueues one clone, shown as in flight', async () => {
+      const git = new GatedGitClient();
+      const app = await makeApp(undefined, git);
+      const repo = await insertRepo();
+      await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_403);
+
+      const pulls = await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      expect(pulls.statusCode).toBe(200);
+
+      expect(await cloneJobCount(repo.id)).toBe(2);
+      const { repos } = await listRepos(app);
+      const dto = repos.find((r) => r.id === repo.id);
+      expect(['pending', 'cloning']).toContain(dto?.clone_status);
+      expect(dto?.access_problem).toBeNull();
+
+      // A second sync while that clone is in flight enqueues nothing more.
+      await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      expect(await cloneJobCount(repo.id)).toBe(2);
+
+      git.open();
+      await app.container.jobs.onIdle();
+      const after = await listRepos(app);
+      expect(after.repos.find((r) => r.id === repo.id)).toMatchObject({
+        clone_status: 'ready',
+        access_problem: null,
+      });
+      await app.close();
+    });
+
+    it('concurrent retries of one repo enqueue only one clone', async () => {
+      const git = new GatedGitClient();
+      const app = await makeApp(undefined, git);
+      const repo = await insertRepo();
+      await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_403);
+
+      // The use case the PR-list read and the poll call, three times at once.
+      const enqueued = await Promise.all(
+        [1, 2, 3].map(() => app.container.repos.retryCloneIfAccessRestored(workspaceId, repo.id)),
+      );
+
+      expect(enqueued.filter(Boolean)).toHaveLength(1);
+      expect(await cloneJobCount(repo.id)).toBe(2);
+      git.open();
+      await app.container.jobs.onIdle();
+      await app.close();
+    });
+
+    it('a working poll also retries the clone', async () => {
+      const app = await makeApp();
+      const repo = await insertRepo();
+      await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_404);
+
+      const res = await app.inject({ method: 'POST', url: `/repos/${repo.id}/poll` });
+      expect(res.statusCode).toBe(200);
+      await app.container.jobs.onIdle();
+
+      expect(await cloneJobCount(repo.id)).toBe(2);
+      const { repos } = await listRepos(app);
+      expect(repos.find((r) => r.id === repo.id)?.clone_status).toBe('ready');
+      await app.close();
+    });
+
+    it('a network clone failure is not retried by a sync', async () => {
+      const app = await makeApp();
+      const repo = await insertRepo();
+      await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_NETWORK);
+
+      await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+
+      expect(await cloneJobCount(repo.id)).toBe(1);
+      const { repos } = await listRepos(app);
+      expect(repos.find((r) => r.id === repo.id)?.access_problem?.code).toBe('network');
+      await app.close();
+    });
+
+    it('a repo that already has a clone is not re-cloned by a sync', async () => {
+      const app = await makeApp();
+      const repo = await insertRepo();
+      await pg.handle.db
+        .update(t.repos)
+        .set({ clonePath: '/mock/clones/acme/already' })
+        .where(sql`${t.repos.id} = ${repo.id}`);
+      await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_403);
+
+      await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+
+      expect(await cloneJobCount(repo.id)).toBe(1);
+      await app.close();
+    });
+
+    it('a retried clone that fails again shows its code, and is not retried again', async () => {
+      const git = new GatedGitClient(GIT_404);
+      const app = await makeApp(undefined, git);
+      const repo = await insertRepo();
+      await insertCloneJob(repo.id, 'failed', new Date('2020-01-01T00:00:00.000Z'), GIT_403);
+
+      await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      git.open();
+      await app.container.jobs.onIdle();
+
+      const { repos } = await listRepos(app);
+      expect(repos.find((r) => r.id === repo.id)).toMatchObject({
+        clone_status: 'failed',
+        access_problem: { code: 'not_found', source: 'clone' },
+      });
+
+      // The loop guard: the failed job was itself the automatic retry.
+      await app.inject({ method: 'GET', url: `/repos/${repo.id}/pulls` });
+      await app.container.jobs.onIdle();
+      expect(await cloneJobCount(repo.id)).toBe(2);
+      await app.close();
+    });
   });
 });

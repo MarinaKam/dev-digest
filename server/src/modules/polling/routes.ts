@@ -18,7 +18,7 @@ export default async function pollingRoutes(appBase: FastifyInstance) {
 
   app.post('/repos/:id/poll', { schema: { params: IdParams } }, async (req) => {
     const { workspaceId } = await getContext(container, req);
-    const { synced } = await service.poll(workspaceId, req.params.id);
+    const { synced } = await service.poll(workspaceId, req.params.id, req.log);
     // NOTE: no review is triggered here — manual trigger only.
     return { synced, reviewTriggered: false };
   });

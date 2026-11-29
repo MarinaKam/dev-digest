@@ -31,6 +31,7 @@ import { ReviewRepository } from '../modules/reviews/repository.js';
 import { PullsRepository } from '../modules/pulls/repository.js';
 import { RepoRepository } from '../modules/repos/repository.js';
 import { SkillsService } from '../modules/skills/service.js';
+import { RepoService } from '../modules/repos/service.js';
 import { getFeatureModelOverride } from '../modules/settings/feature-models.js';
 import type { RepoIntel } from '../modules/repo-intel/types.js';
 import { RepoIntelService } from '../modules/repo-intel/service.js';
@@ -99,6 +100,7 @@ export class Container {
   private _pullsRepo?: PullsRepository;
   private _reposRepo?: RepoRepository;
   private _skills?: SkillsService;
+  private _repos?: RepoService;
   private _textFetcher?: TextFetcher;
   private _repoIntel?: RepoIntel;
   private _depgraph?: DepGraph;
@@ -147,6 +149,12 @@ export class Container {
   get reposRepo(): RepoRepository {
     this._reposRepo ??= new RepoRepository(this.db);
     return this._reposRepo;
+  }
+
+  /** Repos use cases for other modules (pulls and polling retry a stale failed clone, spec 005). */
+  get repos(): RepoService {
+    this._repos ??= new RepoService(this);
+    return this._repos;
   }
 
   /** Skills use cases for other modules (the conventions extractor saves its skill here). */

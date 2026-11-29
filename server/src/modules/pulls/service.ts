@@ -52,6 +52,7 @@ export class PullsService {
       }
       if (listed) {
         await this.container.reposRepo.setSyncProblem(repo.id, null);
+        await this.retryStaleClone(workspaceId, repo.id, log);
         try {
           await this.pulls.upsertFromGitHub(workspaceId, repo.id, listed);
         } catch (err) {
@@ -185,6 +186,15 @@ export class PullsService {
       }
     }
     return pulls.map((pull) => ({ ...pull, ...filled.get(pull.id) }));
+  }
+
+  /** Spec 005, rule 12: the sync worked, so a clone that failed for access is retried. */
+  private async retryStaleClone(workspaceId: string, repoId: string, log?: Logger): Promise<void> {
+    try {
+      await this.container.repos.retryCloneIfAccessRestored(workspaceId, repoId);
+    } catch (err) {
+      log?.warn({ err }, 'Automatic clone retry after a working sync was not enqueued');
+    }
   }
 
   private async githubOrNull(log?: Logger): Promise<GitHubClient | null> {

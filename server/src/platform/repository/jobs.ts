@@ -48,6 +48,7 @@ export class JobsRepository implements JobStore {
    */
   async latestByRepo(workspaceId: string, kind: string): Promise<LatestRepoJob[]> {
     const repoId = sql<string>`${t.jobs.payload}->>'repoId'`;
+    const trigger = sql<string | null>`${t.jobs.payload}->>'trigger'`;
     const rows = await this.db
       .selectDistinctOn([repoId], {
         repoId,
@@ -55,6 +56,7 @@ export class JobsRepository implements JobStore {
         error: t.jobs.error,
         scheduledAt: t.jobs.scheduledAt,
         finishedAt: t.jobs.finishedAt,
+        trigger,
       })
       .from(t.jobs)
       .where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.kind, kind)))
@@ -66,6 +68,7 @@ export class JobsRepository implements JobStore {
         status: row.status,
         error: row.error,
         at: row.finishedAt ?? row.scheduledAt,
+        trigger: row.trigger,
       }));
   }
 }

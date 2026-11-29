@@ -5,6 +5,13 @@
 /** JobRunner kind for the asynchronous `git clone` job. */
 export const CLONE_JOB_KIND = 'clone';
 
+/**
+ * Spec 005, rule 12: the `trigger` of a clone job enqueued because a GitHub
+ * call worked after an access-type clone failure. A failed job with this
+ * trigger is never retried automatically again (the loop guard).
+ */
+export const ACCESS_RESTORED_TRIGGER = 'access_restored';
+
 /** Clone depth — shallow clone (latest commit only) keeps imports fast. */
 export const CLONE_DEPTH = 1;
 
