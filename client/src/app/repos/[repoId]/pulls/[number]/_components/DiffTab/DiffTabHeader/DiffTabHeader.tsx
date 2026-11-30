@@ -1,0 +1,57 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { Button } from "@devdigest/ui";
+import { OrderToggle } from "../OrderToggle";
+import { s } from "./styles";
+
+interface DiffTabHeaderProps {
+  count: number;
+  additions: number;
+  deletions: number;
+  smart: boolean;
+  onChangeOrder: (smart: boolean) => void;
+  /** Comments + current findings; the hide/show button shows only when > 0. */
+  markerCount: number;
+  show: boolean;
+  onToggleShow: () => void;
+  reviewed: boolean;
+}
+
+export function DiffTabHeader({
+  count,
+  additions,
+  deletions,
+  smart,
+  onChangeOrder,
+  markerCount,
+  show,
+  onToggleShow,
+  reviewed,
+}: DiffTabHeaderProps) {
+  const t = useTranslations("prReview");
+  return (
+    <div style={s.wrap}>
+      <div style={s.row}>
+        <span style={s.summary}>
+          {t("smartDiff.summary", { count })} ·{" "}
+          <span className="mono" style={s.add}>
+            +{additions}
+          </span>{" "}
+          <span className="mono" style={s.del}>
+            −{deletions}
+          </span>
+        </span>
+        <div style={s.right}>
+          {markerCount > 0 && (
+            <Button kind="ghost" size="sm" icon={show ? "EyeOff" : "Eye"} onClick={onToggleShow}>
+              {t(show ? "detail.hideComments" : "detail.showComments", { count: markerCount })}
+            </Button>
+          )}
+          <OrderToggle smart={smart} onChange={onChangeOrder} />
+        </div>
+      </div>
+      {!reviewed && <div style={s.note}>{t("smartDiff.noReviewYet")}</div>}
+    </div>
+  );
+}

@@ -14,6 +14,7 @@ import type {
   ReviewRunResponse,
   RunEvent,
   RunSummary,
+  SmartDiffResponse,
 } from "@devdigest/shared";
 
 type PrId = string | null | undefined;
@@ -23,6 +24,7 @@ export const reviewKeys = {
   activeRuns: (prId: PrId) => ["pr-active-runs", prId],
   runs: (prId: PrId) => ["pr-runs", prId],
   comments: (prId: PrId) => ["pr-comments", prId],
+  smartDiff: (prId: PrId) => ["smart-diff", prId],
 } as const;
 
 /** Poll interval while a PR has a run in flight. */
@@ -81,6 +83,15 @@ export function usePrReviews(prId: string | null | undefined) {
 }
 
 /** Delete one run from the PR's run history (+ its trace). */
+/** Smart Diff of a PR: changed files grouped by role, with finding counts. */
+export function useSmartDiff(prId: string | null | undefined) {
+  return useQuery({
+    queryKey: reviewKeys.smartDiff(prId),
+    queryFn: () => api.get<SmartDiffResponse>(`/pulls/${prId}/smart-diff`),
+    enabled: !!prId,
+  });
+}
+
 export function useDeleteRun(prId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({
@@ -90,6 +101,7 @@ export function useDeleteRun(prId: string | null | undefined) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: reviewKeys.runs(prId) });
       qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
+      qc.invalidateQueries({ queryKey: reviewKeys.smartDiff(prId) });
     },
   });
 }
@@ -112,6 +124,7 @@ export function useLiveRuns(prId: PrId) {
     if (!prId) return;
     qc.invalidateQueries({ queryKey: reviewKeys.runs(prId) });
     qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
+    qc.invalidateQueries({ queryKey: reviewKeys.smartDiff(prId) });
   }, [liveRunKey, prId, qc]);
 
   const refresh = useCallback(() => {
@@ -133,7 +146,10 @@ export function useDeleteReview(prId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (reviewId: string) => api.del<{ ok: boolean }>(`/reviews/${reviewId}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
+      qc.invalidateQueries({ queryKey: reviewKeys.smartDiff(prId) });
+    },
   });
 }
 
@@ -181,6 +197,7 @@ export function runStateQueryKeys(prId: string): readonly QueryKey[] {
     reviewKeys.reviews(prId),
     reviewKeys.activeRuns(prId),
     reviewKeys.runs(prId),
+    reviewKeys.smartDiff(prId),
     pullKeys.lists,
   ];
 }
@@ -219,7 +236,10 @@ export function useFindingAction() {
         reply ? { reply } : undefined,
       ),
     onSuccess: (_d, { prId }) => {
-      if (prId) qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
+      if (prId) {
+        qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
+        qc.invalidateQueries({ queryKey: reviewKeys.smartDiff(prId) });
+      }
     },
   });
 }

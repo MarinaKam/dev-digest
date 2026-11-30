@@ -1,39 +1,60 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { SectionLabel, Button } from "@devdigest/ui";
-import { DiffViewer, type DiffCommentApi } from "@/components/diff-viewer";
-import { usePrComments, useCreatePrComment } from "@/lib/hooks/reviews";
+import { ErrorState, Skeleton } from "@devdigest/ui";
+import { DiffViewer, type DiffCommentApi, type DiffFindingApi } from "@/components/diff-viewer";
+import {
+  useCreatePrComment,
+  useFindingAction,
+  usePrComments,
+  usePrReviews,
+  useSmartDiff,
+} from "@/lib/hooks/reviews";
+import { useQueryParams } from "@/lib/query-params";
 import { notify } from "@/lib/toast";
 import type { PrFile } from "@devdigest/shared";
+import { currentFindings } from "../../../helpers";
+import { FindingCard } from "../FindingCard";
+import { DiffTabHeader } from "./DiffTabHeader";
+import { ORDER_PARAM, ORIGINAL_ORDER } from "./constants";
+import { diffTotals, findingsByPath, flaggedPaths, hasReview, toViewerGroups } from "./helpers";
 
 interface DiffTabProps {
   prId: string;
-  filesCount: number;
   files: PrFile[];
   /** Inline commenting is offered only on open PRs (GitHub rejects otherwise). */
   canComment?: boolean;
+  repoFullName?: string | null;
+  headSha?: string | null;
 }
 
-export function DiffTab({ prId, filesCount, files, canComment }: DiffTabProps) {
+export function DiffTab({ prId, files, canComment, repoFullName, headSha }: DiffTabProps) {
   const t = useTranslations("prReview");
+  const query = useQueryParams();
   const { data: comments } = usePrComments(prId);
+  const { data: reviews } = usePrReviews(prId);
+  const smartDiff = useSmartDiff(prId);
   const create = useCreatePrComment(prId);
-  // Comments start hidden so the diff is clean by default — toggle to reveal.
-  const [showComments, setShowComments] = useState(false);
+  const action = useFindingAction();
+  // `null` = no choice yet: the cards show when there is something to show.
+  const [showChoice, setShowChoice] = useState<boolean | null>(null);
 
-  const commentCount = comments?.length ?? 0;
+  const smart = query.get(ORDER_PARAM) !== ORIGINAL_ORDER;
+  const current = useMemo(() => currentFindings(reviews ?? []), [reviews]);
+  const markerCount = (comments?.length ?? 0) + current.length;
+  const show = showChoice ?? current.length > 0;
+  const totals = diffTotals(files);
 
   const commenting: DiffCommentApi = {
     comments: comments ?? [],
     canComment: !!canComment,
-    showComments,
+    showComments: show,
     posting: create.isPending,
     onSubmit: async (input) => {
       try {
         const res = await create.mutateAsync(input);
-        setShowComments(true); // a just-posted comment shouldn't stay hidden
+        setShowChoice(true); // a just-posted comment shouldn't stay hidden
         return res;
       } catch (err) {
         notify.error(err instanceof Error ? err.message : t("detail.commentError"));
@@ -42,26 +63,39 @@ export function DiffTab({ prId, filesCount, files, canComment }: DiffTabProps) {
     },
   };
 
+  const findings: DiffFindingApi = {
+    byPath: findingsByPath(current),
+    flaggedPaths: flaggedPaths(smartDiff.data),
+    show,
+    pending: action.isPending,
+    repoFullName,
+    headSha,
+    onAction: (findingId, act) => action.mutate({ findingId, action: act, prId }),
+    Card: FindingCard,
+  };
+
+  const groups = smart && smartDiff.data ? toViewerGroups(smartDiff.data, files) : undefined;
+  const loading = smart && smartDiff.isPending;
+  const failed = smart && smartDiff.isError && !smartDiff.data;
+
   return (
     <section>
-      <SectionLabel
-        icon="Code"
-        right={
-          commentCount > 0 ? (
-            <Button
-              kind="ghost"
-              size="sm"
-              icon={showComments ? "EyeOff" : "Eye"}
-              onClick={() => setShowComments((v) => !v)}
-            >
-              {t(showComments ? "detail.hideComments" : "detail.showComments", { count: commentCount })}
-            </Button>
-          ) : undefined
-        }
-      >
-        {t("detail.filesChanged", { count: filesCount })}
-      </SectionLabel>
-      <DiffViewer files={files} commenting={commenting} />
+      <DiffTabHeader
+        count={totals.count}
+        additions={totals.additions}
+        deletions={totals.deletions}
+        smart={smart}
+        onChangeOrder={(next) => query.set(ORDER_PARAM, next ? null : ORIGINAL_ORDER)}
+        markerCount={markerCount}
+        show={show}
+        onToggleShow={() => setShowChoice(!show)}
+        reviewed={hasReview(reviews)}
+      />
+      {loading && <Skeleton height={120} />}
+      {failed && <ErrorState title={t("smartDiff.loadError")} onRetry={() => void smartDiff.refetch()} />}
+      {!loading && !failed && (
+        <DiffViewer files={files} groups={groups} commenting={commenting} findings={findings} />
+      )}
     </section>
   );
 }

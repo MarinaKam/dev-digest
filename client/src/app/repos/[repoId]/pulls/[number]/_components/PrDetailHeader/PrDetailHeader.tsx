@@ -1,10 +1,12 @@
 "use client";
 
+import { useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Avatar, Badge, Button, Tabs } from "@devdigest/ui";
 import type { PrDetail } from "@devdigest/shared";
 import { RunReviewDropdown } from "../RunReviewDropdown";
 import { OPEN_STATUS_COLOR, STATUS_COLOR, TABS } from "./constants";
+import { useHeaderHeightVar } from "./hooks/useHeaderHeightVar";
 import { s } from "./styles";
 
 interface PrDetailHeaderProps {
@@ -29,6 +31,8 @@ export function PrDetailHeader({
   onRunStart,
 }: PrDetailHeaderProps) {
   const t = useTranslations("prReview");
+  const rootRef = useRef<HTMLDivElement>(null);
+  useHeaderHeightVar(rootRef);
   const settled = pr.status === "merged" || pr.status === "closed";
   const tabCounts: Record<string, number | undefined> = {
     findings: findingsCount || undefined,
@@ -36,7 +40,7 @@ export function PrDetailHeader({
   };
 
   return (
-    <div style={s.root}>
+    <div ref={rootRef} style={s.root}>
       <div style={s.titleRow}>
         <div style={s.titleCol}>
           <h1 style={s.h1}>
