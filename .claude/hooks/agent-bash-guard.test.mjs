@@ -114,6 +114,9 @@ const BLOCKED_ANY_PROFILE = [
   'git log --open-files=vim',
   'git diff --ext',
   'file -C -m magic',
+  'git diff --output-x=/tmp/x',
+  'sort --output-file=out a',
+  'rg --pre-x=sh foo',
 ];
 
 const BLOCKED_CHECKS = [
@@ -143,6 +146,14 @@ const BLOCKED_CHECKS = [
   'pnpm exec biome lint --wri .',
   'npm test -- -u',
   'npm run test -- --coverage',
+  // security review: dotted and extended option names
+  'pnpm exec vitest run --outputFile.json=/tmp/x',
+  'pnpm exec vitest run --coverage.reportsDirectory=/tmp/x',
+  'pnpm exec vitest run --coverage.enabled',
+  'pnpm exec vitest run --config.root=/tmp',
+  'pnpm exec vitest run --root.x=/tmp',
+  'pnpm exec biome lint --write-all .',
+  'npm test -- --outputFile.junit=/tmp/x',
 ];
 
 for (const cmd of ALLOWED_READ) {

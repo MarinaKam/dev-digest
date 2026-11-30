@@ -79,7 +79,9 @@ function forbiddenOption(cmd, arg) {
   if (arg.startsWith('--')) {
     const name = arg.split('=')[0];
     if (name.length < 3) return undefined;
-    return rule.long?.find((opt) => opt.startsWith(name));
+    // An abbreviation (`--outp` → `--output`) or an extension of a denied
+    // option (`--outputFile.json`, `--coverage.reportsDirectory`, `--write-all`).
+    return rule.long?.find((opt) => opt.startsWith(name) || name.startsWith(opt));
   }
   if (arg.startsWith('-') && rule.short) {
     const letter = [...arg.slice(1)].find((ch) => rule.short.includes(ch));
