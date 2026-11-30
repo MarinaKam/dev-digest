@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Button } from "@devdigest/ui";
+import { Button, SectionLabel } from "@devdigest/ui";
 import { OrderToggle } from "../OrderToggle";
 import { s } from "./styles";
 
@@ -32,6 +32,7 @@ export function DiffTabHeader({
   const t = useTranslations("prReview");
   return (
     <div style={s.wrap}>
+      <SectionLabel icon="Code">{t("smartDiff.title")}</SectionLabel>
       <div style={s.row}>
         <span style={s.summary}>
           {t("smartDiff.summary", { count })} ·{" "}

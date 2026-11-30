@@ -82,7 +82,6 @@ export function usePrReviews(prId: string | null | undefined) {
   });
 }
 
-/** Delete one run from the PR's run history (+ its trace). */
 /** Smart Diff of a PR: changed files grouped by role, with finding counts. */
 export function useSmartDiff(prId: string | null | undefined) {
   return useQuery({
@@ -92,6 +91,7 @@ export function useSmartDiff(prId: string | null | undefined) {
   });
 }
 
+/** Delete one run from the PR's run history (+ its trace). */
 export function useDeleteRun(prId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({

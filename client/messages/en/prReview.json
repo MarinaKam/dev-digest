@@ -56,6 +56,7 @@
     "blockers": " · {count} blockers"
   },
   "smartDiff": {
+    "title": "Reviewer-ordered diff",
     "coreLabel": "Core logic",
     "testsLabel": "Tests",
     "wiringLabel": "Wiring",

@@ -42,6 +42,7 @@ export function DiffTab({ prId, files, canComment, repoFullName, headSha }: Diff
 
   const smart = query.get(ORDER_PARAM) !== ORIGINAL_ORDER;
   const current = useMemo(() => currentFindings(reviews ?? []), [reviews]);
+  const byPath = useMemo(() => findingsByPath(current), [current]);
   const markerCount = (comments?.length ?? 0) + current.length;
   const show = showChoice ?? current.length > 0;
   const totals = diffTotals(files);
@@ -64,7 +65,7 @@ export function DiffTab({ prId, files, canComment, repoFullName, headSha }: Diff
   };
 
   const findings: DiffFindingApi = {
-    byPath: findingsByPath(current),
+    byPath,
     flaggedPaths: flaggedPaths(smartDiff.data),
     show,
     pending: action.isPending,
