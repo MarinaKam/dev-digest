@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 export const s = {
+  description: { marginTop: 18 } satisfies CSSProperties,
   descriptionBox: {
     border: "1px solid var(--border)",
     borderRadius: 8,

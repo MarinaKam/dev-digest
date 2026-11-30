@@ -19,6 +19,9 @@ export {
   type PromptParts,
   type PromptSkill,
   type AssembledPrompt,
+  type PromptSectionInfo,
+  type PromptSectionSource,
+  type PromptMeasure,
 } from './prompt.js';
 
 // Unified-diff text → files, hunks and the new-side lines each hunk covers.
@@ -50,6 +53,7 @@ export {
   type ReviewEvent,
   type ReviewStrategy,
   type ReviewMode,
+  type PromptAssembledEvent,
 } from './review/run.js';
 
 // Output: grounded Review → GitHubReviewPayload (body + inline comments + event).

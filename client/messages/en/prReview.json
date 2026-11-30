@@ -123,6 +123,20 @@
     "agentFallback": "Agent",
     "deleteRunConfirm": "Delete this run from history? (its logs are removed too)"
   },
+  "intent": {
+    "title": "Intent",
+    "inScope": "In scope",
+    "outOfScope": "Out of scope",
+    "none": "None listed",
+    "recompute": "Recompute",
+    "lowConfidence": "Low confidence",
+    "lowConfidenceHint": "Little context was available (no linked issue or readable spec), so this intent is mostly inferred from the PR text.",
+    "sources": "Sources",
+    "sourceUnavailable": "This source could not be read",
+    "error": "Couldn't load the intent",
+    "retry": "Retry",
+    "empty": "No intent could be derived for this PR"
+  },
   "detail": {
     "loadErrorTitle": "Couldn't load this pull request",
     "loadErrorBody": "PR #{number} could not be loaded.",
