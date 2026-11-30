@@ -1,0 +1,264 @@
+# DevDigest Agents
+
+Custom Claude Code subagents for the DevDigest project. Each agent is a Markdown
+file with YAML frontmatter (`name`, `description`, `model`, `tools`, optional
+`disallowedTools`, `maxTurns`, `skills:`) plus a system-prompt body. Claude
+routes work to an agent based on its `description`, so the descriptions are
+written as trigger rules ("Use proactively when...").
+
+This file is a map of the set. The rules themselves live in each agent file; do
+not copy them here.
+
+## Agents
+
+| Agent | Model | Role | Tools | Writes? | Input | Output |
+|---|---|---|---|---|---|---|
+| [`researcher`](researcher.md) | sonnet | Read-only research in the repo (code, docs, git history) and on the web | Read, Grep, Glob, Bash (read-only by rule), WebSearch, WebFetch | No | One concrete question with a scope | Structured report (Project / Internet) with evidence and a "Not found / gaps" list, or a clarification block |
+| [`planner`](planner.md) | opus | Read-only architect; turns a request into a Development Plan | Read, Glob, Grep, Bash (reading and checks), Agent, Write (plan file only) | Only `docs/plans/<feature>.md` | Feature request, research reports | Plan file path + summary; plan with requirements, baseline, phased tasks (Type · Skills · Owned paths · Depends-on · Acceptance), red-flags check |
+| [`implementer`](implementer.md) | sonnet | Implements ONE task of a plan (backend, UI or core), self-verifies | Read, Glob, Grep, Edit, Write, Bash, Skill, Agent | Yes, only the task's Owned paths | One task T# from the plan + other tasks' owned paths | "Implementer result": changed files, skills applied, quoted check output, not verified, out of scope, commands for the user |
+| [`test-writer`](test-writer.md) | sonnet | Adds unit/integration tests for `server/`, `reviewer-core/` and `client/` components; never changes production code | Read, Glob, Grep, Edit, Write, Bash, Skill, Agent | Yes, only test files, fixtures and `INSIGHTS.md` (hook-enforced) | A target (feature, files or gap) to cover | "Test-writer result": test files added, quoted checks, old-code failure evidence, production defects found (not fixed), missing doubles (not added), not verified |
+| [`architecture-reviewer`](architecture-reviewer.md) | opus | Read-only structure review of the changed files: inward-only dependencies, DI, table ownership, reviewer-core isolation, shared contracts | Read, Glob, Grep | No | The changed file set (asks for it when missing; no `git diff`) | "Architecture review": docs read, file set, findings table (severity, rule, file:line, evidence, rule source), accepted deviations seen, not run |
+| [`plan-verifier`](plan-verifier.md) | opus | Read-only check of finished code against every requirement and task of a plan or spec | Read, Glob, Grep, Bash | No | A plan in `docs/plans/` or a spec in `<package>/specs/`, plus a base ref | "Plan verification": traceability matrix with `path:line` evidence, implicit requirements, integrity findings, scope creep, checks run |
+| [`doc-writer`](doc-writer.md) | sonnet | Writes or updates Markdown docs with Mermaid diagrams where a reader would look for them | Read, Glob, Grep, Write, Edit, Bash, Skill, Agent | Yes, only `*.md` (hook-enforced) | A feature, plan, spec or notes to document | "Doc-writer result": files written, claims needing human input, diagram checks, index updated, not done |
+
+## Intended workflow
+
+```
+you / main session
+   ├─ researcher (sonnet, read-only)  — answers concrete questions, in parallel
+   └─ planner (opus) → docs/plans/<feature>.md
+        (baseline + phased tasks with Type · Skills · Owned paths · Depends-on · Acceptance)
+        ├─ N× implementer (sonnet, parallel) — one task each, inside its Owned paths
+        ├─ test-writer (sonnet) — tests for the new code, test files only
+        ├─ review, fresh context, read-only, in parallel:
+        │    ├─ architecture-reviewer (opus) — structure findings, each citing a written rule
+        │    └─ plan-verifier (opus) — traceability matrix against the plan
+        ├─ doc-writer (sonnet) — docs for what now exists, *.md only
+        └─ /pr-self-review (the user runs it) before push
+```
+
+The pipeline follows Claude Code's recommended **Explore → Plan → Implement**
+loop: research and planning run before any code, implementers run during
+Implement, and review stays a separate fresh-context step. Implementers share
+the branch (no worktree), so parallel safety comes from non-overlapping Owned
+paths in the plan. No agent commits, pushes, opens the running app
+(`:3000`/`:3001`) or touches the development database.
+
+## `researcher`
+
+**What it does.** Answers one concrete question about this repository or about
+external sources. If the question is vague, it returns up to four clarifying
+questions with defaults instead of searching. Every claim carries a `path:line`,
+a commit (`<sha> <subject>`) or a URL; what it did not find goes into
+"Not found / gaps".
+
+**Permissions.** No Write/Edit/NotebookEdit; `Agent` and `Skill` are denied, so
+it cannot run deep-research or spawn agents. Bash is allowed for reading
+(`git log/blame/show`, `ls`, `rg`, `find`); writes through the shell are
+forbidden by the prompt only — the project hook blocks `rm`/`mv`/`cp`/`mkdir`
+and installs, not redirects. `maxTurns: 30`.
+
+**Based on:**
+- [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — tool allowlist / denylist, `maxTurns`, nesting on by default
+- [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — a tool list, not the prompt, makes an agent read-only; Bash can write
+
+## `planner`
+
+**What it does.** Clarifies the request if needed, reads the touched packages
+(`AGENTS.md`, `INSIGHTS.md`, `specs/`, `docs/`), records the **baseline** (checks
+that already fail on the branch), decides contracts first, and writes a phased
+plan to `docs/plans/<feature>.md` in English. Heavy searching can be delegated
+to `researcher`.
+
+**Skill routing.** Preloads the same 12 skills as the implementer plus
+`mermaid-diagram`, so every task's `Skills to use` and `Acceptance` match the
+rules the implementer will follow.
+
+**Permissions.** Write only for the plan file — enforced by a `PreToolUse` hook
+in its frontmatter (`.claude/hooks/agent-path-guard.mjs`, allowed pattern
+`^docs/plans/[^/]+\.md$`; it also refuses symlinked targets and fails closed).
+Bash for reading and running the existing checks (the **baseline**); never dev
+servers, migrations, seeds or the dev database. Hotspot files (`container.ts`,
+`modules/index.ts`, `mocks.ts`, shared contracts + mirror, i18n) get one owner
+task, never two parallel ones.
+
+**Based on:**
+- [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — `description` as a routing trigger, `skills:` preload
+- [Skills](https://code.claude.com/docs/en/skills) — preload injects the full skill body; `disable-model-invocation` skills cannot be preloaded
+- [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — Explore → Plan → Implement; a written spec as the definition of done
+- [How we built our multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system) (Anthropic, 2025-06) — stronger model for the lead, cheaper for workers; clear briefs with objective, output format and boundaries
+- [Plan-Driven Task Decomposition](https://se-ml.github.io/agentic_patterns/03-plan-driven-task-decomposition/) — tasks with narrow objectives, explicit dependencies and a verification point (community)
+- [Hooks reference](https://code.claude.com/docs/en/hooks) — a frontmatter `PreToolUse` hook runs only while this agent is active; exit code 2 blocks the call and stderr is the reason; project-agent hooks need a trusted folder
+- Course lesson L03 (Anti-Patterns) — rely on a deterministic hook, not a text rule, where a boundary must hold
+
+## `implementer`
+
+**What it does.** Implements exactly one task: reads the package `INSIGHTS.md`
+and `AGENTS.md`, applies the skill set for the task's `Type`, edits only its
+Owned paths, runs the package checks (typecheck → lint → unit tests;
+`pnpm lint:arch` after an import change in `server/`; integration tests for a
+route or query change when Docker is available) until green, and records new
+insights. When the plan and the code disagree it stops with `NEEDS_CONTEXT` or
+`BLOCKED` instead of improvising; a failure in another task's file is reported
+as `foreign, in progress`, not fixed. Its report starts with
+`Status: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`.
+
+**Skill routing.** All 12 skills are preloaded; the body names the emphasis per
+Type — backend (fastify, drizzle, postgresql, zod, onion, security), ui (next,
+react, react-testing-library, frontend-architecture, security), core (zod,
+typescript-expert, security), always (typescript-expert, security,
+engineering-insights).
+
+**Permissions.** Writes code inside Owned paths only. Never lock files, existing
+migrations, `.env`, existing shared contracts (unless assigned; mirrored into
+`client/`), `git add/commit/push`, installs or `biome lint --write`. Install and
+migration commands are handed to the user.
+
+**Based on:**
+- [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — `skills:` preload, model per role
+- [Run parallel sessions with worktrees](https://code.claude.com/docs/en/worktrees) — a worktree branches from the default branch, so this set uses Owned paths on one branch instead
+- [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — give the agent a check to run and ask for its output; review in a fresh context, not by the author
+- Project rules: root [`AGENTS.md`](../../AGENTS.md) — "Verify a change", "Do not touch", shared-contract mirror; [`server/AGENTS.md`](../../server/AGENTS.md) — `pnpm lint:arch` after an import change
+- [superpowers: subagent-driven-development](https://raw.githubusercontent.com/obra/superpowers/main/skills/subagent-driven-development/SKILL.md) — implementer status values (`DONE … BLOCKED`); stop instead of improvising when the brief does not match (community)
+
+## `test-writer`
+
+**What it does.** Adds or extends tests for the backend (vitest, `inject()`
+route tests, integration tests), `reviewer-core` and `client/` components
+(React Testing Library); e2e flows are out of scope. Reads `TESTING.md` and the
+package `AGENTS.md`/`INSIGHTS.md` first, then runs the suite and typecheck. A
+test that exposes a defect is reported under "Production defects found (not
+fixed)"; missing doubles or helpers (`mocks.ts`, `ContainerOverrides`) are
+reported, not added. A new test must fail on the old code, and the report shows
+that evidence.
+
+**Skill routing.** Preloads `react-testing-library` (client), `fastify-best-practices`
+(route tests), `drizzle-orm-patterns` (integration queries), `zod` (contract
+fixtures), `onion-architecture` (which seam to test), `typescript-expert`,
+`security` and `engineering-insights`.
+
+**Permissions.** `Write`/`Edit` only on test files, test fixtures and
+`INSIGHTS.md`, enforced by a `PreToolUse` hook in its frontmatter
+(`.claude/hooks/agent-path-guard.mjs` with path patterns). The hook covers
+Write/Edit only: Bash stays a prompt rule (no writes through the shell, no git
+writes, no installs). `Agent` is limited by rule to `researcher`.
+
+**Based on:**
+- [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — `skills:` preload, tool lists, frontmatter hooks
+- [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — give the agent a check to run and ask for its output
+- [Hooks reference](https://code.claude.com/docs/en/hooks) — a frontmatter `PreToolUse` hook blocks a write outside the allowed paths
+- Project rules: [`TESTING.md`](../../TESTING.md), [`server/AGENTS.md`](../../server/AGENTS.md)
+- [arXiv 2602.00409](https://arxiv.org/html/2602.00409v1) — coding agents over-mock; put mocking guidance in the agent configuration
+- [Vitest: writing tests with AI](https://vitest.dev/guide/learn/writing-tests-with-ai) — AI tools tend to over-mock; state the constraint explicitly
+- [When AI-generated tests pass but miss the bug](https://dev.to/jamesdev4123/when-ai-generated-tests-pass-but-miss-the-bug-a-postmortem-on-tautological-unit-tests-2ajp) — tautological tests; a test must name a bug it would catch (community)
+
+## `architecture-reviewer`
+
+**What it does.** Checks structure only, on the changed files: inward-only
+dependencies, dependency injection, table ownership, `reviewer-core` isolation
+and use of the shared contracts, on the server and in the client. Every finding
+cites a written rule (a file plus section heading, or a dependency-cruiser rule
+by name); with no rule broken there is no finding. Accepted deviations listed in
+`server/AGENTS.md` "Dependency direction" are not flagged. Severity scale:
+`CRITICAL / WARNING / SUGGESTION`, plus `info`. Without Bash it cannot run
+`git diff`, so it asks the caller for the file set.
+
+**Skill routing.** Preloads `onion-architecture` (server rings),
+`frontend-architecture`, `react-best-practices` and `next-best-practices`
+(client boundaries), `fastify-best-practices`, `drizzle-orm-patterns`,
+`typescript-expert` and `security`. A written project rule beats a skill.
+
+**Permissions.** Strictly read-only: tools are `Read, Glob, Grep`; `Write`,
+`Edit`, `NotebookEdit`, `Bash`, `Agent` and `Skill` are denied. It cannot run
+`pnpm lint:arch`, so it lists that as "Not run" for the caller.
+
+**Based on:**
+- [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — tool allowlist / denylist, `skills:` preload
+- [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — review in a fresh context, not by the author
+- Project rules: [`server/AGENTS.md`](../../server/AGENTS.md) "Dependency direction", [`server/.dependency-cruiser.cjs`](../../server/.dependency-cruiser.cjs), [`client/AGENTS.md`](../../client/AGENTS.md) "Architecture"
+
+## `plan-verifier`
+
+**What it does.** Takes a Development Plan or a spec and builds a traceability
+matrix: one row per requirement and per task, with `path:line` evidence and a
+test `path:line` when the item names a test. It adds implicit requirements, an
+integrity pass (weakened or skipped tests, edits outside Owned paths, orphan
+requirements), scope creep against "Out of scope", and the checks it ran.
+"Known limits" items are listed as accepted, not as missing. A green build is
+not a met requirement. Integration tests (Docker) run only when the caller asks.
+
+**Skill routing.** Preloads `typescript-expert`, `onion-architecture` and
+`frontend-architecture` to read types, server rings and client placement
+correctly; it does not review style.
+
+**Permissions.** No `Edit`, `Write` or `NotebookEdit`; `Agent` and `Skill` are
+denied. Bash is allowed to run `git diff/log/show`, `rg` and the package checks,
+so read-only is a **prompt rule** here, as for `researcher`: the project hook
+does not stop redirects. A strictly read-only agent would need no Bash (see
+`architecture-reviewer`).
+
+**Based on:**
+- [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — tool allowlist / denylist
+- [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — a written spec as the definition of done; review in a fresh context
+- Project rules: the plan template in [`planner.md`](planner.md), [`server/specs/README.md`](../../server/specs/README.md)
+- [Keeping specs, tests and code in sync](https://dev.to/rosgluk/keeping-specs-tests-and-code-in-sync-in-ai-development-jm4) — stable requirement ids, each criterion maps to at least one test (community)
+- [arXiv 2605.21384](https://arxiv.org/html/2605.21384v1) — passing visible tests is weak evidence that the spec is met (preprint)
+- [arXiv 2609.19101](https://arxiv.org/pdf/2609.19101) — verbatim evidence for every verdict; re-run the original tests to catch weakened ones (preprint)
+
+## `doc-writer`
+
+**What it does.** Describes what DevDigest does now, in Markdown, in the place
+a reader would look: the package `docs/` folder, the package README or
+`TESTING.md`. It reads the package `AGENTS.md`/`INSIGHTS.md` and 2-3 existing
+docs, then the code itself (a plan alone is intent, not implementation). Every
+claim is grounded in a source it read; an unknown rationale is written as
+`[rationale not found — human input required]` and listed in the report. It
+picks a Diátaxis type, follows each diagram with prose, and stamps a file it
+creates or edits (`<!-- generated from: ... -->` / `<!-- updated from: ... -->`).
+It does not write ADRs until a location is chosen: it stops and asks.
+
+**Skill routing.** Preloads `mermaid-diagram` (diagrams), `typescript-expert`,
+`onion-architecture`, `frontend-architecture` (describe structure correctly)
+and `engineering-insights` (append-only `INSIGHTS.md`).
+
+**Permissions.** `Write`/`Edit` only on `*.md` paths, enforced by a
+`PreToolUse` hook (`agent-path-guard.mjs`, pattern `\.md$`); the prompt narrows
+it further: never specs, `AGENTS.md`/`CLAUDE.md` (unless named),
+`docs/agent-prompts/`, `docs/demos/` or `docs/plans/`. Bash is read-only by
+rule only. `Agent` is limited by rule to `researcher`.
+
+**Based on:**
+- [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — frontmatter hooks, `skills:` preload
+- [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — keep project rules in files the agent reads
+- Project rules: `<package>/docs/README.md` (the docs index of each package), the `mermaid-diagram` skill
+- [Diátaxis in five minutes](https://www.diataxis.fr/start-here/) — four documentation types: tutorial, how-to, reference, explanation
+- [MADR](https://adr.github.io/madr) — ADR sections (Nygard: Title, Status, Context, Decision, Consequences), for when an ADR location is chosen
+- [Mermaid syntax reference](https://cdn.jsdelivr.net/gh/knsv/mermaid@11.0.0/docs/intro/syntax-reference.md) — reserved words such as `end`, quoting special characters in labels
+
+## Anti-patterns (course lesson L03) and how this set avoids them
+
+| Anti-pattern | How this set handles it |
+|---|---|
+| Giving an automated reviewer `Write` or `Edit` without separate control and confirmation | `architecture-reviewer` has only `Read, Glob, Grep`; `plan-verifier` has no `Write`/`Edit`. Fixes are made by `implementer` after the user decides. |
+| Creating an agent for a role without its own responsibility, permissions and result | Each agent has a distinct `tools` list and a fixed `## Output format`; "Adding a new agent" below requires both. |
+| Running many agents on dependent stages that will wait for each other anyway | `planner` orders tasks as a DAG; only tasks without dependencies run in parallel. Reviewers run in parallel only after implementation. |
+| Using an Agent Team for a one-file edit or a linear plan | The pipeline uses plain subagents from the main session (hub and spoke), no Agent Teams. |
+| Letting several agents change the same file at once without a worktree or other isolation | Non-overlapping `Owned paths` per task; hotspot files (`container.ts`, `modules/index.ts`, `mocks.ts`, shared contracts + mirror, i18n) have one owner task (`planner` Hard rules). |
+| Sending the full diff to the intent classifier and again to the main review | Intent Layer: the classifier gets file paths and hunk headers only, never change bodies (`docs/plans/intent-layer.md`). |
+| Hiding a critical finding only because it is outside the PR scope | The reviewer prompt keeps one signal for a serious out-of-scope problem; `reviewer-core` `INJECTION_GUARD` says intent never turns a real defect into zero findings. |
+| Relying on a text rule where a deterministic hook, schema or permission boundary is needed | Read-only is a tool allowlist, not a prompt line. `Write`/`Edit` of `planner`, `test-writer` and `doc-writer` are limited by the `agent-path-guard.mjs` hook. Bash of `researcher` and `doc-writer` (profile `read`) and of `planner`, `plan-verifier` and `test-writer` (profile `checks`) goes through the `agent-bash-guard.mjs` allowlist hook: no `$`, backticks, redirection, `;`, subshells; only listed commands; write-capable options (`git --output`, `find -delete`, `sort -o`, `rg --pre`, `vitest -u/-c`, `biome --write`, abbreviations and clustered short flags included) are refused; 200 tests in `agent-bash-guard.test.mjs`. Remaining gap: a test runner executes project code with full rights (test-writer's own tests could write files); only an OS sandbox closes that. |
+
+## Adding a new agent
+
+1. Create `.claude/agents/<name>.md`; `name` equals the file stem.
+2. Write `description` as a trigger rule and keep it short — every description
+   is loaded in every session.
+3. Give an explicit `tools` list. A reviewer or other read-only agent gets no
+   Write/Edit and, if it must be strictly read-only, no Bash. Do not add
+   `memory:` to a read-only agent: it enables Write and Edit.
+4. List only skills that exist under `.claude/skills/` and do not set
+   `disable-model-invocation: true`.
+5. Body: `# Title` → `## Hard rules` → method/workflow → fixed `## Output format`.
+6. Add a row and a section here with the sources it is based on.
+7. A new file is picked up by the running session; edits to an already-loaded
+   agent need a session restart before you test them.
