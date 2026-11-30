@@ -1,24 +1,20 @@
 import type { Container } from '../../platform/container.js';
 import type { UnifiedDiff } from '@devdigest/shared';
 import { parseUnifiedDiff } from '@devdigest/reviewer-core';
-import type { ReviewRepository } from './repository.js';
-import type { ReviewedPull, ReviewedRepo } from './types.js';
 
 /**
  * Load the unified diff for a PR. Prefers a real `git diff base...head`; falls
  * back to assembling a synthetic unified diff from the persisted pr_files
- * patches (so the reviewer works even before a clone completes / in tests).
+ * patches (so callers work even before a clone completes / in tests).
  */
 export async function loadDiff(
   container: Container,
-  repo: ReviewRepository,
-  workspaceId: string,
-  pull: ReviewedPull,
-  repoRef: ReviewedRepo,
+  pull: { id: string; base: string; headSha: string },
+  repo: { owner: string; name: string },
 ): Promise<UnifiedDiff> {
   try {
     const diff = await container.git.diff(
-      { owner: repoRef.owner, name: repoRef.name },
+      { owner: repo.owner, name: repo.name },
       pull.base,
       pull.headSha,
     );
@@ -26,12 +22,12 @@ export async function loadDiff(
   } catch {
     /* fall through to pr_files reconstruction */
   }
-  return diffFromPrFiles(repo, pull.id);
+  return diffFromPrFiles(container, pull.id);
 }
 
 /** Reconstruct a UnifiedDiff from persisted pr_files patches. */
-export async function diffFromPrFiles(repo: ReviewRepository, prId: string): Promise<UnifiedDiff> {
-  const files = await repo.getPrFiles(prId);
+export async function diffFromPrFiles(container: Container, prId: string): Promise<UnifiedDiff> {
+  const files = await container.reviewRepo.getPrFiles(prId);
   const parts: string[] = [];
   for (const f of files) {
     if (!f.patch) continue;

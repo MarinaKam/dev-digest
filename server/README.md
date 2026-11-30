@@ -1,4 +1,5 @@
 # `@devdigest/api` — the engine (Fastify + Postgres)
+<!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts -->
 
 The DevDigest backend: imports repos and pull requests, indexes a repo with
 `repo-intel`, stores agents, and runs the reviewer (diff → `reviewer-core` →
@@ -52,8 +53,8 @@ flowchart LR
   (`fastify-type-provider-zod`); invalid input is rejected with a `422` **before**
   the handler runs — handlers no longer hand-roll `Schema.parse(req.body)`.
 - **Rate limiting:** a global 120/min limit (disabled under `NODE_ENV=test`), with
-  tighter per-route caps on expensive endpoints (e.g. `POST /pulls/:id/review`);
-  SSE and `/health*` are exempt.
+  tighter per-route caps on expensive endpoints (e.g. `POST /pulls/:id/review`,
+  `POST /pulls/:id/intent/recompute`: 10 per minute); SSE and `/health*` are exempt.
 - Modules are registered statically in `src/modules/index.ts` (one import + one
   `app.register` each); the engine reaps orphaned `running` runs on boot.
 
@@ -70,6 +71,7 @@ flowchart TB
   end
   subgraph Review["Review & runs"]
     reviews["reviews<br/>/pulls/:id/review · /reviews · /findings/:id/(accept|dismiss)<br/>/runs/:id/(events|trace)"]
+    intent["intent<br/>/pulls/:id/intent · /pulls/:id/intent/recompute"]
   end
   subgraph Agents["Agents & skills"]
     agents["agents<br/>/agents · /agents/:id · /agents/:id/skills"]
@@ -98,6 +100,14 @@ Route notes:
   with the stored PRs. Stored PRs are never deleted. Spec:
   `specs/005-repo-access-problems.md`, rule 8.
 
+- `GET /pulls/:id/intent` answers a `PrIntentReport` (`pr_id`, `intent`,
+  `in_scope`, `out_of_scope`, `confidence`, `sources`). It returns the stored
+  intent, or classifies once with the `review_intent` feature model when none is
+  stored; a missing provider key surfaces as `config_error`.
+  `POST /pulls/:id/intent/recompute` always classifies again and overwrites the
+  stored one. An id from another workspace is a `404`. How it works:
+  [`docs/intent-layer.md`](docs/intent-layer.md).
+
 ## Environment
 
 `server/.env` (copied from `.env.example`):
@@ -112,7 +122,25 @@ Route notes:
 | `REPO_INTEL_ENABLED` | `true` | repo skeleton + callers in the prompt; `false` → ripgrep-only |
 | `DEVDIGEST_CLONE_DIR` | `./clones` | imported-repo checkouts (git-ignored) |
 | `LOG_LEVEL` | `info` (`silent` in test) | pino level |
+| `PROMPT_LOG_VERBOSE` | unset | `1` adds a per-file diff breakdown and a short sha256 per section to the `prompt: assembled` log record. Honoured **only** when `NODE_ENV=development`; ignored otherwise. Never adds prompt text |
 | `NODE_ENV` | `development` | `test` → silent logs + global rate-limit disabled |
+
+### Prompt log record
+
+Every model call of a review run writes one pino record, `prompt: assembled`
+(and one count-only Live Log line, `Prompt: 7 sections, ~12.4k tokens (model
+provider/model)`). Fields: `correlationId` and `runId` (the run id), `prId`,
+`agentId`, `agent`, `provider`, `model`, `mode`, `chunkIndex` / `chunkCount`
+(no file path outside verbose mode), `sections`
+(`{ name, source, chars, tokens }` each; names: system, task, pr-description,
+skills, memory, repo-map, specs, callers, intent, diff) and `totals`
+(`sections`, `chars`, `tokens`). With `PROMPT_LOG_VERBOSE=1` in development it
+also has `chunk` (the file in map-reduce, `all files` in single-pass),
+`diffFiles` (`{ path, chars }`) and a `hash` per section. It never
+holds section text, diff lines, the PR body, spec content or a secret. The
+`intent: classified` record carries the same `correlationId`: the run id from a
+run (the first queued run when several share the classification), otherwise the
+request id.
 
 Secrets (API keys, `GITHUB_TOKEN`) are **not** part of `AppConfig` — they go
 through `SecretsProvider` (`~/.devdigest/secrets.json`, mode `0600`, with
@@ -169,6 +197,11 @@ What the reviewer actually sends to the model is assembled in
   DNS lookup the socket uses, and again on each of at most 3 redirects), within
   10 s and 1 MiB, text content only. It returns the same preview as a file and
   saves nothing (`src/adapters/http/`).
+- **The PR's intent is a stored, structured slot.** Before the agent loop,
+  `RunExecutor` calls `container.intent.ensureForRun`: the stored intent, or one
+  classification per run. Every agent gets it as the `## Intent` section plus a
+  trusted scope rule. If the intent cannot be had, the run goes on without it
+  and the Live Log says why (`docs/intent-layer.md`).
 - **Grounding is mandatory.** Every finding must cite a line that exists in the
   diff or it is dropped (`groundFindings`), and the score is recomputed from the
   surviving findings — the model's self-reported score is ignored.

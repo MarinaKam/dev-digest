@@ -29,6 +29,10 @@ const EnvSchema = z.object({
   API_PORT: z.coerce.number().int().default(3001),
   WEB_PORT: z.coerce.number().int().default(3000),
   DEVDIGEST_CLONE_DIR: z.string().optional(),
+  // Local debugging aid: add a per-file diff breakdown and a hash per prompt
+  // section to the `prompt: assembled` log record. Only honoured when
+  // NODE_ENV=development (see loadConfig). Never adds section text.
+  PROMPT_LOG_VERBOSE: z.string().optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   // `.env` (and .env.example) ship `LOG_LEVEL=` empty; an empty string is not a
   // valid enum member, so coerce '' → undefined to fall through to the default.
@@ -59,6 +63,12 @@ export type AppConfig = {
    * EXACTLY like the ripgrep-only baseline.
    */
   repoIntelEnabled: boolean;
+  /**
+   * Verbose `prompt: assembled` records (per-file diff sizes, section hashes).
+   * True only when PROMPT_LOG_VERBOSE=1 AND NODE_ENV=development; ignored in
+   * every other environment.
+   */
+  promptLogVerbose: boolean;
 };
 
 /**
@@ -104,5 +114,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webOrigin: `http://localhost:${parsed.WEB_PORT}`,
     embeddingsEnabled: parsed.EMBEDDINGS_ENABLED === 'true',
     repoIntelEnabled: parsed.REPO_INTEL_ENABLED !== 'false',
+    promptLogVerbose: parsed.PROMPT_LOG_VERBOSE === '1' && parsed.NODE_ENV === 'development',
   };
 }

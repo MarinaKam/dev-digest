@@ -1,4 +1,5 @@
 # PR review screens
+<!-- updated from: client/src/lib/hooks/intent.ts, client/src/app/repos/[repoId]/pulls/[number]/_components/{IntentCard,OverviewTab}/ -->
 
 How the two review screens are put together, where their data comes from, and
 the UI patterns a change here is expected to follow. Paths are relative to
@@ -30,13 +31,17 @@ screens share: severity levels and their order, `countBySeverity`,
 - While a review runs, STATUS reads "Reviewing…" and the score and findings of
   the previous review are dimmed.
 
-## PR detail — `[number]/page.tsx`, tab "Agent runs"
+## PR detail — `[number]/page.tsx`
 
 ```
 [number]/page.tsx              thin entry, renders PrDetailView
 └─ PrDetailView                [number]/_components/PrDetailView   (?tab, ?trace)
    ├─ PrDetailHeader           title, Run Review, tabs
-   ├─ OverviewTab · DiffTab
+   ├─ OverviewTab              [number]/_components/OverviewTab   (takes prId, prBody)
+   │  └─ IntentCard            [number]/_components/IntentCard    summary, Recompute
+   │     ├─ IntentScopeList    IN SCOPE / OUT OF SCOPE column (kind "in" | "out")
+   │     └─ IntentSources      sources line; unavailable ones muted, reason in title
+   ├─ DiffTab
    ├─ FindingsTab              [number]/_components/FindingsTab
    │  ├─ RunStatus             live log of in-flight runs (SSE)
    │  ├─ RunHistory            Timeline: runs and commits, newest first
@@ -74,6 +79,27 @@ keys are built by `reviewKeys` there and are not written out in components.
 Everything the tab shows about findings — the counters, the filter, the
 timeline tally — is derived on the client from `usePrReviews`. Filtering sends
 no request.
+
+## PR detail — tab "Overview" and the Intent card
+
+`OverviewTab` renders `IntentCard` first, then the description section only
+when the PR has a body. The tab no longer returns nothing for an empty body, so
+the card shows for a PR without a description.
+
+`IntentCard` reads its own data with two hooks from `src/lib/hooks/intent.ts`:
+
+| Hook | Endpoint | Notes |
+|---|---|---|
+| `useIntent(prId)` | `GET /pulls/:id/intent` | `staleTime: Infinity` (the report changes only through Recompute or a review run) and `retry: false` (a failed lazy compute must not call the model three times). The server classifies on the first read when nothing is stored. |
+| `useRecomputeIntent(prId)` | `POST /pulls/:id/intent/recompute` | One model call. `onSuccess` writes the answer into the `intentKeys.pr(prId)` cache entry. |
+
+The card handles its own states: a `Skeleton` while loading, an `ErrorState`
+with a retry that refetches, and an `EmptyState` when the report has a blank
+`intent`. The summary is shown in curly quotes added by the code; a
+low-confidence `Badge` appears when `confidence` is `low`; the Recompute button
+shows its loading state while the mutation is pending. All text is in
+`messages/en/prReview.json` under `intent.*`. What the server does behind these
+endpoints: `../../server/docs/intent-layer.md`.
 
 ## Patterns
 

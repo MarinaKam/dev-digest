@@ -32,6 +32,7 @@ import { PullsRepository } from '../modules/pulls/repository.js';
 import { RepoRepository } from '../modules/repos/repository.js';
 import { SkillsService } from '../modules/skills/service.js';
 import { RepoService } from '../modules/repos/service.js';
+import { IntentService } from '../modules/intent/service.js';
 import { getFeatureModelOverride } from '../modules/settings/feature-models.js';
 import type { RepoIntel } from '../modules/repo-intel/types.js';
 import { RepoIntelService } from '../modules/repo-intel/service.js';
@@ -101,6 +102,7 @@ export class Container {
   private _reposRepo?: RepoRepository;
   private _skills?: SkillsService;
   private _repos?: RepoService;
+  private _intent?: IntentService;
   private _textFetcher?: TextFetcher;
   private _repoIntel?: RepoIntel;
   private _depgraph?: DepGraph;
@@ -161,6 +163,12 @@ export class Container {
   get skills(): SkillsService {
     this._skills ??= new SkillsService(this);
     return this._skills;
+  }
+
+  /** Intent use cases (one instance per container: it holds the in-flight de-dup map). */
+  get intent(): IntentService {
+    this._intent ??= new IntentService(this);
+    return this._intent;
   }
 
   /** Public-https text downloads with the SSRF guard (skill import from a URL). */

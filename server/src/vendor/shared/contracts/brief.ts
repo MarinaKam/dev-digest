@@ -13,6 +13,33 @@ export const Intent = z.object({
 });
 export type Intent = z.infer<typeof Intent>;
 
+/** How sure the server is that the intent rests on enough context. */
+export const IntentConfidence = z.enum(['high', 'low']);
+export type IntentConfidence = z.infer<typeof IntentConfidence>;
+
+export const IntentSourceKind = z.enum(['github_issue', 'repo_file', 'external_url']);
+export type IntentSourceKind = z.infer<typeof IntentSourceKind>;
+
+export const IntentSourceStatus = z.enum(['used', 'unavailable']);
+export type IntentSourceStatus = z.infer<typeof IntentSourceStatus>;
+
+/** One piece of context the intent was derived from (or failed to fetch). */
+export const IntentSource = z.object({
+  kind: IntentSourceKind,
+  ref: z.string(),
+  status: IntentSourceStatus,
+  reason: z.string().nullable(),
+  bytes: z.number().int().nullable(),
+});
+export type IntentSource = z.infer<typeof IntentSource>;
+
+/** Confidence and sources stored beside the Intent (pr_intent.context). */
+export const IntentContext = z.object({
+  confidence: IntentConfidence,
+  sources: z.array(IntentSource),
+});
+export type IntentContext = z.infer<typeof IntentContext>;
+
 // ---- Blast radius ----
 export const ChangedSymbol = z.object({
   name: z.string(),

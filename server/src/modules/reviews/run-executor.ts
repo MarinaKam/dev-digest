@@ -1,6 +1,14 @@
+import { createHash } from 'node:crypto';
 import type { Container } from '../../platform/container.js';
-import type { PromptAssembly, Provider, Review, RunTrace, UnifiedDiff } from '@devdigest/shared';
-import { reviewPullRequest, countBlockers, renderSkillBlock, type PromptSkill } from '@devdigest/reviewer-core';
+import type { Intent, PromptAssembly, Provider, Review, RunTrace, UnifiedDiff } from '@devdigest/shared';
+import {
+  reviewPullRequest,
+  countBlockers,
+  renderSkillBlock,
+  sliceDiff,
+  type PromptSkill,
+  type PromptAssembledEvent,
+} from '@devdigest/reviewer-core';
 import { RunLogger } from '../../platform/run-logger.js';
 import type { ReviewRepository } from './repository.js';
 import type {
@@ -12,7 +20,7 @@ import type {
 } from './types.js';
 import { REVIEW_STRATEGY } from './constants.js';
 import { supersededRunEnd, taskLine } from './helpers.js';
-import { loadDiff } from './diff-loader.js';
+import { loadDiff } from '../_shared/diff-loader.js';
 import type { Logger } from '../_shared/logger.js';
 
 /** Thrown by a run when the user cancels it mid-flight (between map files). */
@@ -36,6 +44,16 @@ export class RunSupersededError extends Error {
 }
 
 export type { Logger } from '../_shared/logger.js';
+
+/** Short sha256 prefix of a prompt section: enough to compare two assemblies, not to read one. */
+function sectionFingerprint(text: string): string {
+  return createHash('sha256').update(text).digest('hex').slice(0, 12);
+}
+
+/** 950 → "950", 12_400 → "12.4k". */
+function formatTokens(n: number): string {
+  return n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`;
+}
 
 // A reduced "Review per file" — same schema as Review (the model returns a small
 // Review per file; we merge findings + take the worst verdict / mean score).
@@ -106,7 +124,7 @@ export class ReviewRunExecutor {
 
     let diff: UnifiedDiff;
     try {
-      diff = await runLog.step('Loading PR diff', () => loadDiff(this.container, this.repo, workspaceId, pull, repo), {
+      diff = await runLog.step('Loading PR diff', () => loadDiff(this.container, pull, repo), {
         kind: 'tool',
       });
     } catch (err) {
@@ -116,6 +134,18 @@ export class ReviewRunExecutor {
     }
     runLog.info(`Diff ready — ${diff.files.length} changed file(s); starting ${jobs.length} agent run(s)`);
 
+    // Once per run, shared by every agent. Never throws: on failure it logs and
+    // the runs go on without an intent.
+    const intent = await this.container.intent.ensureForRun(
+      workspaceId,
+      pull,
+      repo,
+      diff,
+      runLog,
+      // The shared classification belongs to every queued run; the first one names it.
+      jobs[0]?.runId ?? pull.id,
+    );
+
     for (const { agent, runId } of jobs) {
       const agentStart = Date.now();
       logger?.info(
@@ -123,7 +153,17 @@ export class ReviewRunExecutor {
         `review: agent "${agent.name}" started (${agent.provider}/${agent.model})`,
       );
       try {
-        const outcome = await this.runOneAgent(workspaceId, pull, repo, diff, agent, runId, runLog);
+        const outcome = await this.runOneAgent(
+          workspaceId,
+          pull,
+          repo,
+          diff,
+          intent,
+          agent,
+          runId,
+          runLog,
+          logger,
+        );
         logger?.info(
           {
             runId,
@@ -153,9 +193,11 @@ export class ReviewRunExecutor {
     pull: ReviewedPull,
     repo: ReviewedRepo,
     diff: UnifiedDiff,
+    intent: Intent | undefined,
     agent: ReviewAgent,
     runId: string,
     parentLog: RunLogger,
+    logger?: Logger,
   ): Promise<RunOutcome> {
     const start = Date.now();
     // Narrow the fanned-out pre-work logger to THIS run; the shared diff/intent
@@ -223,10 +265,18 @@ export class ReviewRunExecutor {
         // PR author's description/body — untrusted; assemblePrompt wraps +
         // truncates it. Omitted when the PR has no body.
         ...(pull.body ? { prDescription: pull.body } : {}),
+        ...(intent ? { intent } : {}),
         ...(skills.length > 0 ? { skills } : {}),
         task,
         sessionId: `${repo.owner}/${repo.name}#${pull.number}:${agent.name}`,
         onEvent: (e) => runLog.event(e.kind, e.msg, e.data),
+        // Section sizes and (verbose only) hashes are measured inside the engine,
+        // so no section text reaches this file or the logs.
+        measure: {
+          countTokens: (text) => this.container.tokenizer.count(text),
+          ...(this.container.config.promptLogVerbose ? { fingerprint: sectionFingerprint } : {}),
+        },
+        onPromptAssembled: (e) => this.logPrompt(e, { runId, pull, agent, diff }, runLog, logger),
         checkCancelled: () => {
           if (this.container.runBus.isCancelled(runId)) throw new RunCancelledError();
         },
@@ -478,6 +528,64 @@ export class ReviewRunExecutor {
     const names = skills.map((s) => `${s.name}@v${s.version}`).join(', ');
     runLog.info(`skills: ${skills.length} attached (${names}), ${tokens} tokens`);
     return tokens;
+  }
+
+  /**
+   * One structured `prompt: assembled` record per model call, plus one
+   * count-only Live Log line. Only descriptors are written: section names,
+   * sources, sizes and, in verbose mode, diff file paths with sizes and a short
+   * hash per section. Never any section text.
+   */
+  private logPrompt(
+    e: PromptAssembledEvent,
+    ctx: { runId: string; pull: ReviewedPull; agent: ReviewAgent; diff: UnifiedDiff },
+    runLog: RunLogger,
+    logger?: Logger,
+  ): void {
+    const { runId, pull, agent, diff } = ctx;
+    const model = `${agent.provider}/${agent.model}`;
+    const sections = e.sections.map((s) => ({
+      name: s.name,
+      source: s.source,
+      chars: s.chars,
+      tokens: s.tokens ?? null,
+      ...(s.hash ? { hash: s.hash } : {}),
+    }));
+    const totals = {
+      sections: sections.length,
+      chars: sections.reduce((n, s) => n + s.chars, 0),
+      tokens: e.sections.reduce((n, s) => n + (s.tokens ?? 0), 0),
+    };
+    const verbose = this.container.config.promptLogVerbose;
+    const diffFiles = verbose
+      ? (e.mode === 'map-reduce' ? [e.chunk] : diff.files.map((f) => f.path)).map((path) => ({
+          path,
+          chars: sliceDiff(diff, path).length,
+        }))
+      : undefined;
+    logger?.info(
+      {
+        correlationId: runId,
+        runId,
+        prId: pull.id,
+        agentId: agent.id,
+        agent: agent.name,
+        provider: agent.provider,
+        model: agent.model,
+        mode: e.mode,
+        ...(verbose ? { chunk: e.chunk } : {}),
+        chunkIndex: e.index,
+        chunkCount: e.total,
+        sections,
+        totals,
+        ...(diffFiles ? { diffFiles } : {}),
+      },
+      'prompt: assembled',
+    );
+    const chunkNote = e.total > 1 ? `, chunk ${e.index + 1}/${e.total}` : '';
+    runLog.info(
+      `Prompt: ${totals.sections} sections, ~${formatTokens(totals.tokens)} tokens (model ${model})${chunkNote}`,
+    );
   }
 
   /** Put the skills block's token count, counted before the call, on the trace. */

@@ -1,5 +1,5 @@
 import type { DbExecutor } from '../../db/client.js';
-import type { Finding, Intent, RunSummary, RunTrace } from '@devdigest/shared';
+import type { Finding, Intent, IntentContext, RunSummary, RunTrace } from '@devdigest/shared';
 
 /**
  * A2 — review data-access. The ONLY layer touching the DB for the review
@@ -142,11 +142,11 @@ export class ReviewRepository {
 
   // ---- intent -------------------------------------------------------------
 
-  upsertIntent(prId: string, intent: Intent): Promise<void> {
-    return pullRepo.upsertIntent(this.db, prId, intent);
+  upsertIntent(prId: string, intent: Intent, context: IntentContext): Promise<void> {
+    return pullRepo.upsertIntent(this.db, prId, intent, context);
   }
 
-  getIntent(prId: string): Promise<Intent | undefined> {
+  getIntent(prId: string): Promise<{ intent: Intent; context: IntentContext } | undefined> {
     return pullRepo.getIntent(this.db, prId);
   }
 

@@ -1,5 +1,6 @@
 import type {
   Finding,
+  Intent,
   LLMProvider,
   LlmAttempt,
   PromptAssembly,
@@ -8,7 +9,12 @@ import type {
   UnifiedDiff,
 } from '@devdigest/shared';
 import { Review as ReviewSchema } from '@devdigest/shared';
-import { assemblePrompt, type PromptSkill } from '../prompt.js';
+import {
+  assemblePrompt,
+  type PromptMeasure,
+  type PromptSectionInfo,
+  type PromptSkill,
+} from '../prompt.js';
 import { groundFindings, groundingSummary } from '../grounding.js';
 import { reduceReviews, scoreFromFindings, sliceDiff } from './reduce.js';
 
@@ -51,6 +57,20 @@ export interface ReviewEvent {
   data?: unknown;
 }
 
+/**
+ * One assembled prompt, reported right before its model call. Descriptors only:
+ * names, sources and sizes, never the text of a section.
+ */
+export interface PromptAssembledEvent {
+  /** The chunk's label: a file path in map-reduce, 'all files' in single-pass. */
+  chunk: string;
+  /** 0-based position of the chunk, and how many there are. */
+  index: number;
+  total: number;
+  mode: ReviewMode;
+  sections: PromptSectionInfo[];
+}
+
 export interface ReviewInput {
   /** Agent system prompt (trusted). */
   systemPrompt: string;
@@ -73,6 +93,9 @@ export interface ReviewInput {
    * before the diff section. Empty/undefined → section omitted.
    */
   callers?: string;
+  /** Derived PR intent and scope. Untrusted; rendered between callers and the
+      diff, with a trusted scope rule. Absent → prompt unchanged. */
+  intent?: Intent;
   /**
    * Optional repo skeleton / map (T3). Untrusted; rendered before the project
    * context section. Empty/undefined → section omitted.
@@ -96,6 +119,18 @@ export interface ReviewInput {
   sessionId?: string;
   /** Progress sink. */
   onEvent?: (e: ReviewEvent) => void;
+  /**
+   * Called once per model call with the section descriptors of that call's
+   * prompt (see PromptAssembledEvent). Pure observation: it cannot change the
+   * prompt, and it receives no section text.
+   */
+  onPromptAssembled?: (e: PromptAssembledEvent) => void;
+  /**
+   * Measures of each section's text, computed here so the text stays inside
+   * this package. Both are optional; without them a descriptor has only
+   * `chars`. The prompt itself is the same either way.
+   */
+  measure?: PromptMeasure;
   /**
    * Cancellation checkpoint, called before each (expensive) chunk LLM call.
    * Supply a function that THROWS to abort mid-run (the caller owns the error
@@ -179,6 +214,7 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
     memory: input.memory,
     specs: input.specs,
     callers: input.callers,
+    intent: input.intent,
     repoMap: input.repoMap,
     prDescription: input.prDescription,
     task: input.task,
@@ -205,7 +241,7 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
   let costUsd: number | null = 0;
   const raws: string[] = [];
 
-  for (const chunk of chunks) {
+  for (const [index, chunk] of chunks.entries()) {
     // Cancellation checkpoint — stop before the next (expensive) LLM call.
     input.checkCancelled?.();
     // 'map:' prefix only for the map-reduce path (one call per file). In
@@ -215,8 +251,15 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
       mode === 'map-reduce' ? `map: reviewing ${chunk.label}` : `Reviewing ${chunk.label} in one pass`,
       { file: chunk.label },
     );
-    const a = assemblePrompt({ ...promptParts, diff: chunk.diffText });
+    const a = assemblePrompt({ ...promptParts, diff: chunk.diffText }, input.measure);
     if (mode === 'single-pass') assembly = a.assembly;
+    input.onPromptAssembled?.({
+      chunk: chunk.label,
+      index,
+      total: chunks.length,
+      mode,
+      sections: a.sections,
+    });
     const res = await withCallBudget(budgetMs, chunk.label, (signal) =>
       input.llm.completeStructured<Review>({
         model: input.model,

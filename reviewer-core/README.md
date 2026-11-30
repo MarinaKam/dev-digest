@@ -1,4 +1,5 @@
 # `@devdigest/reviewer-core` — the review engine
+<!-- updated from: reviewer-core/src/prompt.ts, reviewer-core/src/review/run.ts -->
 
 Pure review logic: **diff → prompt → LLM → grounded findings**. No database,
 GitHub, or filesystem; the only side effect is an LLM call through an **injected**
@@ -33,6 +34,30 @@ feeding it — `skills` (M2), `memory` (M7), `specs` (M5), `callers` — plus a
 `reduce()`/map-reduce path and a `toReview()` CI payload helper used from M6.
 In the starter the server passes only the diff, system prompt, and repo map; the
 extra slots are omitted, so `assemblePrompt` simply leaves those sections out.
+
+## The `## Intent` section and `SCOPE_RULE`
+
+`ReviewInput.intent` (`review/run.ts`) is an optional `Intent` (`intent`,
+`in_scope`, `out_of_scope`) that the server derives per PR; it is passed on in
+`promptParts`, so every map-reduce chunk gets it. `assemblePrompt` uses it only
+when `intent.intent` is not blank:
+
+- `renderIntent` gives the summary line, then `In scope:` and `Out of scope:`
+  bullet lists; an empty list is left out.
+- The user message gets `## Intent`, wrapped with `wrapUntrusted('intent', …)`,
+  after the callers section and before `## Diff to review`.
+- The system message gets the trusted `SCOPE_RULE` appended: do not report
+  findings about work the PR does not attempt; report a serious security or
+  correctness problem outside that scope as ONE finding and say so in its
+  rationale; the intent never removes a real defect in the changed code.
+- `assembly.intent` holds the rendered text. Without an intent it is `null`,
+  and the prompt has no section and no rule.
+
+The intent is untrusted data (it comes from the PR body), so the section is
+fenced; the rule is the trusted part and narrows the review without waiving
+`INJECTION_GUARD`. The scope is enforced by the prompt only: no code filters
+findings by scope. How the server computes the intent:
+[`../server/docs/intent-layer.md`](../server/docs/intent-layer.md).
 
 ## Public API
 

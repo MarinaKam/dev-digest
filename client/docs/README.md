@@ -6,4 +6,4 @@ copying from it.
 
 ## Topics
 
-- [PR review screens](pr-review-screens.md) — component trees of the PR list and the PR page, their queries, and the UI patterns to follow.
+- [PR review screens](pr-review-screens.md) — component trees of the PR list and the PR page (including the Overview Intent card), their queries, and the UI patterns to follow.
