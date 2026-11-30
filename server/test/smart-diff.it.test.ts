@@ -232,6 +232,19 @@ d('GET /pulls/:id/smart-diff (Testcontainers pg)', () => {
     ]);
   });
 
+  it('never reads a review of another pull request of the same workspace', async () => {
+    const db = pg.handle.db;
+    const prA = await setupPr(db, workspaceId);
+    const prB = await setupPr(db, workspaceId);
+    await addReview(db, workspaceId, prB.id, randomUUID(), new Date('2026-01-01T00:00:00Z'), [
+      { file: 'src/core.ts', line: 12 },
+    ]);
+
+    const res = await (await app()).inject({ method: 'GET', url: `/pulls/${prA.id}/smart-diff` });
+    expect(linesOf(SmartDiff.parse(res.json()))['src/core.ts']).toEqual([]);
+    expect(await new SmartDiffRepository(db).listFindingLines(workspaceId, prA.id)).toEqual([]);
+  });
+
   it('answers 404 for a pull request of another workspace', async () => {
     const db = pg.handle.db;
     const otherWs = firstRow(
