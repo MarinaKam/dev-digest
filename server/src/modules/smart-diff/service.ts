@@ -19,8 +19,8 @@ export class SmartDiffService {
     const pull = await this.repo.findPull(workspaceId, prId);
     if (!pull) throw new NotFoundError('Pull request not found');
     const [files, lines] = await Promise.all([
-      this.repo.listFiles(pull.id),
-      this.repo.listFindingLines(pull.id),
+      this.repo.listFiles(workspaceId, pull.id),
+      this.repo.listFindingLines(workspaceId, pull.id),
     ]);
     return buildSmartDiff(files, findingLinesByPath(lines));
   }

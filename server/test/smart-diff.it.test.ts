@@ -12,6 +12,7 @@ import { loadConfig } from '../src/platform/config.js';
 import { seed } from '../src/db/seed.js';
 import { MockGitHubClient } from '../src/adapters/mocks.js';
 import * as t from '../src/db/schema.js';
+import { SmartDiffRepository } from '../src/modules/smart-diff/repository.js';
 
 const hasDocker = await dockerAvailable();
 const d = hasDocker ? describe : describe.skip;
@@ -69,14 +70,15 @@ async function addReview(
   db: Db,
   workspaceId: string,
   prId: string,
-  agentId: string,
+  agentId: string | null,
   createdAt: Date,
   findings: { file: string; line: number; dismissed?: boolean }[],
+  kind: 'review' | 'summary' = 'review',
 ) {
   const review = firstRow(
     await db
       .insert(t.reviews)
-      .values({ workspaceId, prId, agentId, kind: 'review', createdAt })
+      .values({ workspaceId, prId, agentId, kind, createdAt })
       .returning(),
   );
   await db.insert(t.findings).values(
@@ -173,6 +175,61 @@ d('GET /pulls/:id/smart-diff (Testcontainers pg)', () => {
       'README.md': [],
       'pnpm-lock.yaml': [],
     });
+  });
+
+  it('ignores summary reviews and treats reviews without an agent as one agent', async () => {
+    const db = pg.handle.db;
+    const pr = await setupPr(db, workspaceId);
+
+    await addReview(db, workspaceId, pr.id, null, new Date('2026-01-01T00:00:00Z'), [
+      { file: 'src/core.ts', line: 1 },
+    ]);
+    await addReview(db, workspaceId, pr.id, null, new Date('2026-01-02T00:00:00Z'), [
+      { file: 'src/core.ts', line: 2 },
+    ]);
+    await addReview(
+      db,
+      workspaceId,
+      pr.id,
+      randomUUID(),
+      new Date('2026-01-03T00:00:00Z'),
+      [{ file: 'README.md', line: 9 }],
+      'summary',
+    );
+
+    const res = await (await app()).inject({ method: 'GET', url: `/pulls/${pr.id}/smart-diff` });
+    const lines = linesOf(SmartDiff.parse(res.json()));
+    expect(lines['src/core.ts']).toEqual([2]);
+    expect(lines['README.md']).toEqual([]);
+  });
+
+  it('never reads a review row of another workspace, even one that points at this PR', async () => {
+    const db = pg.handle.db;
+    const pr = await setupPr(db, workspaceId);
+    const otherWs = firstRow(
+      await db.insert(t.workspaces).values({ name: 'smartdiff-foreign' }).returning(),
+    );
+    const agent = randomUUID();
+
+    await addReview(db, workspaceId, pr.id, agent, new Date('2026-01-01T00:00:00Z'), [
+      { file: 'src/core.ts', line: 4 },
+    ]);
+    // Inconsistent row: this PR's id under another workspace, and newer for the
+    // same agent. It must neither add its line nor supersede the real review.
+    await addReview(db, otherWs.id, pr.id, agent, new Date('2026-01-05T00:00:00Z'), [
+      { file: 'src/core.ts', line: 77 },
+    ]);
+
+    const res = await (await app()).inject({ method: 'GET', url: `/pulls/${pr.id}/smart-diff` });
+    expect(linesOf(SmartDiff.parse(res.json()))['src/core.ts']).toEqual([4]);
+
+    // The repository itself returns nothing for the wrong workspace.
+    const repo = new SmartDiffRepository(db);
+    expect(await repo.findPull(otherWs.id, pr.id)).toBeUndefined();
+    expect(await repo.listFiles(otherWs.id, pr.id)).toEqual([]);
+    expect(await repo.listFindingLines(workspaceId, pr.id)).toEqual([
+      { file: 'src/core.ts', startLine: 4 },
+    ]);
   });
 
   it('answers 404 for a pull request of another workspace', async () => {

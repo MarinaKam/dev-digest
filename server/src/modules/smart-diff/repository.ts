@@ -19,7 +19,8 @@ export class SmartDiffRepository {
     return row;
   }
 
-  async listFiles(prId: string): Promise<SmartDiffSourceFile[]> {
+  /** Changed files of the PR; `pr_files` has no workspace column, so the PR row scopes it. */
+  async listFiles(workspaceId: string, prId: string): Promise<SmartDiffSourceFile[]> {
     return this.db
       .select({
         path: t.prFiles.path,
@@ -27,20 +28,27 @@ export class SmartDiffRepository {
         deletions: t.prFiles.deletions,
       })
       .from(t.prFiles)
-      .where(eq(t.prFiles.prId, prId))
+      .innerJoin(t.pullRequests, eq(t.pullRequests.id, t.prFiles.prId))
+      .where(and(eq(t.prFiles.prId, prId), eq(t.pullRequests.workspaceId, workspaceId)))
       .orderBy(asc(t.prFiles.path));
   }
 
   /**
    * Distinct (file, line) of the current findings: those of each agent's latest
-   * review of the PR, not dismissed. A NULL agent id forms one group, as on the
-   * client and in the PR list.
+   * review of the PR in this workspace, not dismissed. A NULL agent id forms one
+   * group, as on the client and in the PR list.
    */
-  async listFindingLines(prId: string): Promise<FindingLine[]> {
+  async listFindingLines(workspaceId: string, prId: string): Promise<FindingLine[]> {
     const latestReviews = this.db
       .selectDistinctOn([t.reviews.agentId], { id: t.reviews.id })
       .from(t.reviews)
-      .where(and(eq(t.reviews.prId, prId), eq(t.reviews.kind, 'review')))
+      .where(
+        and(
+          eq(t.reviews.workspaceId, workspaceId),
+          eq(t.reviews.prId, prId),
+          eq(t.reviews.kind, 'review'),
+        ),
+      )
       .orderBy(t.reviews.agentId, desc(t.reviews.createdAt), desc(t.reviews.id));
 
     return this.db
