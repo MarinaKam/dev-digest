@@ -20,18 +20,28 @@ const config = () => loadConfig({ ...process.env, NODE_ENV: 'test' } as NodeJS.P
 
 type Db = PgFixture['handle']['db'];
 
+/** The first returned row, or a failed test when the insert returned none. */
+function firstRow<T>(rows: T[]): T {
+  const [row] = rows;
+  if (row === undefined) throw new Error('insert returned no row');
+  return row;
+}
+
 let seq = 0;
 async function setupPr(db: Db, workspaceId: string) {
   const name = `smartdiff-${seq++}`;
-  const [repo] = await db
-    .insert(t.repos)
-    .values({ workspaceId, owner: 'smartdiff-org', name, fullName: `smartdiff-org/${name}` })
-    .returning();
-  const [pr] = await db
+  const repo = firstRow(
+    await db
+      .insert(t.repos)
+      .values({ workspaceId, owner: 'smartdiff-org', name, fullName: `smartdiff-org/${name}` })
+      .returning(),
+  );
+  const pr = firstRow(
+    await db
     .insert(t.pullRequests)
     .values({
       workspaceId,
-      repoId: repo!.id,
+      repoId: repo.id,
       number: 900 + seq,
       title: 'smartdiff fixture',
       author: 'smartdiff-author',
@@ -43,15 +53,16 @@ async function setupPr(db: Db, workspaceId: string) {
       filesCount: 5,
       status: 'open',
     })
-    .returning();
+    .returning(),
+  );
   await db.insert(t.prFiles).values([
-    { prId: pr!.id, path: 'src/core.ts', additions: 10, deletions: 2 },
-    { prId: pr!.id, path: 'src/a.test.ts', additions: 5, deletions: 0 },
-    { prId: pr!.id, path: 'tsconfig.json', additions: 1, deletions: 1 },
-    { prId: pr!.id, path: 'README.md', additions: 3, deletions: 0 },
-    { prId: pr!.id, path: 'pnpm-lock.yaml', additions: 40, deletions: 8 },
+    { prId: pr.id, path: 'src/core.ts', additions: 10, deletions: 2 },
+    { prId: pr.id, path: 'src/a.test.ts', additions: 5, deletions: 0 },
+    { prId: pr.id, path: 'tsconfig.json', additions: 1, deletions: 1 },
+    { prId: pr.id, path: 'README.md', additions: 3, deletions: 0 },
+    { prId: pr.id, path: 'pnpm-lock.yaml', additions: 40, deletions: 8 },
   ]);
-  return pr!;
+  return pr;
 }
 
 async function addReview(
@@ -62,13 +73,15 @@ async function addReview(
   createdAt: Date,
   findings: { file: string; line: number; dismissed?: boolean }[],
 ) {
-  const [review] = await db
-    .insert(t.reviews)
-    .values({ workspaceId, prId, agentId, kind: 'review', createdAt })
-    .returning();
+  const review = firstRow(
+    await db
+      .insert(t.reviews)
+      .values({ workspaceId, prId, agentId, kind: 'review', createdAt })
+      .returning(),
+  );
   await db.insert(t.findings).values(
     findings.map((f) => ({
-      reviewId: review!.id,
+      reviewId: review.id,
       file: f.file,
       startLine: f.line,
       endLine: f.line,
@@ -92,8 +105,7 @@ d('GET /pulls/:id/smart-diff (Testcontainers pg)', () => {
   beforeAll(async () => {
     pg = await startPg();
     await seed(pg.handle.db);
-    const [ws] = await pg.handle.db.select().from(t.workspaces);
-    workspaceId = ws!.id;
+    workspaceId = firstRow(await pg.handle.db.select().from(t.workspaces)).id;
   });
   afterAll(async () => {
     await pg?.stop();
@@ -165,8 +177,10 @@ d('GET /pulls/:id/smart-diff (Testcontainers pg)', () => {
 
   it('answers 404 for a pull request of another workspace', async () => {
     const db = pg.handle.db;
-    const [otherWs] = await db.insert(t.workspaces).values({ name: 'smartdiff-other' }).returning();
-    const pr = await setupPr(db, otherWs!.id);
+    const otherWs = firstRow(
+      await db.insert(t.workspaces).values({ name: 'smartdiff-other' }).returning(),
+    );
+    const pr = await setupPr(db, otherWs.id);
 
     const res = await (await app()).inject({ method: 'GET', url: `/pulls/${pr.id}/smart-diff` });
     expect(res.statusCode).toBe(404);

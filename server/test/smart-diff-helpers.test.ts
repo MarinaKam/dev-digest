@@ -35,8 +35,8 @@ describe('buildSmartDiff', () => {
       [file('src/a.ts'), file('src/b.ts')],
       findingLinesByPath([{ file: 'src/a.ts', startLine: 4 }]),
     );
-    const core = diff.groups.find((g) => g.role === 'core')!;
-    expect(core.files.map((f) => f.finding_lines)).toEqual([[4], []]);
+    const core = diff.groups.find((g) => g.role === 'core');
+    expect(core?.files.map((f) => f.finding_lines)).toEqual([[4], []]);
   });
 
   it('passes the SmartDiff contract', () => {
