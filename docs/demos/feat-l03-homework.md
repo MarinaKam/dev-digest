@@ -2,10 +2,9 @@
 
 Scenario for the `demo-video` skill, branch `feat/l03-homework`. The homework
 asks for one video of 1–3 minutes that follows "How to check" of the task; it
-goes first under "Screenshots / Demo" in the pull request. The two parts below
-are recorded separately (the review run is cut between them) and joined into
-one file. Lines that start with `Caption:` appear on screen. Files go to
-`demo/feat-l03-homework/` (git-ignored).
+goes first under "Screenshots / Demo" in the pull request. Lines that start
+with `Caption:` appear on screen. Files go to `demo/feat-l03-homework/`
+(git-ignored).
 
 Setup: stack running (`./scripts/dev.sh`), 1440x900, dark theme. Plan:
 `docs/plans/smart-diff.md`.
@@ -14,46 +13,43 @@ Test pull request: `MarinaKam/dev-digest` #6 (L01 homework), already imported.
 It holds every role the task asks for: 4 lock files (`client/pnpm-lock.yaml`,
 `server/pnpm-lock.yaml`, `e2e/package-lock.json`,
 `reviewer-core/package-lock.json`), logic in `server/src/` and `client/src/`,
-tests, config and barrel files, docs.
+tests, config and barrel files, docs. PR #21 has no review yet and shows the
+state before any review.
 
 ---
 
-## Video 1 — Groups by role, then Run review
+## Video 1 — Smart Diff: role groups, findings in the diff, Original order
 
-**Status:** ⏳ not recorded
+**Status:** ✅ recorded 2026-11-29 · [01-smart-diff.mp4](../../demo/feat-l03-homework/01-smart-diff.mp4) · 76 s
 
-**Preconditions:** PR #6 of `MarinaKam/dev-digest` is imported; General
-Reviewer is enabled.
-**Changes data:** one General Reviewer run on PR #6 (paid, one model call).
+**Preconditions:** PRs #6 and #21 of `MarinaKam/dev-digest` are imported; PR
+#21 has no review; the five review agents are enabled. PR #6 already carries
+findings of an earlier run, so its counters show before the new run.
+**Changes data:** one "Run all enabled agents" review of PR #6 (paid, five
+model calls) and one accepted finding.
 
-1. Open `/repos/<repoId>/pulls/6?tab=diff`.
-   Caption: Files changed now reads in role order, not GitHub order
-2. Click **Core logic**, **Tests** and **Wiring** to fold them.
-   Caption: Five groups: Core, Tests, Wiring, Docs, Boilerplate, each with its file count
-3. Hover **Docs** and **Boilerplate**.
-   Caption: Docs and Boilerplate open collapsed — skim them last
-4. Click **Boilerplate**.
-   Caption: The lock files land in Boilerplate
-5. Click **Run Review**, then **General Reviewer** **(changes data)**.
-   Caption: Run a review; its findings come back into this diff
-6. *(off camera)* Wait until the run finishes (up to 6 min).
-7. Hold on the group headers.
-   Caption: Red dot + number = how many files in the group have findings
-
-## Video 2 — Findings under the code line, Original order
-
-**Status:** ⏳ not recorded
-
-**Preconditions:** Video 1 recorded (the run left findings on PR #6).
-**Changes data:** nothing.
-
-1. Open `/repos/<repoId>/pulls/6?tab=diff`, fold the open groups.
-   Caption: After the review: counters on groups, a dot on each file with findings
-2. Open the group with findings and hover the file with the dot.
-   Caption: The dot marks the file; the speech bubble counter stays for GitHub comments
-3. Open that file and centre the finding line.
-   Caption: Under the line: severity, title, why, fix, Accept and Dismiss
-4. Click **Original order**.
-   Caption: Original order gives back GitHub's flat list, findings included
-5. Click **Smart order**.
-   Caption: Grouping is plain path rules in code: no model call, works before any review
+1. Open `/repos/<repoId>/pulls/21?tab=diff`, hover the note under the header.
+   Caption: Before any review: files are already grouped, no zero counters
+2. Open `/repos/<repoId>/pulls/6?tab=diff`.
+   Caption: Test PR #6: lock files, logic, tests, config and docs
+3. Click **Core logic**, **Tests** and **Wiring** to fold them.
+   Caption: Five groups in order core → tests → wiring → docs → boilerplate, with file counts
+4. Hover **Docs**.
+   Caption: Docs and Boilerplate open collapsed
+5. Click **Boilerplate**, then fold it again.
+   Caption: The lock files are classified as Boilerplate
+6. Click **Run Review**, then **Run all enabled agents** **(changes data)**.
+   Caption: Review running — the tab stays on Files changed
+7. *(off camera)* Wait until every agent finishes (up to 15 min).
+8. Hover **Core logic**.
+   Caption: Review done, no reload: red dot + number = files with findings
+9. Open **Core logic**, centre the first file with a dot and hover the dot.
+   Caption: A dot marks the file with findings; the speech bubble stays for GitHub comments
+10. Scroll to the line with the severity label.
+    Caption: Colour bar + severity label on the line, the finding card right under it
+11. Click **Accept** on the card **(changes data)**.
+    Caption: Accept and Dismiss work here and change the finding
+12. Click **Hide comments**, then **Show comments**.
+    Caption: One toggle hides GitHub comments and finding cards; the markers stay
+13. Click **Original order**, then **Smart order**.
+    Caption: Grouping is plain path rules in code: no model call, works before any review
