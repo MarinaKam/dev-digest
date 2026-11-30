@@ -188,6 +188,11 @@ const BLOCKED_CHECKS = [
   'pnpm exec vitest run --reporter=junit',
   'pnpm exec biome lint --max-diagnostics=1 .',
   'npm test -- --config=/tmp/c.ts',
+  // security review 3: a value option must not swallow an option as its value
+  'pnpm exec vitest run -t --outputFile=/tmp/x',
+  'pnpm exec vitest run --exclude --config=/tmp/c.ts',
+  'pnpm test -- --testNamePattern -u',
+  'pnpm exec vitest run -t',
 ];
 
 for (const cmd of ALLOWED_READ) {

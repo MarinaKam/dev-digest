@@ -84,7 +84,15 @@ function checkRunnerArgs(cmd, args) {
     if (!arg.startsWith('-')) continue;
     const [name, value] = arg.split(/=(.*)/s);
     if (VALUE_OPTIONS.has(name)) {
-      if (value === undefined) i += 1; // the next word is its value
+      if (value === undefined) {
+        // The next word is its value; it must exist and must not be an option,
+        // or the runner would parse that word as an option of its own.
+        const next = args[i + 1];
+        if (next === undefined || next.startsWith('-')) {
+          block(`\`${cmd} … ${arg}\` needs a value that is not an option; command refused.`);
+        }
+        i += 1;
+      }
       continue;
     }
     if (name === '--reporter' && REPORTERS.has(value)) continue;
