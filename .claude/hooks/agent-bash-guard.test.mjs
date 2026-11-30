@@ -22,7 +22,7 @@ const ALLOWED_READ = [
   'git blame -L 10,20 server/AGENTS.md',
   'git show HEAD --stat',
   'git diff main...HEAD -- client',
-  'rg -n "foo" server/src | head -20',
+  'grep -rn "foo" server/src | head -20',
   'ls -la 2>/dev/null',
   'find . -name "*.md" -not -path "./node_modules/*"',
   'cat package.json | jq .name',
@@ -38,6 +38,10 @@ const ALLOWED_CHECKS = [
   'cd client && pnpm test',
   'cd reviewer-core && npm run typecheck && npm test',
   'pnpm exec biome lint ../.claude/hooks/agent-bash-guard.mjs',
+  'cd server && pnpm test -- -t "intent" test/intent.test.ts',
+  'npm test -- --reporter=dot',
+  'pnpm exec vitest run -t intent --exclude="**/*.it.test.ts"',
+  'npm run test -- --testNamePattern=prompt',
 ];
 
 // The original bypass and its siblings: each one would write a file or run an
@@ -117,6 +121,16 @@ const BLOCKED_ANY_PROFILE = [
   'git diff --output-x=/tmp/x',
   'sort --output-file=out a',
   'rg --pre-x=sh foo',
+  // security review 2: brace/glob expansion, output operands, rg program options
+  'find . {-delete,-name}',
+  'find . -name x {-delete,}',
+  'git diff --{output,stat}=/tmp/x',
+  'ls ~/.ssh',
+  'cat *.md',
+  'ls [a-z]*',
+  'uniq in.txt out.txt',
+  'rg --hostname-bin=/tmp/x foo',
+  'rg -n foo',
 ];
 
 const BLOCKED_CHECKS = [
@@ -154,6 +168,26 @@ const BLOCKED_CHECKS = [
   'pnpm exec vitest run --root.x=/tmp',
   'pnpm exec biome lint --write-all .',
   'npm test -- --outputFile.junit=/tmp/x',
+  // security review 2: config flags of the package manager, other spellings
+  'npm test --node-options=--require=/tmp/x.js',
+  'npm run test --script-shell=/tmp/sh',
+  'npm test --prefix=/tmp',
+  'npm test --userconfig=/tmp/npmrc',
+  'pnpm test --config.script-shell=/tmp/sh',
+  'pnpm run typecheck --filter=x',
+  'pnpm test -t name',
+  'pnpm exec vitest run --output-file=/tmp/x',
+  'pnpm exec vitest run --output-file.junit=/tmp/x',
+  'pnpm exec vitest run --OUTPUTFILE=/tmp/x',
+  'pnpm exec vitest run --workspace=/tmp/w.ts',
+  'pnpm exec vitest run --project=x',
+  'pnpm exec vitest run --dir=/tmp',
+  'pnpm exec vitest run --ui',
+  'pnpm exec vitest run --api',
+  'pnpm exec vitest run --clearCache',
+  'pnpm exec vitest run --reporter=junit',
+  'pnpm exec biome lint --max-diagnostics=1 .',
+  'npm test -- --config=/tmp/c.ts',
 ];
 
 for (const cmd of ALLOWED_READ) {

@@ -54,9 +54,9 @@ a commit (`<sha> <subject>`) or a URL; what it did not find goes into
 
 **Permissions.** No Write/Edit/NotebookEdit; `Agent` and `Skill` are denied, so
 it cannot run deep-research or spawn agents. Bash is allowed for reading
-(`git log/blame/show`, `ls`, `rg`, `find`); writes through the shell are
-forbidden by the prompt only — the project hook blocks `rm`/`mv`/`cp`/`mkdir`
-and installs, not redirects. `maxTurns: 30`.
+(`git log/blame/show`, `ls`, `grep`, `find`); every Bash call goes through the
+`agent-bash-guard.mjs` allowlist (profile `read`), which refuses writes,
+redirects, expansions and other programs. `maxTurns: 30`.
 
 **Based on:**
 - [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — tool allowlist / denylist, `maxTurns`, nesting on by default
@@ -192,9 +192,9 @@ not a met requirement. Integration tests (Docker) run only when the caller asks.
 correctly; it does not review style.
 
 **Permissions.** No `Edit`, `Write` or `NotebookEdit`; `Agent` and `Skill` are
-denied. Bash is allowed to run `git diff/log/show`, `rg` and the package checks,
-so read-only is a **prompt rule** here, as for `researcher`: the project hook
-does not stop redirects. A strictly read-only agent would need no Bash (see
+denied. Bash is allowed to run `git diff/log/show`, `grep` and the package checks,
+through the `agent-bash-guard.mjs` allowlist (profile `checks`). The checks run
+project code, so a strictly read-only agent would need no Bash (see
 `architecture-reviewer`).
 
 **Based on:**
@@ -246,7 +246,7 @@ rule only. `Agent` is limited by rule to `researcher`.
 | Letting several agents change the same file at once without a worktree or other isolation | Non-overlapping `Owned paths` per task; hotspot files (`container.ts`, `modules/index.ts`, `mocks.ts`, shared contracts + mirror, i18n) have one owner task (`planner` Hard rules). |
 | Sending the full diff to the intent classifier and again to the main review | Intent Layer: the classifier gets file paths and hunk headers only, never change bodies (`docs/plans/intent-layer.md`). |
 | Hiding a critical finding only because it is outside the PR scope | The reviewer prompt keeps one signal for a serious out-of-scope problem; `reviewer-core` `INJECTION_GUARD` says intent never turns a real defect into zero findings. |
-| Relying on a text rule where a deterministic hook, schema or permission boundary is needed | Read-only is a tool allowlist, not a prompt line. `Write`/`Edit` of `planner`, `test-writer` and `doc-writer` are limited by the `agent-path-guard.mjs` hook. Bash of `researcher` and `doc-writer` (profile `read`) and of `planner`, `plan-verifier` and `test-writer` (profile `checks`) goes through the `agent-bash-guard.mjs` allowlist hook: no `$`, backticks, redirection, `;`, subshells; only listed commands; write-capable options (`git --output`, `find -delete`, `sort -o`, `rg --pre`, `vitest -u/-c`, `biome --write`, abbreviations and clustered short flags included) are refused; 200 tests in `agent-bash-guard.test.mjs`. Remaining gap: a test runner executes project code with full rights (test-writer's own tests could write files); only an OS sandbox closes that. |
+| Relying on a text rule where a deterministic hook, schema or permission boundary is needed | Read-only is a tool allowlist, not a prompt line. `Write`/`Edit` of `planner`, `test-writer` and `doc-writer` are limited by the `agent-path-guard.mjs` hook. Bash of `researcher` and `doc-writer` (profile `read`) and of `planner`, `plan-verifier` and `test-writer` (profile `checks`) goes through the `agent-bash-guard.mjs` allowlist hook: no `$`, backticks, redirection, `;`, subshells; no unquoted brace, glob or tilde expansion; only listed commands (no `uniq`, `rg`, `sed`, `awk`, `xargs`, interpreters); write-capable options of listed commands (`git --output`, `find -delete`, `sort -o`, abbreviations and clustered short flags included) are refused; test-runner arguments are an allowlist after `--` (`--exclude`, `-t`, `--reporter=default|verbose|dot`), so package-manager config flags (`--node-options`, `--script-shell`, `--config.*`) never pass; 266 tests in `agent-bash-guard.test.mjs`. Remaining gap: a test runner executes project code with full rights (test-writer's own tests could write files); only an OS sandbox closes that. |
 
 ## Adding a new agent
 

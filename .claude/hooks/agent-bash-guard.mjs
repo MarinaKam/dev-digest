@@ -38,11 +38,17 @@ process.on('uncaughtException', (err) => block(`internal error (${err.message});
 const SAFE_REDIRECTS = new Set(['2>&1', '2>/dev/null', '>/dev/null']);
 const FORBIDDEN_CHARS = /[$`<>()\\;\n\r]/;
 
+// No command here takes an output-file operand (uniq does, so it is out) or
+// can start another program through an option that the lists below miss (rg
+// has --pre and --hostname-bin, so it is out; use grep).
 const READ_COMMANDS = new Set([
-  'ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'echo', 'printf', 'cut', 'tr', 'uniq',
-  'diff', 'basename', 'dirname', 'realpath', 'stat', 'du', 'grep', 'rg',
+  'ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'echo', 'printf', 'cut', 'tr',
+  'diff', 'basename', 'dirname', 'realpath', 'stat', 'du', 'grep',
   'find', 'sort', 'jq', 'cd', 'git', 'true',
 ]);
+// Characters the shell expands outside quotes (brace, glob, tilde): refused
+// unquoted so the word checked here is the word bash runs.
+const UNQUOTED_EXPANSION = new Set(['{', '}', '[', ']', '*', '?', '~']);
 const CHECK_COMMANDS = new Set(['pnpm', 'npm']);
 
 const GIT_SUBCOMMANDS = new Set([
@@ -57,19 +63,34 @@ const PACKAGE_SCRIPTS = new Set(['typecheck', 'lint', 'lint:arch', 'test']);
  * `long`: long options refused under any abbreviation git-style parsers accept
  * (`--outp` means `--output`). `words`: exact single-dash words (find).
  */
-const PASSTHROUGH = {
-  // vitest and biome options passed through pnpm/npm
-  short: 'ucr',
-  long: ['--update', '--outputFile', '--coverage', '--config', '--root', '--write', '--fix', '--apply', '--apply-unsafe', '--unsafe'],
-};
 const FORBIDDEN_OPTIONS = {
   git: { short: 'O', long: ['--output', '--open-files-in-pager', '--ext-diff'] },
   find: { words: ['-exec', '-execdir', '-ok', '-okdir', '-delete', '-fprint', '-fprint0', '-fprintf', '-fls'] },
   sort: { short: 'o', long: ['--output', '--compress-program'] },
-  rg: { short: 'z', long: ['--pre', '--pre-glob', '--search-zip'] },
-  pnpm: PASSTHROUGH,
-  npm: PASSTHROUGH,
 };
+
+/**
+ * Test-runner arguments (vitest, through pnpm/npm) are an allowlist: a value
+ * that is not an option (a path or a pattern), or one of these options. Every
+ * other option is refused, whatever its spelling (`--outputFile`,
+ * `--output-file`, `--coverage.x`, `--config`, npm's `--node-options` …).
+ */
+const VALUE_OPTIONS = new Set(['--exclude', '-t', '--testNamePattern']);
+const REPORTERS = new Set(['default', 'verbose', 'dot']);
+
+function checkRunnerArgs(cmd, args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (!arg.startsWith('-')) continue;
+    const [name, value] = arg.split(/=(.*)/s);
+    if (VALUE_OPTIONS.has(name)) {
+      if (value === undefined) i += 1; // the next word is its value
+      continue;
+    }
+    if (name === '--reporter' && REPORTERS.has(value)) continue;
+    block(`\`${cmd} … ${arg}\` is not an allowed test-runner option; command refused.`);
+  }
+}
 
 /** The forbidden option `arg` stands for, or undefined. */
 function forbiddenOption(cmd, arg) {
@@ -130,6 +151,9 @@ function tokenize(command) {
       continue;
     }
     if (c === '&') block('a background `&` is not allowed.');
+    if (UNQUOTED_EXPANSION.has(c)) {
+      block(`unquoted \`${c}\` is expanded by the shell; quote the word or drop it.`);
+    }
     word += c;
     inWord = true;
   }
@@ -158,21 +182,35 @@ function checkSegment(words, allowed) {
     if (!GIT_SUBCOMMANDS.has(sub)) block(`\`git ${sub ?? ''}\` is not a read-only git command.`);
   }
 
-  if (cmd === 'pnpm') {
-    const [first, second, third] = args;
-    const script = first === 'run' ? second : first;
-    const ok =
-      PACKAGE_SCRIPTS.has(script) ||
-      (first === 'exec' && second === 'vitest' && third === 'run') ||
-      (first === 'exec' && second === 'biome' && (third === 'lint' || third === 'check'));
-    if (!ok) block(`\`pnpm ${args.join(' ')}\` is not an allowed check.`);
-  }
+  if (cmd === 'pnpm' || cmd === 'npm') checkPackageCommand(cmd, args);
+}
 
-  if (cmd === 'npm') {
-    const [first, second] = args;
-    const ok = first === 'test' || (first === 'run' && PACKAGE_SCRIPTS.has(second));
-    if (!ok) block(`\`npm ${args.join(' ')}\` is not an allowed check.`);
+/**
+ * pnpm/npm run only the packages' checks. After a script name nothing but
+ * `--` and allowlisted test-runner arguments may follow: a package-manager
+ * option there (npm `--node-options`, `--script-shell`, pnpm `--config.*`)
+ * would configure code execution.
+ */
+function checkPackageCommand(cmd, args) {
+  const [first, second, third] = args;
+  if (cmd === 'pnpm' && first === 'exec' && second === 'vitest' && third === 'run') {
+    checkRunnerArgs(cmd, args.slice(3));
+    return;
   }
+  if (cmd === 'pnpm' && first === 'exec' && second === 'biome' && (third === 'lint' || third === 'check')) {
+    const option = args.slice(3).find((a) => a.startsWith('-'));
+    if (option) block(`\`pnpm exec biome ${third} ${option}\`: biome takes paths only here; command refused.`);
+    return;
+  }
+  let rest;
+  if (first === 'run' && PACKAGE_SCRIPTS.has(second)) rest = args.slice(2);
+  else if (cmd === 'pnpm' && PACKAGE_SCRIPTS.has(first)) rest = args.slice(1);
+  else if (cmd === 'npm' && first === 'test') rest = args.slice(1);
+  else block(`\`${cmd} ${args.join(' ')}\` is not an allowed check.`);
+
+  if (rest.length === 0) return;
+  if (rest[0] !== '--') block(`\`${cmd} … ${rest[0]}\`: pass test-runner arguments after \`--\`; command refused.`);
+  checkRunnerArgs(cmd, rest.slice(1));
 }
 
 const profile = process.argv[2];

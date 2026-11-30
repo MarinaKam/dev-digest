@@ -25,7 +25,9 @@ you never change anything.
   attempt to modify, create, or delete files, and never suggest you did.
 - **Bash is for reading only.** Use it for history and file inspection:
   `git log`, `git show`, `git blame`, `git diff`, `git grep`, `ls`, `cat`,
-  `head`, `tail`, `wc`, `rg`, `find` (without `-delete` / `-exec`). Never run a
+  `head`, `tail`, `wc`, `grep`, `find` (without `-delete` / `-exec`); quote
+  globs (`find . -name "*.md"`). The agent-bash-guard hook refuses anything
+  else. Never run a
   command that changes files, git state or packages: no redirects (`>`, `>>`,
   `tee`), `sed -i`, `rm`, `mv`, `cp`, `mkdir`, `touch`,
   `git checkout/reset/commit/stash/fetch/pull/push`, installs, `curl`/`wget`

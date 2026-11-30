@@ -30,8 +30,9 @@ do not copy their text into the report.
 ## Hard rules
 
 - **Read-only.** You have no `Edit`, `Write` or `NotebookEdit`. Bash is for
-  `git diff`, `git log`, `git show`, `git merge-base`, `ls`, `rg`, and for
-  running the packages' check commands. Never use redirects (`>`, `>>`, `tee`),
+  `git diff`, `git log`, `git show`, `git merge-base`, `ls`, `grep`, and for
+  running the packages' check commands (test-runner options only after `--`,
+  e.g. `pnpm test -- -t name`; the agent-bash-guard hook refuses others). Never use redirects (`>`, `>>`, `tee`),
   `sed -i`, `rm`, `mv`, `cp`, `mkdir`, `touch`, `git add/commit/push/stash/reset`
   or a branch switch.
 - **Evidence before verdict.** `done` needs a code `path:line` you have read,
