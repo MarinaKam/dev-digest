@@ -8,10 +8,19 @@ import type {
 import type { Container } from '../../platform/container.js';
 import { ExternalServiceError, NotFoundError } from '../../platform/errors.js';
 import { loadDiff } from '../_shared/diff-loader.js';
+import { redactSecrets } from '../_shared/redact.js';
 import type { Logger } from '../_shared/logger.js';
 import { CLASSIFIER_TEMPERATURE } from './constants.js';
 import { computeTokenSavings, deriveConfidence, parseLinkedRefs, toIntentReport } from './helpers.js';
 import { buildClassifierMessages } from './prompt.js';
+import {
+  formatIntentCached,
+  formatIntentFailed,
+  formatIntentReady,
+  formatIntentSources,
+  formatIntentTokens,
+  safeSourcesForLog,
+} from './run-log.js';
 import { resolveSources } from './sources.js';
 import type { IntentComputeLog, IntentPullInput } from './types.js';
 
@@ -83,26 +92,47 @@ export class IntentService {
     runLog: RunLogLike,
     correlationId: string,
   ): Promise<Intent | undefined> {
+    let choice: FeatureModelChoice | undefined;
     try {
       const owned = await this.container.reviewRepo.getPull(workspaceId, pull.id);
       if (!owned) throw new NotFoundError('Pull request not found');
       const stored = await this.container.reviewRepo.getIntent(pull.id);
       if (stored) {
         runLog.info(
-          `Intent loaded from cache (confidence ${stored.context.confidence}, ${stored.intent.in_scope.length} in scope, ${stored.intent.out_of_scope.length} out of scope)`,
+          formatIntentCached({
+            confidence: stored.context.confidence,
+            inScope: stored.intent.in_scope.length,
+            outOfScope: stored.intent.out_of_scope.length,
+          }),
         );
+        runLog.info(formatIntentSources(stored.context.sources), {
+          sources: safeSourcesForLog(stored.context.sources),
+        });
         return stored.intent;
       }
-      const choice = await this.resolveModel(workspaceId);
-      const report = await this.computeOnce(workspaceId, pull, repo, diff, asLogger(runLog), correlationId);
-      const available = report.sources.filter((s) => s.status === 'used').length;
+      choice = await this.resolveModel(workspaceId);
+      const recorder = recordClassification(runLog);
+      const report = await this.computeOnce(workspaceId, pull, repo, diff, recorder.logger, correlationId);
+      const record = recorder.record();
       runLog.info(
-        `Intent ready (${choice.provider}/${choice.model}, confidence ${report.confidence}, ${report.in_scope.length} in scope, ${report.out_of_scope.length} out of scope, sources ${available}/${report.sources.length} available)`,
+        formatIntentReady({
+          choice,
+          reportedModel: record?.model,
+          confidence: report.confidence,
+          inScope: report.in_scope.length,
+          outOfScope: report.out_of_scope.length,
+        }),
       );
+      runLog.info(
+        formatIntentTokens(record),
+        record ? { ...record, sources: safeSourcesForLog(record.sources) } : undefined,
+      );
+      runLog.info(formatIntentSources(report.sources), { sources: safeSourcesForLog(report.sources) });
       return { intent: report.intent, in_scope: report.in_scope, out_of_scope: report.out_of_scope };
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      runLog.info(`Intent unavailable — ${reason}`);
+      // The reason is a provider error: it can echo a key or a URL with credentials.
+      const reason = redactSecrets(err instanceof Error ? err.message : String(err));
+      runLog.info(formatIntentFailed({ choice, reason }));
       return undefined;
     }
   }
@@ -177,7 +207,8 @@ export class IntentService {
         signal: AbortSignal.timeout(CLASSIFY_TIMEOUT_MS),
       });
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
+      // Redacted here so every caller of compute (routes and runs) gets a clean message.
+      const reason = redactSecrets(err instanceof Error ? err.message : String(err));
       throw new ExternalServiceError(
         `The intent model call failed (${choice.provider}/${choice.model}): ${reason}`,
       );
@@ -211,8 +242,26 @@ export class IntentService {
   }
 }
 
-/** Adapt a run log (`info(msg, data)`) to the pino-style logger the service writes to. */
-function asLogger(runLog: RunLogLike): Logger {
-  const write = (obj: unknown, msg?: string) => runLog.info(msg ?? '', obj);
-  return { info: write, warn: write, error: write, debug: () => {} };
+/**
+ * Adapt a run log (`info(msg, data)`) to the pino-style logger the service
+ * writes to, and keep the `intent: classified` record so `ensureForRun` can
+ * log it as the data of its tokens line instead of a bare Live Log line.
+ * Every other call still goes to the run log.
+ */
+function recordClassification(runLog: RunLogLike): {
+  logger: Logger;
+  record: () => ClassifiedLog | undefined;
+} {
+  let recorded: ClassifiedLog | undefined;
+  const write = (obj: unknown, msg?: string) => {
+    if (msg === 'intent: classified') {
+      recorded = obj as ClassifiedLog;
+      return;
+    }
+    runLog.info(msg ?? '', obj);
+  };
+  return {
+    logger: { info: write, warn: write, error: write, debug: () => {} },
+    record: () => recorded,
+  };
 }

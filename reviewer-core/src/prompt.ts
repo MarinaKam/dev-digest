@@ -70,9 +70,10 @@ export interface PromptSkill {
  * Make every opening or closing `<skill>` and `<untrusted>` tag inert, so skill
  * text can neither end its own block nor forge a data block of the request.
  */
-function neutraliseSkillTags(text: string): string {
-  return text.replace(/<\s*(\/?)\s*(skill|untrusted)\b/gi, (_match, slash: string, tag: string) =>
-    slash ? `<\\/${tag}` : `<\\${tag}`,
+function neutraliseSkillTags(text: string, tags: 'skill' | 'skill|untrusted' = 'skill|untrusted'): string {
+  return text.replace(
+    new RegExp(`<\\s*(\\/?)\\s*(${tags})\\b`, 'gi'),
+    (_match, slash: string, tag: string) => (slash ? `<\\/${tag}` : `<\\${tag}`),
   );
 }
 
@@ -233,7 +234,10 @@ export function assemblePrompt(parts: PromptParts, measure: PromptMeasure = {}):
     userSections.push(text);
     sections.push(describeSection(name, source, text, measure));
   };
-  if (parts.task) addSection('task', 'pr', parts.task);
+  // The task line is trusted text that may embed `wrapUntrusted` blocks (PR title,
+  // author), so only `<skill` tags are neutralised here: an `<untrusted>` wrapper
+  // the caller built must survive, while nothing in the line can forge a skill.
+  if (parts.task) addSection('task', 'pr', neutraliseSkillTags(parts.task, 'skill'));
   if (prDescription) {
     addSection('pr-description', 'pr', `## PR description\n${wrapUntrusted('pr-description', prDescription)}`);
   }

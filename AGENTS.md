@@ -62,6 +62,8 @@ not done until they pass; quote the output, do not summarise it.
 - A hook in `.claude/settings.json` (`scripts/check-gate.sh` of the skill) blocks `git push`, `gh pr create` and
   `gh pr merge` until that verdict is a pass. One critical finding blocks. A
   change that touches only `*.md` files passes without a review.
+- The PR description includes the "Cost of this PR" section printed by
+  `node .claude/skills/pr-self-review/scripts/pr-cost.mjs`, so reviewers see what the change cost.
 - Which folder goes to which reviewer, which files are skipped, and which
   folders must stay identical copies is in `.claude/pr-self-review.config.json`.
   Change that file when a package is added; do not work around the gate.

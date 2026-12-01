@@ -3,12 +3,13 @@
 import { useTranslations } from "next-intl";
 import { Button, SectionLabel } from "@devdigest/ui";
 import { OrderToggle } from "../OrderToggle";
+import type { diffTotals } from "../helpers";
 import { s } from "./styles";
 
+type DiffTotals = ReturnType<typeof diffTotals>;
+
 interface DiffTabHeaderProps {
-  count: number;
-  additions: number;
-  deletions: number;
+  totals: DiffTotals;
   smart: boolean;
   onChangeOrder: (smart: boolean) => void;
   /** Comments + current findings; the hide/show button shows only when > 0. */
@@ -19,9 +20,7 @@ interface DiffTabHeaderProps {
 }
 
 export function DiffTabHeader({
-  count,
-  additions,
-  deletions,
+  totals,
   smart,
   onChangeOrder,
   markerCount,
@@ -35,12 +34,12 @@ export function DiffTabHeader({
       <SectionLabel icon="Code">{t("smartDiff.title")}</SectionLabel>
       <div style={s.row}>
         <span style={s.summary}>
-          {t("smartDiff.summary", { count })} ·{" "}
+          {t("smartDiff.summary", { count: totals.count })} ·{" "}
           <span className="mono" style={s.add}>
-            +{additions}
+            +{totals.additions}
           </span>{" "}
           <span className="mono" style={s.del}>
-            −{deletions}
+            −{totals.deletions}
           </span>
         </span>
         <div style={s.right}>

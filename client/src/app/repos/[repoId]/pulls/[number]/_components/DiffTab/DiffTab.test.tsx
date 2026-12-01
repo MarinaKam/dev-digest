@@ -69,30 +69,20 @@ function withFindings() {
   renderTab();
 }
 
-function groupSection(label: string): HTMLElement {
-  const section = screen.getByText(label).closest("section");
-  if (!section) throw new Error(`no group section for ${label}`);
-  return section;
+const GROUP_LABEL = /^(Core logic|Tests|Wiring|Docs|Boilerplate)$/;
+
+function groupRegion(label: string): HTMLElement {
+  return screen.getByRole("region", { name: label });
 }
 
+/** The group header: the button that opens and closes the group. */
 function groupButton(label: string): HTMLElement {
-  const button = screen.getByText(label).closest("button");
-  if (!button) throw new Error(`no group header for ${label}`);
-  return button;
+  return within(groupRegion(label)).getByRole("button", { name: new RegExp(`^${label}`) });
 }
 
-/** The row of a code line, found by its text. */
-function lineRow(text: string): HTMLElement {
-  const row = screen.getByText(text).parentElement;
-  if (!row) throw new Error(`no row for ${text}`);
-  return row;
-}
-
-/** The element rendered directly under a code line: where the inline cards go. */
-function under(row: HTMLElement): HTMLElement {
-  const next = row.nextElementSibling;
-  if (!(next instanceof HTMLElement)) throw new Error("nothing under the line");
-  return next;
+/** The inline findings under one code line, by the line number. */
+function lineFindings(line: number): HTMLElement {
+  return screen.getByRole("region", { name: `Findings on line ${line}` });
 }
 
 beforeEach(() => {
@@ -109,10 +99,12 @@ describe("DiffTab Smart Diff groups", () => {
     h.smartDiff = smartDiff([]);
     renderTab();
 
-    const labels = screen.getAllByText(/^(Core logic|Tests|Wiring|Docs|Boilerplate)$/).map((n) => n.textContent);
-    expect(labels).toEqual(["Core logic", "Tests", "Wiring", "Docs", "Boilerplate"]);
-    expect(within(groupSection("Core logic")).getByText("2 files")).toBeInTheDocument();
-    expect(within(groupSection("Boilerplate")).getByText("1 files")).toBeInTheDocument();
+    const regions = screen.getAllByRole("region");
+    expect(regions).toHaveLength(5);
+    const names = regions.map((r) => within(r).getByText(GROUP_LABEL).textContent);
+    expect(names).toEqual(["Core logic", "Tests", "Wiring", "Docs", "Boilerplate"]);
+    expect(within(groupRegion("Core logic")).getByText("2 files")).toBeInTheDocument();
+    expect(within(groupRegion("Boilerplate")).getByText("1 files")).toBeInTheDocument();
     for (const label of ["Core logic", "Tests", "Wiring"]) {
       expect(groupButton(label)).toHaveAttribute("aria-expanded", "true");
     }
@@ -125,14 +117,14 @@ describe("DiffTab Smart Diff groups", () => {
     fireEvent.click(groupButton("Boilerplate"));
 
     expect(groupButton("Boilerplate")).toHaveAttribute("aria-expanded", "true");
-    expect(within(groupSection("Boilerplate")).getByText("pnpm-lock.yaml")).toBeInTheDocument();
+    expect(within(groupRegion("Boilerplate")).getByText("pnpm-lock.yaml")).toBeInTheDocument();
   });
 
   it("dims an empty group as '0 files' and does not let it open", () => {
     h.smartDiff = makeSmartDiff({ core: FILES.map((f) => makeSmartFile(f.path)) });
     renderTab();
 
-    expect(within(groupSection("Wiring")).getByText("0 files")).toBeInTheDocument();
+    expect(within(groupRegion("Wiring")).getByText("0 files")).toBeInTheDocument();
     expect(groupButton("Wiring")).toBeDisabled();
     expect(groupButton("Wiring")).toHaveAttribute("aria-expanded", "false");
   });
@@ -142,37 +134,37 @@ describe("DiffTab findings in the diff", () => {
   it("counts flagged files in the group header, marks the file, and puts each card right under its line", () => {
     withFindings();
 
-    const flag = within(groupSection("Core logic")).getByRole("img", { name: "1 files with findings" });
+    const flag = within(groupRegion("Core logic")).getByRole("img", { name: "1 files with findings" });
     expect(flag).toHaveTextContent(/^1$/); // two findings in one file: 1 file, not 2 or 3
     expect(screen.getAllByRole("img", { name: /files with findings/ })).toHaveLength(1);
-    const dots = screen.getAllByRole("img", { name: "Has findings" });
-    expect(dots).toHaveLength(1);
-    expect(dots[0]?.closest("button")).toHaveTextContent("src/retry.ts");
+    expect(screen.getAllByRole("img", { name: "Has findings" })).toHaveLength(1);
+    const retryFile = within(groupRegion("Core logic")).getByRole("button", { name: /^src\/retry\.ts/, expanded: true });
+    expect(within(retryFile).getByRole("img", { name: "Has findings" })).toBeInTheDocument();
     expect(screen.queryByText(/hasn't been run yet/)).not.toBeInTheDocument();
 
-    const blockerRow = lineRow("const retries = 3;");
-    expect(within(blockerRow).getByText("blocker")).toBeInTheDocument();
-    expect(within(under(blockerRow)).getByText("Hardcoded retry key")).toBeInTheDocument();
-    const warningRow = lineRow("const key = 1;");
-    expect(within(warningRow).getByText("warning")).toBeInTheDocument();
-    expect(within(warningRow).queryByText("blocker")).not.toBeInTheDocument();
-    expect(within(under(warningRow)).getByText("Unbounded retry count")).toBeInTheDocument();
+    // Each card sits in the findings region of its own line, not of the neighbour.
+    expect(within(lineFindings(11)).getByText("Hardcoded retry key")).toBeInTheDocument();
+    expect(within(lineFindings(11)).queryByText("Unbounded retry count")).not.toBeInTheDocument();
+    expect(within(lineFindings(12)).getByText("Unbounded retry count")).toBeInTheDocument();
+    expect(within(lineFindings(12)).queryByText("Hardcoded retry key")).not.toBeInTheDocument();
+    // One marker label per flagged line: the blocker on line 11, the warning on line 12.
+    expect(screen.getAllByText("blocker")).toHaveLength(1);
+    expect(screen.getAllByText("warning")).toHaveLength(1);
   });
 
   it("lists a finding whose line is not in the patch under 'Findings outside the diff', not under a line", () => {
     withFindings();
 
-    const outside = screen.getByText("Findings outside the diff").parentElement;
-    if (!outside) throw new Error("no outside block");
+    const outside = screen.getByRole("region", { name: "Findings outside the diff" });
     expect(within(outside).getByText("Stale constant")).toBeInTheDocument();
     expect(within(outside).queryByText("Hardcoded retry key")).not.toBeInTheDocument();
-    expect(within(under(lineRow("const retries = 3;"))).queryByText("Stale constant")).not.toBeInTheDocument();
+    expect(within(lineFindings(11)).queryByText("Stale constant")).not.toBeInTheDocument();
   });
 
   it("sends accept for the finding under the line with its id and the PR id", () => {
     withFindings();
 
-    fireEvent.click(within(under(lineRow("const retries = 3;"))).getByText("Accept"));
+    fireEvent.click(within(lineFindings(11)).getByText("Accept"));
 
     expect(h.mutate).toHaveBeenCalledTimes(1);
     expect(h.mutate).toHaveBeenCalledWith({ findingId: "f-blocker", action: "accept", prId: "pr-1" });
@@ -184,13 +176,15 @@ describe("DiffTab findings in the diff", () => {
     fireEvent.click(screen.getByText("Hide comments (3)"));
 
     expect(screen.queryByText("Hardcoded retry key")).not.toBeInTheDocument();
-    expect(screen.queryByText("Findings outside the diff")).not.toBeInTheDocument();
-    expect(within(lineRow("const retries = 3;")).getByText("blocker")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Findings outside the diff" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Findings on line/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText("blocker")).toHaveLength(1);
+    expect(screen.getAllByText("warning")).toHaveLength(1);
     expect(screen.getAllByRole("img", { name: "Has findings" })).toHaveLength(1);
 
     fireEvent.click(screen.getByText("Show comments (3)"));
 
-    expect(screen.getByText("Hardcoded retry key")).toBeInTheDocument();
+    expect(within(lineFindings(11)).getByText("Hardcoded retry key")).toBeInTheDocument();
   });
 });
 
@@ -207,7 +201,7 @@ describe("DiffTab file order", () => {
     h.order = "original";
     renderTab();
 
-    expect(screen.queryByText("Core logic")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Core logic" })).not.toBeInTheDocument();
     const paths = screen
       .getAllByText(/^(README\.md|src\/retry\.ts|pnpm-lock\.yaml|src\/index\.ts|src\/util\.ts|test\/retry\.test\.ts)$/)
       .map((n) => n.textContent);

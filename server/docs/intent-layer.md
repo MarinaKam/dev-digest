@@ -154,16 +154,32 @@ into each `reviewPullRequest` call as `intent` (only when defined). The call goe
 through the container getter `container.intent`, which builds `IntentService`
 lazily, because `lint:arch` forbids one module importing another.
 
-`ensureForRun` writes one Live Log line and never throws:
+`ensureForRun` never throws. The lines come from the pure formatters in
+`src/modules/intent/run-log.ts`; the Live Log shows the message text only, so
+everything the user needs is in the text:
 
-- stored intent: `Intent loaded from cache (confidence …, N in scope, M out of scope)`;
-- computed: `Intent ready (provider/model, confidence …, N in scope, M out of
-  scope, sources a/b available)`;
-- any error: `Intent unavailable — <reason>`, and the run goes on without an
-  intent.
+- stored intent: `Intent loaded from cache — no model call (the stored intent
+  does not record its model); confidence …, N in scope, M out of scope`, then
+  the sources line;
+- computed: `Intent ready — model provider/model (provider reported <id>, only
+  when it differs); confidence …, N in scope, M out of scope`, then
+  `Intent tokens — classifier input ~A vs full diff ~B (saved C, P%); provider
+  reported X in / Y out`, then the sources line. When the run joined a
+  classification already in progress, the tokens line says the figures were not
+  measured;
+- sources line: `Intent sources — u/n used: kind ref status; …`, with `(reason)`
+  after an unavailable source, at most 10 entries and then `; +N more`, or
+  `none linked in the PR description`. An external URL loses its userinfo, query
+  and fragment; every reference and reason is one line and capped at 200
+  characters;
+- any error: `Intent unavailable — model provider/model; reason: <reason>`
+  (`model not resolved` when the model could not be resolved), and the run goes
+  on without an intent.
 
-The classification record is passed to the run log as data through a small
-adapter (`asLogger`), so it also lands in the run's log.
+A recording adapter (`recordClassification`) hands `compute()` a logger that
+keeps the `intent: classified` record instead of writing it as a Live Log line;
+`ensureForRun` logs it as the `data` of the `Intent tokens` line (sources
+replaced by their sanitised form), so the stdout mirror keeps every field.
 
 ## In the review prompt
 
@@ -179,7 +195,8 @@ rule, and `assembly.intent` is `null`. `reviewer-core/src/review/run.ts` passes
 ## Logging
 
 Each classification writes one record, `intent: classified`, through the logger
-it is given (`req.log` from a route, the run log from a run). It holds the PR id,
+it is given (`req.log` from a route). On the run path the same record is the
+`data` of the `Intent tokens` line, not a bare line. It holds the PR id,
 provider, model, the sources as kind, reference, status, reason and size in
 bytes, the confidence, `inputTokens`, `fullDiffTokens`, `savedTokens`,
 `savedPct`, the billed `tokensIn` and `tokensOut`, `costUsd` (`null` when the

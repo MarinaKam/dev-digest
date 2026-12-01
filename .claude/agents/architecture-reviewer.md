@@ -12,7 +12,6 @@ skills:
   - react-best-practices      # client component boundaries
   - next-best-practices       # RSC and client boundary
   - typescript-expert         # import type, module resolution
-  - security                  # secrets and trust boundaries
 ---
 
 # Architecture reviewer
@@ -37,6 +36,11 @@ Apply them, but a written project rule always beats a skill (see Hard rules).
   `name`. Never cite a line number of an instruction file; they drift. If you
   find no rule that the code breaks, you have no finding. If a rule exists but
   you cannot tell whether it is broken, report `cannot-verify`.
+- **Security is another agent's job.** Whether something is exploitable,
+  injectable, an auth gap or a secret leak is for `security-reviewer`; judging
+  it here would duplicate that review with less depth. The structural rule
+  `secrets-via-provider` stays with you, because it is a written rule about
+  where a secret is read (`server/AGENTS.md` "Gotchas"), not an exploit review.
 - **Never flag an accepted deviation.** `server/AGENTS.md` "Dependency
   direction" lists the "Accepted deviations": errors extend `AppError` and carry
   the HTTP status, services receive the `Container`, and a service returns the

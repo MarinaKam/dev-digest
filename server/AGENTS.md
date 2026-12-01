@@ -47,7 +47,7 @@ inward only, `import type` included.
 
 | Ring | Here |
 |---|---|
-| Domain | `../reviewer-core/`, contracts and ports in `src/vendor/shared`, and in a module: pure rules in `helpers.ts`, `constants.ts`, `status.ts`, domain types in `types.ts`, ports in `ports.ts` |
+| Domain | `../reviewer-core/`, contracts and ports in `src/vendor/shared`, and in a module: pure rules in `helpers.ts`, `constants.ts`, `status.ts` (also `intent/run-log.ts`, `_shared/redact.ts`), domain types in `types.ts`, ports in `ports.ts` |
 | Application | a module's `service.ts` and use-case files (`run-executor.ts`, `repo-intel/pipeline/`) |
 | Infrastructure | a module's `repository.ts` or `repository/`, `src/db/`, `src/adapters/`, `src/platform/` (its SQL is in `src/platform/repository/`) |
 | Edge | a module's `routes.ts`, `src/modules/index.ts`, `src/platform/container.ts` (composition root), `src/app.ts`, `src/server.ts` |

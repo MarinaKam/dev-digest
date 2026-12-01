@@ -75,6 +75,7 @@
     "blocker": "blocker",
     "warning": "warning",
     "suggestion": "suggestion",
+    "lineFindings": "Findings on line {line}",
     "unanchoredTitle": "Findings outside the diff",
     "fileHasFindings": "Has findings",
     "groupFindingFiles": "{count} files with findings",

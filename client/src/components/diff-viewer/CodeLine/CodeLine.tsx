@@ -27,6 +27,7 @@ interface CodeLineProps {
 
 export function CodeLine({ ln, path, threads, commenting, findings, findingApi }: CodeLineProps) {
   const t = useTranslations("shell");
+  const tp = useTranslations("prReview");
   const [hover, setHover] = useState(false);
   const [composing, setComposing] = useState(false);
 
@@ -83,7 +84,7 @@ export function CodeLine({ ln, path, threads, commenting, findings, findingApi }
         ))}
 
       {findingApi?.show && findings.length > 0 && (
-        <div style={cs.thread}>
+        <section aria-label={tp("smartDiff.lineFindings", { line: ln.newNo ?? ln.oldNo ?? 0 })} style={cs.thread}>
           {findings.map((f) => (
             <findingApi.Card
               key={f.id}
@@ -95,7 +96,7 @@ export function CodeLine({ ln, path, threads, commenting, findings, findingApi }
               onAction={(action) => findingApi.onAction(f.id, action)}
             />
           ))}
-        </div>
+        </section>
       )}
 
       {commenting && composing && target && (

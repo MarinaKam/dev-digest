@@ -288,7 +288,11 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
   );
 
   // SHARED citation-grounding gate (the only post-step; not duplicated per strategy).
-  const ground = groundFindings(merged.findings, input.diff);
+  // `kind` is model output, and grounding treats some kinds as full-file (no line
+  // gate). No scanner runs in this engine, so every finding here is a plain diff
+  // finding: a model-supplied kind must not buy an exemption from the line gate.
+  const modelFindings = merged.findings.map((f) => ({ ...f, kind: 'finding' as const }));
+  const ground = groundFindings(modelFindings, input.diff);
   const grounding = groundingSummary(ground);
   for (const d of ground.dropped) {
     emit('info', `grounding dropped "${d.finding.title}": ${d.reason}`);

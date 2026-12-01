@@ -20,10 +20,10 @@ import { fc } from "./styles";
 interface FileCardProps {
   file: PrFile;
   commenting?: DiffCommentApi;
-  findings?: DiffFindingApi;
+  findingApi?: DiffFindingApi;
 }
 
-export function FileCard({ file, commenting, findings }: FileCardProps) {
+export function FileCard({ file, commenting, findingApi }: FileCardProps) {
   const t = useTranslations("shell");
   const tp = useTranslations("prReview");
   const [open, setOpen] = useState(
@@ -43,13 +43,13 @@ export function FileCard({ file, commenting, findings }: FileCardProps) {
   }, [comments, file.path, lines]);
 
   // Same split for findings: anchored to a rendered line vs. outside the patch.
-  const fileFindings = findings?.byPath.get(file.path);
+  const fileFindings = findingApi?.byPath.get(file.path);
   const { byKey, unanchored } = useMemo(() => {
     const renderedKeys = new Set<string>();
     for (const ln of lines) for (const k of keysForLine(ln)) renderedKeys.add(k);
     return partitionFindings(fileFindings ?? [], renderedKeys);
   }, [fileFindings, lines]);
-  const flagged = !!findings?.flaggedPaths.has(file.path);
+  const flagged = !!findingApi?.flaggedPaths.has(file.path);
 
   const commentCount = commenting
     ? commenting.comments.filter((c) => c.path === file.path).length
@@ -98,12 +98,12 @@ export function FileCard({ file, commenting, findings }: FileCardProps) {
                 threads={threadsForLine(ln, matched)}
                 commenting={commenting}
                 findings={findingsForLine(ln, byKey)}
-                findingApi={findings}
+                findingApi={findingApi}
               />
             ))
           )}
           {commenting && commenting.showComments && <OutdatedComments threads={outdated} />}
-          {findings?.show && <UnanchoredFindings findings={unanchored} api={findings} />}
+          {findingApi?.show && <UnanchoredFindings findings={unanchored} api={findingApi} />}
         </div>
       )}
     </div>

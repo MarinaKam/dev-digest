@@ -10,3 +10,4 @@ Features that span packages (API plus web app) are specified here too.
 - [003 — Skills for review agents](003-review-agent-skills.md)
 - [004 — Conventions Extractor](004-conventions-extractor.md)
 - [005 — Repo access problems](005-repo-access-problems.md)
+- [006 — Prompt security follow-ups](006-prompt-security-followups.md)

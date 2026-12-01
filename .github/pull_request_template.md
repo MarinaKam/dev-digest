@@ -25,3 +25,6 @@
 
 ## Not done / known limits
 <!-- Anything skipped or unverified. Write "None" if nothing. -->
+
+## Cost of this PR
+<!-- After DevDigest has reviewed this PR, paste the output of `node .claude/skills/pr-self-review/scripts/pr-cost.mjs`. It sums cost_usd and tokens of the PR's completed DevDigest review runs, read from the local API. -->
