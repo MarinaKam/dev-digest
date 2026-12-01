@@ -24,15 +24,23 @@ the review makes the verdict stale.
 
 The diff decides which buckets exist. A bucket with no changed files gets no
 reviewer and loads no skill: a backend-only change never loads a frontend
-skill. A bucket that has files gets **every** skill listed for it.
+skill. A bucket that has files gets every skill whose condition holds for its
+changed files. Each skill costs tokens in every reviewer that loads it, so a
+skill with no changed line to apply it to is not loaded.
 
 | Bucket | Skills |
 |---|---|
 | frontend | `frontend-architecture`, `react-best-practices`, `next-best-practices` |
 | frontend, test files only | `react-testing-library` |
-| backend | `onion-architecture`, `fastify-best-practices`, `drizzle-orm-patterns`, `postgresql-table-design` |
-| every reviewed bucket | `zod`, `typescript-expert` |
+| backend | `onion-architecture`, `fastify-best-practices`, `drizzle-orm-patterns` |
+| backend, only when a changed file is under `server/src/db/` | `postgresql-table-design` |
+| every reviewed bucket | `typescript-expert` |
+| every reviewed bucket, only when a changed file of the bucket imports `zod` or sits under `vendor/shared/` | `zod` |
 | all source files, by the security reviewer | `security` |
+
+Findings from `zod`, `typescript-expert` and `postgresql-table-design` are never
+critical in the catalogue of [gate.md](gate.md), so skipping one of them cannot
+let a blocking finding through.
 
 Some skills are an index over many reference files. Read the index, then open
 only the reference file whose topic a changed line touches; say in the report

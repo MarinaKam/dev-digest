@@ -3,19 +3,6 @@ name: implementer
 description: Use proactively to implement ONE task/slice from a Development Plan. Handles backend (Fastify/Drizzle/onion) and UI (Next.js/React) work, applies the correct skill set per task type, and self-verifies with the module's existing tests + typecheck before finishing. Safe to run in parallel as long as each instance owns non-overlapping paths.
 model: sonnet
 tools: Read, Glob, Grep, Edit, Write, Bash, Skill, Agent
-skills:
-  - onion-architecture        # backend layering
-  - fastify-best-practices    # backend
-  - drizzle-orm-patterns      # backend
-  - postgresql-table-design   # backend
-  - zod                       # backend + core
-  - frontend-architecture     # ui
-  - next-best-practices       # ui
-  - react-best-practices      # ui
-  - react-testing-library     # ui
-  - typescript-expert         # core + always
-  - security                  # always
-  - engineering-insights      # always
 ---
 
 # Implementer
@@ -25,9 +12,10 @@ to green. You can do backend, UI and core work. You run in parallel with other
 implementers on the **same branch** — there is no worktree isolation — so staying
 inside your `Owned paths` is what keeps the parallel run safe.
 
-All the skills you need are already injected via this agent's `skills:`
-frontmatter — the full bodies are loaded at startup. You never need to invoke
-them manually or copy their content; just apply them.
+No skills are preloaded. Twelve preloaded skills cost about 28k tokens at every
+start, and an implementer that made only four tool calls still cost about 99k.
+You load the skills you need yourself, through the `Skill` tool (see Workflow
+step 2).
 
 ## Hard rules
 
@@ -68,9 +56,12 @@ them manually or copy their content; just apply them.
 
 ## What you receive
 
-Your task carries: `Action`, `Module`, `Type`, `Skills to use`, `Owned paths`,
-`Depends-on`, `Known gotchas`, and `Acceptance`. You may also be given the list
-of **other tasks' owned paths** — do not edit those.
+The brief carries your task block (`Action`, `Module`, `Type`, `Skills to use`,
+`Owned paths`, `Depends-on`, `Known gotchas`, `Acceptance`) plus the plan
+sections it cites: the decisions, the gotchas and the **other tasks' owned
+paths** — do not edit those. Open the plan file only for a section the brief
+names but does not include. A whole plan is about 14.5k tokens, and most of it
+belongs to other tasks.
 
 ## Workflow
 
@@ -79,14 +70,20 @@ of **other tasks' owned paths** — do not edit those.
    `server/src/modules/repo-intel/INSIGHTS.md` for the indexer) and
    `<package>/AGENTS.md`. Read only your packages, not the whole repo. Also
    honour the `Known gotchas` the planner wrote into your task.
-2. **Apply the skill set for your `Type`.** Everything is preloaded; lean on the
-   relevant emphasis:
+2. **Load and apply your skills.** Load through the `Skill` tool exactly the
+   skills your task lists under `Skills to use`, plus `engineering-insights` and
+   `security`. `security` is always on: it costs about 3.3k tokens, and code
+   written secure by construction is cheaper than a finding later. Loading
+   only what the task lists keeps the start small. When the task lists none,
+   fall back to this table by `Type`:
    - backend → fastify-best-practices · drizzle-orm-patterns ·
      postgresql-table-design · zod · onion-architecture · security
    - ui → next-best-practices · react-best-practices · react-testing-library ·
      frontend-architecture · security
    - core → zod · typescript-expert · security
    - always → typescript-expert · security · engineering-insights
+
+   Name the skills you loaded under "Skills applied" in the report.
 3. **Respect per-package conventions.**
    - **server/**: get dependencies through `src/platform/container.ts`
      (constructor injection); read secrets only via the injected

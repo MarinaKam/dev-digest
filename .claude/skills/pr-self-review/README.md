@@ -7,7 +7,7 @@ its shape. The agent does not load this file; the procedure is in
 
 ## Version
 
-**1.4.0** (2026-11-27). The version is recorded in the `metadata.version`
+**1.5.0** (2026-12-01). The version is recorded in the `metadata.version`
 field of `SKILL.md` and in the changelog below.
 
 | Version | Date | Change |
@@ -21,6 +21,7 @@ field of `SKILL.md` and in the changelog below.
 | 1.2.0 | 2026-11-27 | Back to a simple pre-hook script: `check-gate.sh` with a plain text match on the command, the verdict in `.claude/.pr-self-review.json`, and the escape hatch (`PR_SELF_REVIEW_OVERRIDE=<reason>` or `--no-verify`) read from the command. The shell lexer of 1.0.1 to 1.1.1 is removed |
 | 1.3.0 | 2026-11-27 | A second review of the same branch reads only the files that changed since the recorded one: the verdict keeps a hash per file and every finding, `scope` prints the files to review, and the script carries the other findings. A record with a failed check does not mark files as reviewed. The command is matched word by word instead of with one pattern: an override counts only on the guarded command, `gh` global flags and a path in front of `git` are matched, `git stash push` behind a global flag no longer counts as a push; only `*.md` is documentation; a symbolic link has one fingerprint on disk and in the commit; reading the verdict no longer creates the state folder |
 | 1.4.0 | 2026-11-27 | `disable-model-invocation: true`: only the user starts the review (`/pr-self-review`); an agent asks for it. The push gate is unchanged and still blocks until a passing verdict exists |
+| 1.5.0 | 2026-12-01 | Cheaper pass. Bucket reviewers start with `model: "sonnet"`; the security reviewer and the refutation verifier stay on the session model. `zod` loads only when a changed file imports zod or sits under `vendor/shared/`, `postgresql-table-design` only when `server/src/db/` changed. The catalogue in `gate.md` is unchanged. Basis: one full pass was about 633k subagent tokens, of which the four bucket reviewers and the re-review were 525,674; Sonnet 5.5 costs half of Opus 5.5 per token ($2 vs $4 input, $10 vs $20 output per MTok, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01), so the pass costs about 42% less. Guard: a shadow pass that re-runs one bucket on the session model and compares criticals and the warnings the catalogue owns; if Sonnet misses one, revert the model line in step 3 |
 
 ## Need
 
@@ -42,8 +43,9 @@ rules of its own.
   the merge base, or the committed part only.
 - Cheap deterministic checks before any model review, with fail-fast.
 - Routing of changed files to buckets (frontend, backend) and of buckets to
-  owner skills: a bucket with files gets all of its skills, an empty bucket
-  gets none.
+  owner skills: a bucket with files gets every skill whose condition holds
+  (`zod` and `postgresql-table-design` are conditional), an empty bucket gets
+  none.
 - One reviewer per bucket plus a security reviewer, with a fixed brief and a
   fixed finding format.
 - A closed catalogue of what is critical, by owner.

@@ -3,7 +3,7 @@ name: pr-self-review
 description: "Use when changes are about to leave the machine: before git push, before opening or merging a pull request, when the user asks to self-review, pre-review or check the open changes or the branch before a PR, when asked 'can I open the PR' or 'is this ready to push', or when a push or pull-request command was blocked by the pr-self-review gate. Not for reviewing someone else's pull request, and not for writing the pull-request description."
 disable-model-invocation: true
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # PR Self-Review
@@ -73,9 +73,20 @@ one security reviewer for the source files in `review.files`. A bucket with no
 file to review gets no reviewer, and when `review.files` is empty this step and
 step 4 are skipped. A reviewer reads the whole change of its file against the
 base, not only what changed since the last review.
-[routing.md](routing.md) lists the skills of each bucket, all of which the
-reviewer loads, and gives the brief to hand it. Without subagents, do the same
-passes yourself, one bucket at a time.
+[routing.md](routing.md) lists the skills of each bucket, the ones whose
+condition holds for the changed files, which the reviewer loads, and gives the
+brief to hand it. Without subagents, do the same passes yourself, one bucket at
+a time.
+
+Start each bucket reviewer with the Agent tool's `model: "sonnet"`. Bucket
+reviewers were most of the cost of a pass (525,674 of 632,523 subagent tokens
+in the last one), and a Sonnet token costs half of an Opus token. They apply
+skill rules to changed lines against a closed catalogue, which does not need the
+strongest model. Start the security reviewer without a model override, so it runs
+on the session model: a missed exploitable problem is the most expensive miss,
+so that reviewer keeps the stronger model. The same goes for the refutation
+verifier in step 4: a wrong call there either blocks on a false critical or lets
+a real one through.
 
 Reviewers judge **changed lines only** and return findings in the fixed format.
 Severity comes from the closed catalogue in [gate.md](gate.md), not from the
@@ -112,7 +123,9 @@ The report is exactly this, in this order:
 2. **Critical**: a table of `file:line`, rule and owner skill, quoted evidence,
    fix. Failed checks go here with the failing output.
 3. **Warnings**: the same table.
-4. **Notes**: one line each.
+4. **Notes**: one line each, including the model each reviewer ran on (bucket
+   reviewers on `sonnet`, the security reviewer and the refutation verifier on
+   the session model), so a reader can tell which pass a finding came from.
 5. **Suppressed**: every `pr-self-review-ignore` in the diff with its reason.
    In an incremental review the tables hold the findings of this pass; say how
    many files were reviewed and how many findings were carried (the second
