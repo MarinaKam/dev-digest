@@ -9,6 +9,7 @@ export function Markdown({ children }: { children?: string | null }) {
     <div className="dd-md" style={{ fontSize: "inherit", lineHeight: 1.55 }}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        skipHtml
         components={{
           p: ({ children }) => <p style={{ margin: "0 0 10px" }}>{children}</p>,
           strong: ({ children }) => (
@@ -28,11 +29,19 @@ export function Markdown({ children }: { children?: string | null }) {
               {children}
             </code>
           ),
+          // Model output is untrusted: links open without the opener, and an image is
+          // never fetched (a remote URL would leak data as soon as the card shows).
           a: ({ children, href }) => (
-            <a href={href} style={{ color: "var(--accent-text)", textDecoration: "underline" }}>
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              style={{ color: "var(--accent-text)", textDecoration: "underline" }}
+            >
               {children}
             </a>
           ),
+          img: ({ alt }) => <span>{alt ? `[${alt}]` : "[image]"}</span>,
         }}
       >
         {children}

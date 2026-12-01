@@ -9,6 +9,7 @@ import {
   type PromptSkill,
   type PromptAssembledEvent,
 } from '@devdigest/reviewer-core';
+import { redactSecrets } from '../_shared/redact.js';
 import { RunLogger } from '../../platform/run-logger.js';
 import type { ReviewRepository } from './repository.js';
 import type {
@@ -22,6 +23,23 @@ import { REVIEW_STRATEGY } from './constants.js';
 import { supersededRunEnd, taskLine } from './helpers.js';
 import { loadDiff } from '../_shared/diff-loader.js';
 import type { Logger } from '../_shared/logger.js';
+
+/**
+ * `RunLogger.step` writes `err.message` to the Live Log unredacted. A step that
+ * calls outside the process (provider SDK, git) passes its promise through here
+ * so the message that reaches the log, `agent_runs.error` and the trace is clean.
+ */
+async function redactRejection<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (err) {
+    if (err instanceof Error) {
+      const clean = redactSecrets(err.message);
+      if (clean !== err.message) throw new Error(clean);
+    }
+    throw err;
+  }
+}
 
 /** Thrown by a run when the user cancels it mid-flight (between map files). */
 export class RunCancelledError extends Error {
@@ -124,12 +142,13 @@ export class ReviewRunExecutor {
 
     let diff: UnifiedDiff;
     try {
-      diff = await runLog.step('Loading PR diff', () => loadDiff(this.container, pull, repo), {
+      diff = await runLog.step('Loading PR diff', () => redactRejection(loadDiff(this.container, pull, repo)), {
         kind: 'tool',
       });
     } catch (err) {
-      runLog.error(`Failed to load PR diff: ${(err as Error).message}`);
-      await failAll(`Failed to load PR diff: ${(err as Error).message}`);
+      const reason = redactSecrets((err as Error).message);
+      runLog.error(`Failed to load PR diff: ${reason}`);
+      await failAll(`Failed to load PR diff: ${reason}`);
       return;
     }
     runLog.info(`Diff ready — ${diff.files.length} changed file(s); starting ${jobs.length} agent run(s)`);
@@ -180,7 +199,7 @@ export class ReviewRunExecutor {
         const cancelled = err instanceof RunCancelledError;
         const superseded = err instanceof RunSupersededError;
         logger?.[cancelled || superseded ? 'info' : 'error'](
-          { runId, agent: agent.name, err: (err as Error).message, durationMs: Date.now() - agentStart },
+          { runId, agent: agent.name, err: redactSecrets((err as Error).message), durationMs: Date.now() - agentStart },
           `review: agent "${agent.name}" ${cancelled ? 'cancelled' : superseded ? 'result discarded' : 'failed'}`,
         );
       }
@@ -214,7 +233,7 @@ export class ReviewRunExecutor {
       // key is missing — caught below and persisted as a failed run.)
       const llm = await runLog.step(
         `Resolving ${agent.provider} provider`,
-        () => this.container.llm(agent.provider as Provider),
+        () => redactRejection(this.container.llm(agent.provider as Provider)),
         { kind: 'tool' },
       );
 
@@ -383,7 +402,7 @@ export class ReviewRunExecutor {
         // (the trace, a log subscriber) must not mark the run failed while its
         // review exists.
         try {
-          runLog.error(`Run is stored, but a later step failed: ${(err as Error).message}`);
+          runLog.error(`Run is stored, but a later step failed: ${redactSecrets((err as Error).message)}`);
         } finally {
           this.container.runBus.complete(runId);
         }
@@ -408,7 +427,7 @@ export class ReviewRunExecutor {
       // run (and WHY it failed) is visible on the UI after a reload.
       const cancelled = err instanceof RunCancelledError || err instanceof RunSupersededError;
       const status = cancelled ? 'cancelled' : 'failed';
-      const msg = cancelled ? 'Cancelled by user' : (err as Error).message;
+      const msg = cancelled ? 'Cancelled by user' : redactSecrets((err as Error).message);
       runLog.error(cancelled ? 'Run cancelled by user' : `Run failed: ${msg}`);
       await this.repo
         .completeAgentRun(runId, {
@@ -452,7 +471,7 @@ export class ReviewRunExecutor {
       rows = await this.container.repoIntel.getCallerSignatures(repoId, changedFiles, 10);
     } catch (err) {
       // Never let an enrichment break the run — surface only as a Live Log info.
-      runLog.info(`callers digest: repoIntel failed — ${(err as Error).message}`);
+      runLog.info(`callers digest: repoIntel failed — ${redactSecrets((err as Error).message)}`);
       return undefined;
     }
     if (rows.length === 0) return undefined;
@@ -487,7 +506,7 @@ export class ReviewRunExecutor {
       runLog.info(`repo map: ${map.tokens} token(s) attached (cached=${map.cached})`);
       return map.text;
     } catch (err) {
-      runLog.info(`repo map: repoIntel failed — ${(err as Error).message}`);
+      runLog.info(`repo map: repoIntel failed — ${redactSecrets((err as Error).message)}`);
       return undefined;
     }
   }

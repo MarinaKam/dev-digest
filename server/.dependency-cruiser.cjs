@@ -82,10 +82,13 @@ module.exports = {
       name: 'pure-module-files-stay-inside',
       comment:
         'helpers.ts, constants.ts, status.ts, types.ts and ports.ts hold pure rules, values ' +
-        'and types. They do not import a repository, a service, routes or the container: ' +
+        'and types; so do intent/run-log.ts (log formatters) and _shared/redact.ts (secret ' +
+        'scrubbing). They do not import a repository, a service, routes or the container: ' +
         'a rule takes a domain type from types.ts, not a row type re-exported by a repository.',
       severity: 'error',
-      from: { path: '^src/modules/[^/]+/(helpers|constants|status|types|ports)\\.ts$' },
+      from: {
+        path: '^src/modules/[^/]+/(helpers|constants|status|types|ports|run-log|redact)\\.ts$',
+      },
       to: {
         path:
           `${PERSISTENCE}|^src/db/|^src/adapters/|^src/platform/container\\.ts$|` +

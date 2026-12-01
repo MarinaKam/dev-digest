@@ -28,6 +28,8 @@ only if it is not obvious from reading the code.
 
 - **2026-11-29** — The intent follows the `SKILL_RULE` pattern with one difference: the `## Intent` text is wrapped with `wrapUntrusted` (it derives from the PR body), while `SCOPE_RULE` is trusted and appended to the system message only when `intent.intent` is not blank. A blank summary with non-empty scope lists therefore gives no section and no rule, and `assembly.intent` is `null`. Evidence: `reviewer-core/src/prompt.ts:175`.
 
+- **2026-11-30** — `assemblePrompt` neutralises only `<skill` tags in `parts.task`, not `<untrusted`: the server's `taskLine` embeds `wrapUntrusted('pr-title', …)` blocks in the task, and neutralising `<untrusted` there would break its own wrapper. Any author text in the task must be wrapped by the caller. `reviewPullRequest` also resets every model-supplied `kind` to `'finding'` before `groundFindings`, so a model cannot claim a full-file kind to skip the line gate. Evidence: `reviewer-core/src/prompt.ts:240`, `reviewer-core/src/review/run.ts:294`.
+
 ## Tool & Library Notes
 <!-- Quirks and gotchas of dependencies and tooling. -->
 - **2026-11-27** — A model chooses the language of its findings itself unless the prompt fixes it: `openrouter/deepseek/deepseek-v4-flash` returned a whole review of an English diff in Chinese (PR #8 in the fork, 3 findings), after earlier runs of the same agent on the same PR came back in English. The agent's own system prompt is not the place for the rule, because every agent needs it; it is the trusted `OUTPUT_LANGUAGE` block that `assemblePrompt` appends after the injection guard. Evidence: `reviewer-core/src/prompt.ts:32`.
