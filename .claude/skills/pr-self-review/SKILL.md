@@ -135,7 +135,9 @@ The report is exactly this, in this order:
    prints. It sums the Claude Code transcripts of the current branch (tokens by
    kind, per model, per agent) and prices them at API rates, so every gated
    change carries what its review and implementation cost. It prints only
-   counts, model ids and agent names, never transcript text.
+   counts, model ids and agent names, never transcript text. An agent name is
+   the subagent's meta `name` only when it is a plain identifier, otherwise the
+   `agent-<id>` file stem; the free-text meta description is never used.
 
 ## When the verdict is BLOCKED
 

@@ -5,6 +5,8 @@
 // Transcripts live in ~/.claude/projects/<slug>/, where <slug> is the repo path with every
 // character that is not a letter or digit turned into "-". Only counts, model ids and agent
 // names are printed; transcript text, tool input and paths never are (see pr-cost-lib.mjs).
+// An agent name is the meta file's `name` only when it is a plain identifier, otherwise the
+// file stem (agent-<id>); the meta `description` is free text and is never read for a label.
 import { execFileSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
@@ -43,9 +45,16 @@ async function readJson(path) {
   }
 }
 
-async function* records(file) {
+const MAX_LINE = 5 * 1024 * 1024;
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+
+async function* records(file, stats) {
   const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const line of rl) {
+    if (line.length > MAX_LINE) {
+      stats.unreadable += 1;
+      continue;
+    }
     if (line.length > 2 && line.includes('"assistant"')) {
       const record = parseLine(line);
       if (record) yield record;
@@ -54,22 +63,27 @@ async function* records(file) {
 }
 
 /** Every transcript file under the projects dir with the agent label it belongs to. */
-async function transcriptFiles(dir) {
+async function transcriptFiles(dir, stats) {
   const files = [];
   for (const ent of await readdir(dir, { withFileTypes: true })) {
     if (ent.isFile() && ent.name.endsWith('.jsonl')) files.push({ file: join(dir, ent.name), agent: MAIN_SESSION });
     else if (ent.isDirectory()) {
       const sub = join(dir, ent.name, 'subagents');
-      let names = [];
+      let subEntries = [];
       try {
-        names = await readdir(sub);
+        subEntries = await readdir(sub, { withFileTypes: true });
       } catch {
         continue;
       }
-      for (const n of names.filter((x) => x.endsWith('.jsonl'))) {
-        const meta = await readJson(join(sub, n.replace(/\.jsonl$/, '.meta.json')));
-        const label = (meta && (meta.name || meta.description)) || n.replace(/\.jsonl$/, '');
-        files.push({ file: join(sub, n), agent: String(label) });
+      for (const sent of subEntries.filter((x) => x.name.endsWith('.jsonl'))) {
+        if (!sent.isFile()) {
+          stats.unreadable += 1;
+          continue;
+        }
+        const stem = sent.name.replace(/\.jsonl$/, '');
+        const meta = await readJson(join(sub, `${stem}.meta.json`));
+        const name = meta && typeof meta.name === 'string' && SAFE_NAME.test(meta.name) ? meta.name : stem;
+        files.push({ file: join(sub, sent.name), agent: name });
       }
     }
   }
@@ -86,18 +100,26 @@ try {
   fail('not inside a git repository; pass --branch and --projects-dir');
 }
 
+const stats = { unreadable: 0 };
 let files;
 try {
-  files = await transcriptFiles(projectsDir);
+  files = await transcriptFiles(projectsDir, stats);
 } catch {
   fail('cannot read the projects directory (use --projects-dir)');
 }
 
 const entries = [];
 for (const { file, agent } of files) {
-  for await (const record of records(file)) {
-    if (record.branch === branch) entries.push({ agent, record });
+  const found = [];
+  try {
+    for await (const record of records(file, stats)) {
+      if (record.branch === branch) found.push({ agent, record });
+    }
+  } catch {
+    stats.unreadable += 1;
+    continue;
   }
+  entries.push(...found);
 }
-const report = aggregate(entries, { branch, since: opts.since });
+const report = aggregate(entries, { branch, since: opts.since, unreadable: stats.unreadable });
 process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : render(report));

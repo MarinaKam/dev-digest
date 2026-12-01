@@ -127,12 +127,12 @@ test('CLI names agents from meta files and reads only the requested branch', () 
     writeFileSync(join(dir, 's1', 'subagents', 'agent-1.jsonl'), `${line({ id: 'b', text: 'SECRET_TEXT' })}\n`);
     writeFileSync(join(dir, 's1', 'subagents', 'agent-1.meta.json'), JSON.stringify({ name: 'back-reviewer', description: 'ignored' }));
     writeFileSync(join(dir, 's1', 'subagents', 'agent-2.jsonl'), `${line({ id: 'c' })}\n`);
-    writeFileSync(join(dir, 's1', 'subagents', 'agent-2.meta.json'), JSON.stringify({ description: 'From description' }));
+    writeFileSync(join(dir, 's1', 'subagents', 'agent-2.meta.json'), JSON.stringify({ description: 'DESC_MARKER' }));
     const run = spawnSync('node', [CLI, '--branch', 'feat/x', '--projects-dir', dir, '--json'], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
     const r = JSON.parse(run.stdout);
     assert.equal(r.messages, 3);
-    assert.deepEqual(r.agents.map((a) => a.agent).sort(), ['From description', MAIN_SESSION, 'back-reviewer'].sort());
+    assert.deepEqual(r.agents.map((a) => a.agent).sort(), ['agent-2', MAIN_SESSION, 'back-reviewer'].sort());
     assert.ok(!run.stdout.includes('SECRET_TEXT'));
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -7,7 +7,9 @@
 // nothing else can reach the output, whatever a later change renders.
 
 // USD per million tokens, https://platform.claude.com/docs/en/about-claude/pricing,
-// read 2026-12-01. Haiku is the price for prompts up to 100k tokens; a longer prompt is
+// read 2026-11-30. Cache reads are 0.05x the base input price on Opus 5.5 and Sonnet 5.5
+// (pricing page, footnote 2), so 0.2 and 0.1 here; Haiku 5.5's cache read is $0.01 per MTok.
+// Haiku is the price for prompts up to 100k tokens; a longer prompt is
 // billed higher, so the Haiku figure can only be too low, never too high.
 export const PRICES = [
   { match: /^claude-opus-5-5/, name: 'Opus 5.5', input: 4, write5m: 5, write1h: 8, read: 0.2, output: 20 },
@@ -29,6 +31,13 @@ export function emptyTokens() {
   return { input: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0, output: 0 };
 }
 
+// A timestamp counts only when it parses; it is stored as a canonical ISO string.
+function normaliseTimestamp(ts) {
+  if (typeof ts !== 'string') return '';
+  const ms = Date.parse(ts);
+  return Number.isNaN(ms) ? '' : new Date(ms).toISOString();
+}
+
 /** One JSONL line -> a small record, or null when it is not a billable assistant message. */
 export function parseLine(line) {
   let obj;
@@ -41,8 +50,10 @@ export function parseLine(line) {
   const usage = obj.message.usage;
   if (!usage || typeof usage !== 'object') return null;
 
-  const total = num(usage.cache_creation_input_tokens);
   const split = usage.cache_creation && typeof usage.cache_creation === 'object' ? usage.cache_creation : null;
+  // When the flat total is 0 or absent but the 5m/1h split exists, the split sum is the total.
+  const splitSum = split ? num(split.ephemeral_5m_input_tokens) + num(split.ephemeral_1h_input_tokens) : 0;
+  const total = num(usage.cache_creation_input_tokens) || splitSum;
   const write1h = split ? Math.min(num(split.ephemeral_1h_input_tokens), total) : 0;
   // Anything the split does not name is priced as the cheaper 5-minute write.
   const write5m = total - write1h;
@@ -65,7 +76,7 @@ export function parseLine(line) {
   return {
     id,
     branch: typeof obj.gitBranch === 'string' ? obj.gitBranch : '',
-    timestamp: typeof obj.timestamp === 'string' ? obj.timestamp : '',
+    timestamp: normaliseTimestamp(obj.timestamp),
     model: typeof obj.message.model === 'string' ? obj.message.model : 'unknown',
     tokens,
   };
@@ -77,7 +88,7 @@ export function parseLine(line) {
  * the copy with the most output tokens is the final one, so that one is kept. A record with
  * no id cannot be matched, so it is counted as it is.
  */
-export function aggregate(entries, { branch, since } = {}) {
+export function aggregate(entries, { branch, since, unreadable = 0 } = {}) {
   const sinceMs = since ? Date.parse(since) : null;
   const kept = new Map();
   const anonymous = [];
@@ -139,6 +150,7 @@ export function aggregate(entries, { branch, since } = {}) {
   return {
     branch: branch ?? null,
     since: since ?? null,
+    unreadable,
     period: { first, last },
     messages,
     tokens: total,
@@ -160,14 +172,17 @@ export function costOf(model, t) {
 const fmtInt = (n) => n.toLocaleString('en-US');
 const fmtUsd = (n) => (n === null ? 'n/a' : `$${n.toFixed(2)}`);
 const sumTokens = (t) => KINDS.reduce((s, k) => s + t[k], 0);
-// Agent names come from subagent meta files, which are not trusted: keep the cell on one line.
-const cell = (s) => String(s).replace(/[\r\n|`]/g, ' ').slice(0, 80);
+// Agent names come from subagent meta files, which are not trusted: keep the cell on one
+// line and drop every character that could render as a mention, link, HTML or reference.
+const cell = (s) => String(s).replace(/[\r\n|`@<>[\]()#]/g, ' ').slice(0, 80);
+const unreadableNote = (report) =>
+  report.unreadable > 0 ? [`Note: ${fmtInt(report.unreadable)} transcript files could not be read.`, ''] : [];
 
 export function render(report, { top = 15 } = {}) {
   const out = ['## Cost of this PR', ''];
   if (report.messages === 0) {
     out.push(`No transcript messages found for branch \`${cell(report.branch ?? 'any')}\`${report.since ? ` since ${report.since}` : ''}.`, '');
-    out.push(SUBSCRIPTION_NOTE);
+    out.push(...unreadableNote(report), SUBSCRIPTION_NOTE);
     return out.join('\n') + '\n';
   }
   const t = report.tokens;
@@ -205,6 +220,7 @@ export function render(report, { top = 15 } = {}) {
   if (report.unknown_models.length > 0) {
     out.push(`Note: no known price for ${report.unknown_models.map((m) => `\`${cell(m)}\``).join(', ')}; their tokens are counted, their cost is shown as n/a and left out of the total.`, '');
   }
+  out.push(...unreadableNote(report));
   out.push('Note: Haiku is priced for prompts up to 100k tokens.', '', SUBSCRIPTION_NOTE);
   return out.join('\n') + '\n';
 }
