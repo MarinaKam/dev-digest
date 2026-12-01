@@ -7,7 +7,7 @@ its shape. The agent does not load this file; the procedure is in
 
 ## Version
 
-**1.5.0** (2026-12-01). The version is recorded in the `metadata.version`
+**1.6.0** (2026-12-01). The version is recorded in the `metadata.version`
 field of `SKILL.md` and in the changelog below.
 
 | Version | Date | Change |
@@ -22,6 +22,7 @@ field of `SKILL.md` and in the changelog below.
 | 1.3.0 | 2026-11-27 | A second review of the same branch reads only the files that changed since the recorded one: the verdict keeps a hash per file and every finding, `scope` prints the files to review, and the script carries the other findings. A record with a failed check does not mark files as reviewed. The command is matched word by word instead of with one pattern: an override counts only on the guarded command, `gh` global flags and a path in front of `git` are matched, `git stash push` behind a global flag no longer counts as a push; only `*.md` is documentation; a symbolic link has one fingerprint on disk and in the commit; reading the verdict no longer creates the state folder |
 | 1.4.0 | 2026-11-27 | `disable-model-invocation: true`: only the user starts the review (`/pr-self-review`); an agent asks for it. The push gate is unchanged and still blocks until a passing verdict exists |
 | 1.5.0 | 2026-12-01 | Cheaper pass. Bucket reviewers start with `model: "sonnet"`; the security reviewer and the refutation verifier stay on the session model. `zod` loads only when a changed file imports zod or sits under `vendor/shared/`, `postgresql-table-design` only when `server/src/db/` changed. The catalogue in `gate.md` is unchanged. Basis: one full pass was about 633k subagent tokens, of which the four bucket reviewers and the re-review were 525,674; Sonnet 5.5 costs half of Opus 5.5 per token ($2 vs $4 input, $10 vs $20 output per MTok, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01), so the pass costs about 42% less. Guard: a shadow pass that re-runs one bucket on the session model and compares criticals and the warnings the catalogue owns; if Sonnet misses one, revert the model line in step 3 |
+| 1.6.0 | 2026-12-01 | Cost report. Step 6 gains item 7: run `scripts/pr-cost.mjs` and include its "Cost of this PR" section. The script reads the Claude Code transcripts of the branch, dedupes streamed messages by id, and prices tokens per model (5-minute and 1-hour cache writes separately) at the API prices of https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01. A model without a known price shows n/a rather than a guess. Reason: on a subscription there is no per-PR bill, so the API-price equivalent is the only comparable measure of effort per change |
 
 ## Need
 
@@ -155,8 +156,10 @@ Changes made after these runs, **not re-run**:
 
 `scripts/check-gate.sh` is the hook entry; it runs `scripts/gate.mjs`, which
 reads git and the verdict file. The decisions are in `scripts/lib.mjs`. Both
-are covered by `scripts/*.test.mjs`: 31 tests, the integration ones each in a
-throwaway git repository.
+are covered by `scripts/*.test.mjs`: 73 tests, the integration ones each in a
+throwaway git repository. `scripts/pr-cost.mjs` (the cost report of step 6) keeps
+its pure logic in `scripts/pr-cost-lib.mjs`, which does no file access, and is
+covered by `scripts/pr-cost.test.mjs`.
 
 ```bash
 node --test ".claude/skills/pr-self-review/scripts/*.test.mjs"

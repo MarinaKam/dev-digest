@@ -25,3 +25,6 @@
 
 ## Not done / known limits
 <!-- Anything skipped or unverified. Write "None" if nothing. -->
+
+## Cost of this PR
+<!-- Paste the output of `node .claude/skills/pr-self-review/scripts/pr-cost.mjs`. It adds up the Claude Code transcripts of this branch and prices them at API rates, so reviewers can see what the change cost to build. -->
