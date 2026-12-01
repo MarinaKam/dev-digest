@@ -133,6 +133,22 @@ All changes are `.md` files; one `git revert` undoes them, and the catalogue of 
 - Options 5b and 7, on the next plan run: record per-implementer `subagent_tokens`, the skills each implementer applied, the number of `NEEDS_CONTEXT` replies, and the plan-verifier traceability matrix. Compare the start cost with the 99,509 baseline of T5.
 - Measure the same way as here: the `subagent_tokens` of each completion notice, summed per pass.
 
+## First run of the new gate (this branch, 2026-12-01)
+
+The follow-up branch was reviewed with the changed `/pr-self-review` (13 frontend and 19 backend files). `zod` and `postgresql-table-design` were not loaded: no changed file imports zod or touches `server/src/db`.
+
+| Reviewer | Model | subagent_tokens | Critical | Warning | Note |
+|---|---|---|---|---|---|
+| frontend bucket | Sonnet | 110,607 | 0 | 2 | 2 |
+| backend bucket | Sonnet | 109,902 | 0 | 1 | 1 |
+| security | session model | 75,114 | 0 | 0 | 4 |
+| backend re-review of 4 files changed after fixes | Sonnet | 143,487 | 0 | 1 | 2 |
+| backend shadow pass (guard, one-off) | session model | 131,877 | 0 | 2 | 3 |
+
+- Tokens per reviewer barely change with the model (about 110k on Sonnet against 104-149k on the session model in the homework pass); the saving is the price per token, half on Sonnet.
+- Shadow-pass guard, backend bucket: neither model raised a critical, so the criterion "Sonnet reports every critical the session model reports" holds. Both reported the `RunLogger` data warning. The error-class issue in `redactRejection` was reported by both, but Sonnet rated it a note and the session model a warning. The session model added three notes Sonnet did not have. Option 1 stays; the severity difference is recorded so the next shadow pass can check whether it repeats.
+- The real findings of the pass were fixed in commit `34e8592` and the four changed files were reviewed again, as the incremental procedure requires.
+
 ## Open questions
 
 - What `subagent_tokens` counts exactly: the final context size, or the sum over all turns. If it is a sum over turns, a context re-read on every turn is counted every time, and the "floor" partly reflects the number of turns, not only the start-up size. The data does not say.
