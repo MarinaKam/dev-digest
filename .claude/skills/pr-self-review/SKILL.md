@@ -3,7 +3,7 @@ name: pr-self-review
 description: "Use when changes are about to leave the machine: before git push, before opening or merging a pull request, when the user asks to self-review, pre-review or check the open changes or the branch before a PR, when asked 'can I open the PR' or 'is this ready to push', or when a push or pull-request command was blocked by the pr-self-review gate. Not for reviewing someone else's pull request, and not for writing the pull-request description."
 disable-model-invocation: true
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # PR Self-Review
@@ -131,13 +131,6 @@ The report is exactly this, in this order:
    many files were reviewed and how many findings were carried (the second
    line the script printed).
 6. **Not covered**: checks not run, skills not installed, files in no bucket.
-7. **Cost of this PR**: run `node scripts/pr-cost.mjs` and paste the section it
-   prints. It sums the Claude Code transcripts of the current branch (tokens by
-   kind, per model, per agent) and prices them at API rates, so every gated
-   change carries what its review and implementation cost. It prints only
-   counts, model ids and agent names, never transcript text. An agent name is
-   the subagent's meta `name` only when it is a plain identifier, otherwise the
-   `agent-<id>` file stem; the free-text meta description is never used.
 
 ## When the verdict is BLOCKED
 

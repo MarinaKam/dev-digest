@@ -1,125 +1,80 @@
 #!/usr/bin/env node
-// Cost of this PR: sums Claude Code transcript usage for one git branch and prints a
-// Markdown section (or JSON with --json).
-//   node pr-cost.mjs [--branch <name>] [--projects-dir <dir>] [--since <ISO>] [--json]
-// Transcripts live in ~/.claude/projects/<slug>/, where <slug> is the repo path with every
-// character that is not a letter or digit turned into "-". Only counts, model ids and agent
-// names are printed; transcript text, tool input and paths never are (see pr-cost-lib.mjs).
-// An agent name is the meta file's `name` only when it is a plain identifier, otherwise the
-// file stem (agent-<id>); the meta `description` is free text and is never read for a label.
+// Cost of this PR: what DevDigest spent reviewing one pull request, read from the local
+// DevDigest API, printed as a Markdown section (or JSON with --json).
+//   node pr-cost.mjs [--pr <number>] [--repo <owner/name>] [--api <url>] [--json]
+// Defaults: --repo from the git remote "origin", --pr from `gh pr view` for the current
+// branch, --api http://localhost:3001 (DEVDIGEST_API overrides). Only GET requests, only to a
+// loopback host. The PR must have been reviewed in DevDigest for a cost to exist.
 import { execFileSync } from 'node:child_process';
-import { createReadStream } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { aggregate, MAIN_SESSION, parseLine, render } from './pr-cost-lib.mjs';
-
-function parseArgs(argv) {
-  const opts = { json: false };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--json') opts.json = true;
-    else if (a === '--branch' || a === '--projects-dir' || a === '--since') {
-      const v = argv[++i];
-      if (v === undefined) fail(`${a} needs a value`);
-      opts[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = v;
-    } else fail(`unknown argument: ${a}`);
-  }
-  if (opts.since && Number.isNaN(Date.parse(opts.since))) fail('--since must be an ISO date, e.g. 2026-11-30T00:00:00Z');
-  return opts;
-}
+import { checkApiUrl, render, repoFromRemote, summarise } from './pr-cost-lib.mjs';
 
 function fail(msg) {
   process.stderr.write(`pr-cost: ${msg}\n`);
   process.exit(2);
 }
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+function parseArgs(argv) {
+  const opts = { json: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') opts.json = true;
+    else if (a === '--pr' || a === '--repo' || a === '--api') {
+      const v = argv[++i];
+      if (v === undefined) fail(`${a} needs a value`);
+      opts[a.slice(2)] = v;
+    } else fail(`unknown argument: ${a}`);
+  }
+  return opts;
+}
 
-async function readJson(path) {
+const run = (cmd, args) => {
   try {
-    return JSON.parse(await readFile(path, 'utf8'));
+    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
-    return null;
+    return '';
+  }
+};
+
+async function getJson(api, path) {
+  let res;
+  try {
+    // A redirect could point off the loopback host, so it is an error, not followed.
+    res = await fetch(`${api}${path}`, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+  } catch {
+    fail(`cannot reach DevDigest at ${api} (start it with ./scripts/dev.sh, or pass --api)`);
+  }
+  if (!res.ok) fail(`GET ${path} answered ${res.status}`);
+  try {
+    return await res.json();
+  } catch {
+    fail(`GET ${path} did not return JSON`);
   }
 }
 
-const MAX_LINE = 5 * 1024 * 1024;
-const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
-
-async function* records(file, stats) {
-  const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
-  for await (const line of rl) {
-    if (line.length > MAX_LINE) {
-      stats.unreadable += 1;
-      continue;
-    }
-    if (line.length > 2 && line.includes('"assistant"')) {
-      const record = parseLine(line);
-      if (record) yield record;
-    }
-  }
-}
-
-/** Every transcript file under the projects dir with the agent label it belongs to. */
-async function transcriptFiles(dir, stats) {
-  const files = [];
-  for (const ent of await readdir(dir, { withFileTypes: true })) {
-    if (ent.isFile() && ent.name.endsWith('.jsonl')) files.push({ file: join(dir, ent.name), agent: MAIN_SESSION });
-    else if (ent.isDirectory()) {
-      const sub = join(dir, ent.name, 'subagents');
-      let subEntries = [];
-      try {
-        subEntries = await readdir(sub, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const sent of subEntries.filter((x) => x.name.endsWith('.jsonl'))) {
-        if (!sent.isFile()) {
-          stats.unreadable += 1;
-          continue;
-        }
-        const stem = sent.name.replace(/\.jsonl$/, '');
-        const meta = await readJson(join(sub, `${stem}.meta.json`));
-        const name = meta && typeof meta.name === 'string' && SAFE_NAME.test(meta.name) ? meta.name : stem;
-        files.push({ file: join(sub, sent.name), agent: name });
-      }
-    }
-  }
-  return files;
-}
+const list = (body) => (Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : []);
 
 const opts = parseArgs(process.argv.slice(2));
-let branch = opts.branch;
-let projectsDir = opts.projectsDir;
-try {
-  branch ??= git('rev-parse', '--abbrev-ref', 'HEAD');
-  projectsDir ??= join(homedir(), '.claude', 'projects', git('rev-parse', '--show-toplevel').replace(/[^a-zA-Z0-9]/g, '-'));
-} catch {
-  fail('not inside a git repository; pass --branch and --projects-dir');
-}
+const api = checkApiUrl(opts.api ?? process.env.DEVDIGEST_API ?? 'http://localhost:3001');
+if (!api) fail('--api must be an http(s) URL on localhost, 127.0.0.1 or [::1]');
 
-const stats = { unreadable: 0 };
-let files;
-try {
-  files = await transcriptFiles(projectsDir, stats);
-} catch {
-  fail('cannot read the projects directory (use --projects-dir)');
-}
+const repo = opts.repo ?? repoFromRemote(run('git', ['remote', 'get-url', 'origin']));
+if (!repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) fail('cannot tell the repository; pass --repo owner/name');
 
-const entries = [];
-for (const { file, agent } of files) {
-  const found = [];
-  try {
-    for await (const record of records(file, stats)) {
-      if (record.branch === branch) found.push({ agent, record });
-    }
-  } catch {
-    stats.unreadable += 1;
-    continue;
-  }
-  entries.push(...found);
-}
-const report = aggregate(entries, { branch, since: opts.since, unreadable: stats.unreadable });
+// gh may default to the upstream of a fork, so name the repository and the branch.
+const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
+const prText =
+  opts.pr ?? (branch ? run('gh', ['pr', 'view', branch, '--repo', repo, '--json', 'number', '-q', '.number']) : '');
+if (!/^[1-9][0-9]{0,8}$/.test(prText)) fail('cannot tell the pull request number; pass --pr <number>');
+const pr = Number(prText);
+
+const repoRow = list(await getJson(api, '/repos')).find(
+  (r) => typeof r?.full_name === 'string' && r.full_name.toLowerCase() === repo.toLowerCase(),
+);
+if (!repoRow || typeof repoRow.id !== 'string') fail(`${repo} is not connected in DevDigest`);
+
+const pull = list(await getJson(api, `/repos/${encodeURIComponent(repoRow.id)}/pulls`)).find((p) => p?.number === pr);
+if (!pull || typeof pull.id !== 'string') fail(`${repo}#${pr} is not in DevDigest (sync the repository first)`);
+
+const runs = await getJson(api, `/pulls/${encodeURIComponent(pull.id)}/runs`);
+const report = summarise(list(runs), { repo, pr });
 process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : render(report));

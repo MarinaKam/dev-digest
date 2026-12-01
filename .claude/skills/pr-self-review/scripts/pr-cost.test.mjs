@@ -1,140 +1,180 @@
 // Run: node --test ".claude/skills/pr-self-review/scripts/*.test.mjs"
-// Pure-logic tests for the cost report, plus one CLI run on a throwaway projects folder.
+// Pure-logic tests for the cost report, plus CLI runs against a fake DevDigest API on a
+// random loopback port (never the running app).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { aggregate, costOf, MAIN_SESSION, parseLine, render, SUBSCRIPTION_NOTE } from './pr-cost-lib.mjs';
+import { checkApiUrl, NOT_INCLUDED_NOTE, render, repoFromRemote, summarise } from './pr-cost-lib.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), 'pr-cost.mjs');
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} vs ${b}`);
 
-function line({ id = 'msg_1', model = 'claude-opus-5-5', branch = 'feat/x', ts = '2026-12-01T10:00:00Z', usage, text = 'hello' } = {}) {
-  return JSON.stringify({
-    type: 'assistant',
-    gitBranch: branch,
-    timestamp: ts,
-    requestId: `req_${id}`,
-    message: {
-      id,
-      model,
-      content: [{ type: 'text', text }],
-      usage: usage ?? { input_tokens: 1000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 100 },
-    },
+const runRow = (over = {}) => ({
+  run_id: 'r1',
+  agent_name: 'General Reviewer',
+  model: 'deepseek/deepseek-v4-flash',
+  status: 'done',
+  tokens_in: 60_000,
+  tokens_out: 200,
+  cost_usd: 0.005,
+  ran_at: '2026-12-01T10:00:00Z',
+  ...over,
+});
+
+test('the total sums completed runs with a known cost, like the PR list badge', () => {
+  const r = summarise([
+    runRow({ cost_usd: 0.005 }),
+    runRow({ cost_usd: 0.0075, agent_name: 'Security Reviewer' }),
+    runRow({ status: 'failed', cost_usd: 0.9 }),
+    runRow({ status: 'done', cost_usd: null }),
+  ]);
+  near(r.cost_usd, 0.0125);
+  assert.equal(r.runs_total, 4);
+  assert.equal(r.runs_counted, 2);
+  assert.equal(r.runs_not_done, 1);
+  assert.equal(r.runs_done_without_cost, 1);
+  assert.equal(r.tokens_in, 120_000);
+});
+
+test('no completed run with a cost gives n/a, not $0', () => {
+  const r = summarise([runRow({ status: 'running', cost_usd: null })]);
+  assert.equal(r.cost_usd, null);
+  assert.match(render(r), /\*\*DevDigest review cost:\*\* n\/a/);
+});
+
+test('a free model run costs $0 and is counted', () => {
+  const r = summarise([runRow({ cost_usd: 0 })]);
+  assert.equal(r.cost_usd, 0);
+  assert.equal(r.runs_counted, 1);
+});
+
+test('malformed rows and fields are dropped or zeroed, never crash', () => {
+  const r = summarise([null, 'x', [], runRow({ tokens_in: -5, tokens_out: 'a', cost_usd: Number.NaN, ran_at: 'nope' })]);
+  assert.equal(r.runs_total, 1);
+  assert.equal(r.runs[0].tokens_in, 0);
+  assert.equal(r.runs[0].cost_usd, null);
+  assert.equal(r.runs[0].ran_at, null);
+  assert.equal(summarise({ not: 'a list' }).runs_total, 0);
+});
+
+test('the Markdown shows four decimals, the runs table and what is left out', () => {
+  const md = render(summarise([runRow(), runRow({ status: 'failed', cost_usd: null })], { repo: 'o/r', pr: 7 }));
+  assert.match(md, /^## Cost of this PR/);
+  assert.match(md, /\$0\.0050 · 1 completed runs · 60,000 input \/ 200 output tokens/);
+  assert.match(md, /\| `General Reviewer` \| `deepseek\/deepseek-v4-flash` \| `done` \| 60,000 \| 200 \| \$0\.0050 \|/);
+  assert.match(md, /Not in the total: 1 runs did not complete\./);
+  assert.ok(md.includes(NOT_INCLUDED_NOTE));
+});
+
+test('a per-model table appears only when runs used more than one model', () => {
+  assert.doesNotMatch(render(summarise([runRow()])), /\| Model \| Runs \|/);
+  const md = render(summarise([runRow(), runRow({ model: 'anthropic/claude-haiku-5-5', cost_usd: 0.001 })]));
+  assert.match(md, /\| Model \| Runs \|/);
+});
+
+test('agent names cannot inject mentions, links, HTML or table breaks', () => {
+  const md = render(summarise([runRow({ agent_name: '@team [x](http://e) <img> a|b\nc' })]));
+  assert.ok(!/[@<>[\]()]/.test(md.split('\n').find((l) => l.includes('team'))));
+  assert.ok(!md.includes('a|b'));
+});
+
+test('a bare URL or an entity in an agent name stays inert inside a code span', () => {
+  const md = render(summarise([runRow({ agent_name: 'Re-auth https://evil.example/login &#64;team' })]));
+  const row = md.split('\n').find((l) => l.includes('evil'));
+  assert.match(row, /^\| `Re-auth https:\/\/evil\.example\/login +64;team` \|/);
+  assert.ok(!row.includes('&'));
+});
+
+test('CLI does not follow a redirect off the API host', async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(302, { location: 'http://example.com/repos' });
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const r = await cli(['--api', `http://127.0.0.1:${server.address().port}`, '--repo', 'o/r', '--pr', '5']);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /cannot reach DevDigest/);
+  } finally {
+    server.close();
+  }
+});
+
+test('a PR with no runs says so', () => {
+  const md = render(summarise([], { repo: 'o/r', pr: 3 }));
+  assert.match(md, /DevDigest has no review runs for o\/r#3\./);
+});
+
+test('repoFromRemote reads https and ssh remotes', () => {
+  assert.equal(repoFromRemote('https://github.com/MarinaKam/dev-digest.git'), 'MarinaKam/dev-digest');
+  assert.equal(repoFromRemote('git@github.com:o/r.git\n'), 'o/r');
+  assert.equal(repoFromRemote('https://gitlab.com/o/r.git'), null);
+});
+
+test('checkApiUrl accepts only loopback http(s)', () => {
+  assert.equal(checkApiUrl('http://localhost:3001/x'), 'http://localhost:3001');
+  assert.equal(checkApiUrl('http://127.0.0.1:9'), 'http://127.0.0.1:9');
+  assert.equal(checkApiUrl('http://[::1]:9'), 'http://[::1]:9');
+  assert.equal(checkApiUrl('http://localhost.evil.com'), null);
+  assert.equal(checkApiUrl('file:///etc/passwd'), null);
+  assert.equal(checkApiUrl('not a url'), null);
+});
+
+function fakeApi(routes) {
+  const seen = [];
+  const server = createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    const body = routes[req.url];
+    res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body ?? { error: 'not found' }));
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, port: server.address().port })));
+}
+
+function cli(args) {
+  return new Promise((resolve) => {
+    const child = spawn('node', [CLI, ...args], { env: { ...process.env, DEVDIGEST_API: '' } });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
   });
 }
-const entry = (l, agent = MAIN_SESSION) => ({ agent, record: parseLine(l) });
-const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
 
-test('a message id written twice counts once, keeping the final copy', () => {
-  const partial = line({ usage: { input_tokens: 1000, output_tokens: 10 } });
-  const final = line({ usage: { input_tokens: 1000, output_tokens: 100 } });
-  const r = aggregate([entry(partial), entry(final), entry(final)], { branch: 'feat/x' });
-  assert.equal(r.messages, 1);
-  assert.equal(r.tokens.output, 100);
-});
-
-test('requestId is the fallback key when message.id is missing', () => {
-  const o = JSON.parse(line());
-  delete o.message.id;
-  const l = JSON.stringify(o);
-  assert.equal(aggregate([entry(l), entry(l)], { branch: 'feat/x' }).messages, 1);
-});
-
-test('other branches and times before --since are dropped', () => {
-  const entries = [
-    entry(line({ id: 'a', branch: 'feat/x' })),
-    entry(line({ id: 'b', branch: 'feat/other' })),
-    entry(line({ id: 'c', branch: 'feat/x', ts: '2026-11-01T00:00:00Z' })),
-  ];
-  assert.equal(aggregate(entries, { branch: 'feat/x' }).messages, 2);
-  assert.equal(aggregate(entries, { branch: 'feat/x', since: '2026-12-01T00:00:00Z' }).messages, 1);
-});
-
-test('5m and 1h cache writes are priced separately', () => {
-  const l = line({
-    usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 2_000_000, cache_creation: { ephemeral_5m_input_tokens: 1_000_000, ephemeral_1h_input_tokens: 1_000_000 } },
+test('CLI finds the repo and PR by name and number and prints the runs, GET only', async () => {
+  const { server, seen, port } = await fakeApi({
+    '/repos': [{ id: 'repo-1', full_name: 'Owner/Repo' }, { id: 'repo-2', full_name: 'other/x' }],
+    '/repos/repo-1/pulls': [{ id: 'pr-uuid', number: 12 }, { id: 'pr-other', number: 13 }],
+    '/pulls/pr-uuid/runs': [runRow(), runRow({ agent_name: 'Security Reviewer', cost_usd: 0.002 })],
   });
-  const r = aggregate([entry(l)], { branch: 'feat/x' });
-  assert.equal(r.tokens.cacheWrite5m, 1_000_000);
-  assert.equal(r.tokens.cacheWrite1h, 1_000_000);
-  near(r.cost_usd, 5 + 8); // Opus: 5 per MTok for 5m, 8 for 1h
-});
-
-test('without a cache split the whole write is priced as 5m', () => {
-  const rec = parseLine(line({ usage: { cache_creation_input_tokens: 1000, output_tokens: 1 } }));
-  assert.equal(rec.tokens.cacheWrite5m, 1000);
-  assert.equal(rec.tokens.cacheWrite1h, 0);
-});
-
-test('an unknown model keeps its tokens, shows n/a and stays out of the total', () => {
-  const entries = [entry(line({ id: 'a' })), entry(line({ id: 'b', model: 'claude-mystery-9' }))];
-  const r = aggregate(entries, { branch: 'feat/x' });
-  assert.equal(r.tokens.input, 2000);
-  assert.deepEqual(r.unknown_models, ['claude-mystery-9']);
-  assert.equal(r.models.find((m) => m.model === 'claude-mystery-9').cost_usd, null);
-  const md = render(r);
-  assert.match(md, /claude-mystery-9 \| 1 \| 1,000 \| 0 \| 0 \| 100 \| n\/a/);
-  assert.match(md, /no known price for `claude-mystery-9`/);
-  near(r.cost_usd, costOf('claude-opus-5-5', { input: 1000, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0, output: 100 }));
-});
-
-test('totals add up across models and agents', () => {
-  const one = { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_read_input_tokens: 1_000_000 };
-  const entries = [
-    entry(line({ id: 'a', model: 'claude-opus-5-5', usage: one }), 'reviewer'),
-    entry(line({ id: 'b', model: 'claude-sonnet-5-5-20260101', usage: one }), 'reviewer'),
-    entry(line({ id: 'c', model: 'claude-haiku-5-5', usage: one })),
-  ];
-  const r = aggregate(entries, { branch: 'feat/x' });
-  near(r.cost_usd, 4 + 20 + 0.2 + (2 + 10 + 0.1) + (0.1 + 0.5 + 0.01));
-  near(r.agents.find((a) => a.agent === 'reviewer').cost_usd, 24.2 + 12.1);
-  near(r.agents.reduce((s, a) => s + a.cost_usd, 0), r.cost_usd);
-  assert.equal(r.tokens.input, 3_000_000);
-});
-
-test('agents beyond the top 15 are summed into one row', () => {
-  const entries = Array.from({ length: 17 }, (_, i) => entry(line({ id: `m${i}` }), `agent-${i}`));
-  const md = render(aggregate(entries, { branch: 'feat/x' }));
-  assert.match(md, /\| 2 other agents \| 2 \|/);
-});
-
-test('the Markdown carries the section title and the subscription note', () => {
-  const md = render(aggregate([entry(line())], { branch: 'feat/x' }));
-  assert.match(md, /^## Cost of this PR/);
-  assert.ok(md.includes(SUBSCRIPTION_NOTE));
-  assert.match(SUBSCRIPTION_NOTE, /no per-PR bill/);
-  assert.match(SUBSCRIPTION_NOTE, /weekly limit is the real budget/);
-});
-
-test('no transcript text, tool input or path reaches the output', () => {
-  const o = JSON.parse(line({ text: 'SECRET_TEXT' }));
-  o.message.content.push({ type: 'tool_use', input: { file_path: '/SECRET_TEXT/x', command: 'SECRET_TEXT' } });
-  o.cwd = '/SECRET_TEXT';
-  const e = { agent: MAIN_SESSION, record: parseLine(JSON.stringify(o)) };
-  const r = aggregate([e], { branch: 'feat/x' });
-  assert.ok(!render(r).includes('SECRET_TEXT'));
-  assert.ok(!JSON.stringify(r).includes('SECRET_TEXT'));
-});
-
-test('CLI names agents from meta files and reads only the requested branch', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pr-cost-'));
   try {
-    writeFileSync(join(dir, 's1.jsonl'), [line({ id: 'a' }), line({ id: 'a' }), line({ id: 'z', branch: 'feat/other' })].join('\n') + '\n');
-    mkdirSync(join(dir, 's1', 'subagents'), { recursive: true });
-    writeFileSync(join(dir, 's1', 'subagents', 'agent-1.jsonl'), `${line({ id: 'b', text: 'SECRET_TEXT' })}\n`);
-    writeFileSync(join(dir, 's1', 'subagents', 'agent-1.meta.json'), JSON.stringify({ name: 'back-reviewer', description: 'ignored' }));
-    writeFileSync(join(dir, 's1', 'subagents', 'agent-2.jsonl'), `${line({ id: 'c' })}\n`);
-    writeFileSync(join(dir, 's1', 'subagents', 'agent-2.meta.json'), JSON.stringify({ description: 'DESC_MARKER' }));
-    const run = spawnSync('node', [CLI, '--branch', 'feat/x', '--projects-dir', dir, '--json'], { encoding: 'utf8' });
-    assert.equal(run.status, 0, run.stderr);
-    const r = JSON.parse(run.stdout);
-    assert.equal(r.messages, 3);
-    assert.deepEqual(r.agents.map((a) => a.agent).sort(), ['agent-2', MAIN_SESSION, 'back-reviewer'].sort());
-    assert.ok(!run.stdout.includes('SECRET_TEXT'));
+    const r = await cli(['--api', `http://127.0.0.1:${port}`, '--repo', 'owner/repo', '--pr', '12', '--json']);
+    assert.equal(r.status, 0, r.stderr);
+    const report = JSON.parse(r.stdout);
+    near(report.cost_usd, 0.007);
+    assert.equal(report.pr, 12);
+    assert.ok(seen.every((s) => s.startsWith('GET ')));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    server.close();
   }
+});
+
+test('CLI fails clearly when the PR is not in DevDigest or the API is not loopback', async () => {
+  const { server, port } = await fakeApi({ '/repos': [{ id: 'repo-1', full_name: 'o/r' }], '/repos/repo-1/pulls': [] });
+  try {
+    const missing = await cli(['--api', `http://127.0.0.1:${port}`, '--repo', 'o/r', '--pr', '5']);
+    assert.equal(missing.status, 2);
+    assert.match(missing.stderr, /o\/r#5 is not in DevDigest/);
+  } finally {
+    server.close();
+  }
+  const remote = await cli(['--api', 'https://example.com', '--repo', 'o/r', '--pr', '5']);
+  assert.equal(remote.status, 2);
+  assert.match(remote.stderr, /must be an http\(s\) URL on localhost/);
+  const badPr = await cli(['--api', 'http://127.0.0.1:1', '--repo', 'o/r', '--pr', '5; rm -rf /']);
+  assert.equal(badPr.status, 2);
 });

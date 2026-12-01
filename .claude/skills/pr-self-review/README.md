@@ -23,6 +23,7 @@ field of `SKILL.md` and in the changelog below.
 | 1.4.0 | 2026-11-27 | `disable-model-invocation: true`: only the user starts the review (`/pr-self-review`); an agent asks for it. The push gate is unchanged and still blocks until a passing verdict exists |
 | 1.5.0 | 2026-12-01 | Cheaper pass. Bucket reviewers start with `model: "sonnet"`; the security reviewer and the refutation verifier stay on the session model. `zod` loads only when a changed file imports zod or sits under `vendor/shared/`, `postgresql-table-design` only when `server/src/db/` changed. The catalogue in `gate.md` is unchanged. Basis: one full pass was about 633k subagent tokens, of which the four bucket reviewers and the re-review were 525,674; Sonnet 5.5 costs half of Opus 5.5 per token ($2 vs $4 input, $10 vs $20 output per MTok, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01), so the pass costs about 42% less. Guard: a shadow pass that re-runs one bucket on the session model and compares criticals and the warnings the catalogue owns; if Sonnet misses one, revert the model line in step 3 |
 | 1.6.0 | 2026-12-01 | Cost report. Step 6 gains item 7: run `scripts/pr-cost.mjs` and include its "Cost of this PR" section. The script reads the Claude Code transcripts of the branch, dedupes streamed messages by id, and prices tokens per model (5-minute and 1-hour cache writes separately) at the API prices of https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-30. A model without a known price shows n/a rather than a guess. Output is counts, model ids and agent names only; the name is the meta `name` when it is a plain identifier, otherwise the `agent-<id>` file stem, never the meta description. Reason: on a subscription there is no per-PR bill, so the API-price equivalent is the only comparable measure of effort per change |
+| 1.7.0 | 2026-12-01 | Cost report reworked and moved out of the gate. 1.6.0 priced the Claude Code transcripts that built the change, which on a subscription is not money anyone pays. The report is now what DevDigest itself spent reviewing the pull request: `scripts/pr-cost.mjs` reads `GET /pulls/:id/runs` of the local DevDigest API (loopback hosts only, GET only) and sums `cost_usd` over completed runs, the rule of the cost on the pull request list. Those runs exist only after the PR is opened and reviewed in DevDigest, so step 6 loses item 7; the PR template says to add the section after the DevDigest review. The Intent Layer classifier cost is logged per run but not stored, so the report states it is not included |
 
 ## Need
 
@@ -156,10 +157,12 @@ Changes made after these runs, **not re-run**:
 
 `scripts/check-gate.sh` is the hook entry; it runs `scripts/gate.mjs`, which
 reads git and the verdict file. The decisions are in `scripts/lib.mjs`. Both
-are covered by `scripts/*.test.mjs`: 73 tests, the integration ones each in a
-throwaway git repository. `scripts/pr-cost.mjs` (the cost report of step 6) keeps
-its pure logic in `scripts/pr-cost-lib.mjs`, which does no file access, and is
-covered by `scripts/pr-cost.test.mjs`.
+are covered by `scripts/*.test.mjs`: 74 tests, the integration ones each in a
+throwaway git repository. `scripts/pr-cost.mjs` (the DevDigest review cost of a
+pull request, for its description) keeps its pure logic in
+`scripts/pr-cost-lib.mjs`, which does no network or file access, and is covered
+by `scripts/pr-cost.test.mjs`, whose CLI tests use a fake API on a random
+loopback port.
 
 ```bash
 node --test ".claude/skills/pr-self-review/scripts/*.test.mjs"
