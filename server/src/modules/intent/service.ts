@@ -207,7 +207,8 @@ export class IntentService {
         signal: AbortSignal.timeout(CLASSIFY_TIMEOUT_MS),
       });
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
+      // Redacted here so every caller of compute (routes and runs) gets a clean message.
+      const reason = redactSecrets(err instanceof Error ? err.message : String(err));
       throw new ExternalServiceError(
         `The intent model call failed (${choice.provider}/${choice.model}): ${reason}`,
       );

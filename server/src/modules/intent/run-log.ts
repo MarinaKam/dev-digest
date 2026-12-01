@@ -121,6 +121,6 @@ export function safeSourcesForLog(
     kind: s.kind,
     ref: safeRef(s),
     status: s.status,
-    reason: s.reason ? oneLine(s.reason) : null,
+    reason: s.reason ? oneLine(redactSecrets(s.reason)) : null,
   }));
 }

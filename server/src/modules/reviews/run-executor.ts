@@ -25,18 +25,17 @@ import { loadDiff } from '../_shared/diff-loader.js';
 import type { Logger } from '../_shared/logger.js';
 
 /**
- * `RunLogger.step` writes `err.message` to the Live Log unredacted. A step that
- * calls outside the process (provider SDK, git) passes its promise through here
- * so the message that reaches the log, `agent_runs.error` and the trace is clean.
+ * A step that calls outside the process (provider SDK, git) passes its promise
+ * through here, so the error message that later reaches `agent_runs.error`,
+ * the trace and the pino `err` field is clean. (RunLogger already redacts the
+ * Live Log line itself.) The message is rewritten on the same error object, so
+ * its class, status, stack and cause survive for any `instanceof` check above.
  */
 async function redactRejection<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (err) {
-    if (err instanceof Error) {
-      const clean = redactSecrets(err.message);
-      if (clean !== err.message) throw new Error(clean);
-    }
+    if (err instanceof Error) err.message = redactSecrets(err.message);
     throw err;
   }
 }
