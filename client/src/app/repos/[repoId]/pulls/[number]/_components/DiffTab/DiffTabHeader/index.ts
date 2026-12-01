@@ -1,0 +1,1 @@
+export { DiffTabHeader } from "./DiffTabHeader";

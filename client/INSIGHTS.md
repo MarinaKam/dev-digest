@@ -60,6 +60,10 @@ only if it is not obvious from reading the code.
 
 - **2026-11-29** — `SkillCard` is one transparent select button stretched over the card, with the content above it at `pointerEvents: "none"`; any control placed in the content (the enabled toggle, the Delete button) needs `pointerEvents: "auto"` in its own style, or a click on it selects the card instead. A card-level delete reports `onDeleted` up to `SkillsView`, which picks another skill, as the editor's Delete does. Evidence: `client/src/app/skills/_components/SkillCard/styles.ts:26`.
 
+- **2026-11-29** — `components/diff-viewer` shows the findings card through a slot prop (`Card`): the card is a route-private component, and `components/` never imports from `app/`. The sticky group headers offset themselves with `var(--pr-header-h, 0px)`, which `PrDetailHeader` publishes on its parent via `useHeaderHeightVar`; a new sticky child under the PR header uses the same variable instead of a hard-coded height. Evidence: `client/src/components/diff-viewer/findings.ts:3`, `client/src/components/diff-viewer/SmartDiffGroup/styles.ts:20`, `client/src/app/repos/[repoId]/pulls/[number]/_components/PrDetailHeader/hooks/useHeaderHeightVar.ts:3`.
+- **2026-11-29** — GitHub file order is restored on the client: `pr_files` has no position column, so `toViewerGroups` orders the files of each group by their index in `pr.files` and puts files the server did not place into `core`. Evidence: `client/src/app/repos/[repoId]/pulls/[number]/_components/DiffTab/helpers.ts:9`.
+- **2026-11-29** — A `<div role="group">` fails Biome `a11y/useSemanticElements` as an error here; use a `<fieldset aria-label=…>` and reset its frame in the style object (`margin: 0`, `minWidth: 0`, no border or padding). Evidence: `client/src/app/repos/[repoId]/pulls/[number]/_components/DiffTab/OrderToggle/OrderToggle.tsx:14`, `client/src/app/repos/[repoId]/pulls/[number]/_components/SeverityCounters/styles.ts:25`.
+
 ## Tool & Library Notes
 <!-- Quirks and gotchas of dependencies and tooling. -->
 

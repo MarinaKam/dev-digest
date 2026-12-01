@@ -1,5 +1,5 @@
 # `@devdigest/api` — the engine (Fastify + Postgres)
-<!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts -->
+<!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts, server/src/modules/smart-diff/routes.ts, server/src/modules/smart-diff/service.ts, server/src/modules/smart-diff/helpers.ts, server/src/modules/smart-diff/constants.ts, server/src/modules/smart-diff/repository.ts -->
 
 The DevDigest backend: imports repos and pull requests, indexes a repo with
 `repo-intel`, stores agents, and runs the reviewer (diff → `reviewer-core` →
@@ -72,6 +72,7 @@ flowchart TB
   subgraph Review["Review & runs"]
     reviews["reviews<br/>/pulls/:id/review · /reviews · /findings/:id/(accept|dismiss)<br/>/runs/:id/(events|trace)"]
     intent["intent<br/>/pulls/:id/intent · /pulls/:id/intent/recompute"]
+    smartDiff["smart-diff<br/>/pulls/:id/smart-diff"]
   end
   subgraph Agents["Agents & skills"]
     agents["agents<br/>/agents · /agents/:id · /agents/:id/skills"]
@@ -107,6 +108,18 @@ Route notes:
   `POST /pulls/:id/intent/recompute` always classifies again and overwrites the
   stored one. An id from another workspace is a `404`. How it works:
   [`docs/intent-layer.md`](docs/intent-layer.md).
+
+- `GET /pulls/:id/smart-diff` answers a `SmartDiffResponse`: the PR's files
+  grouped by role, plus a `split_suggestion`. There is no model call; the role
+  comes from path patterns in code (`modules/smart-diff/constants.ts`). All
+  five groups are always present, in display order `core`, `tests`, `wiring`,
+  `docs`, `boilerplate`. A path takes the first matching role in the order
+  `boilerplate` → `tests` → `wiring` → `docs`; a path no rule matches is
+  `core`. Inside a group the files keep the order of `pr_files` (sorted by
+  path). `finding_lines` of a file are the distinct start lines of the current
+  findings: those of the latest review of each agent (`kind = 'review'`), not
+  dismissed. `split_suggestion.too_big` is always `false` and
+  `proposed_splits` is empty for now. A PR id from another workspace is a `404`.
 
 ## Environment
 

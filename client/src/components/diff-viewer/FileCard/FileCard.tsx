@@ -9,18 +9,23 @@ import type { PrFile } from "@devdigest/shared";
 import { AUTO_EXPAND_MAX_LINES } from "../constants";
 import { parsePatch } from "../helpers";
 import { buildThreads, keysForLine, partitionThreads, type CommentThread, type DiffCommentApi } from "../comments";
+import { partitionFindings, type DiffFindingApi } from "../findings";
 import { s, chevronFor } from "../styles";
 import { CodeLine } from "../CodeLine";
 import { OutdatedComments } from "../OutdatedComments";
-import { threadsForLine } from "./helpers";
+import { UnanchoredFindings } from "../UnanchoredFindings";
+import { findingsForLine, threadsForLine } from "./helpers";
+import { fc } from "./styles";
 
 interface FileCardProps {
   file: PrFile;
   commenting?: DiffCommentApi;
+  findings?: DiffFindingApi;
 }
 
-export function FileCard({ file, commenting }: FileCardProps) {
+export function FileCard({ file, commenting, findings }: FileCardProps) {
   const t = useTranslations("shell");
+  const tp = useTranslations("prReview");
   const [open, setOpen] = useState(
     (file.additions ?? 0) + (file.deletions ?? 0) <= AUTO_EXPAND_MAX_LINES
   );
@@ -37,6 +42,15 @@ export function FileCard({ file, commenting }: FileCardProps) {
     return partitionThreads(fileThreads, renderedKeys);
   }, [comments, file.path, lines]);
 
+  // Same split for findings: anchored to a rendered line vs. outside the patch.
+  const fileFindings = findings?.byPath.get(file.path);
+  const { byKey, unanchored } = useMemo(() => {
+    const renderedKeys = new Set<string>();
+    for (const ln of lines) for (const k of keysForLine(ln)) renderedKeys.add(k);
+    return partitionFindings(fileFindings ?? [], renderedKeys);
+  }, [fileFindings, lines]);
+  const flagged = !!findings?.flaggedPaths.has(file.path);
+
   const commentCount = commenting
     ? commenting.comments.filter((c) => c.path === file.path).length
     : 0;
@@ -46,8 +60,18 @@ export function FileCard({ file, commenting }: FileCardProps) {
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={s.fileHeader}>
         <Icon.ChevronRight size={13} style={chevronFor(open)} />
         <Icon.FileText size={14} style={s.fileIcon} />
-        <span className="mono" style={s.filePath}>
-          {file.path}
+        <span style={fc.pathWrap}>
+          <span className="mono" style={fc.pathText}>
+            {file.path}
+          </span>
+          {flagged && (
+            <span
+              role="img"
+              style={fc.dot}
+              title={tp("smartDiff.fileHasFindings")}
+              aria-label={tp("smartDiff.fileHasFindings")}
+            />
+          )}
         </span>
         <span className="mono tnum" style={s.fileStat}>
           <span style={s.addText}>+{file.additions}</span>{" "}
@@ -73,10 +97,13 @@ export function FileCard({ file, commenting }: FileCardProps) {
                 path={file.path}
                 threads={threadsForLine(ln, matched)}
                 commenting={commenting}
+                findings={findingsForLine(ln, byKey)}
+                findingApi={findings}
               />
             ))
           )}
           {commenting && commenting.showComments && <OutdatedComments threads={outdated} />}
+          {findings?.show && <UnanchoredFindings findings={unanchored} api={findings} />}
         </div>
       )}
     </div>
