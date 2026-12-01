@@ -16,11 +16,11 @@ import { SmartDiffGroup, type DiffGroup } from "../SmartDiffGroup";
 interface DiffViewerProps {
   files: PrFile[];
   commenting?: DiffCommentApi;
-  findings?: DiffFindingApi;
+  findingApi?: DiffFindingApi;
   groups?: DiffGroup[];
 }
 
-export function DiffViewer({ files, commenting, findings, groups }: DiffViewerProps) {
+export function DiffViewer({ files, commenting, findingApi, groups }: DiffViewerProps) {
   const t = useTranslations("shell");
   if (!files || files.length === 0) {
     return <div style={s.empty}>{t("diffViewer.noChangedFiles")}</div>;
@@ -35,7 +35,7 @@ export function DiffViewer({ files, commenting, findings, groups }: DiffViewerPr
             files={g.files}
             flaggedCount={g.flaggedCount}
             commenting={commenting}
-            findings={findings}
+            findingApi={findingApi}
           />
         ))}
       </div>
@@ -44,7 +44,7 @@ export function DiffViewer({ files, commenting, findings, groups }: DiffViewerPr
   return (
     <div style={s.list}>
       {files.map((file) => (
-        <FileCard key={file.path} file={file} commenting={commenting} findings={findings} />
+        <FileCard key={file.path} file={file} commenting={commenting} findingApi={findingApi} />
       ))}
     </div>
   );

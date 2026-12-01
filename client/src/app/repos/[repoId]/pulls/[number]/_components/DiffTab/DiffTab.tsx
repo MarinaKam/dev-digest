@@ -64,7 +64,7 @@ export function DiffTab({ prId, files, canComment, repoFullName, headSha }: Diff
     },
   };
 
-  const findings: DiffFindingApi = {
+  const findingApi: DiffFindingApi = {
     byPath,
     flaggedPaths: flaggedPaths(smartDiff.data),
     show,
@@ -82,9 +82,7 @@ export function DiffTab({ prId, files, canComment, repoFullName, headSha }: Diff
   return (
     <section>
       <DiffTabHeader
-        count={totals.count}
-        additions={totals.additions}
-        deletions={totals.deletions}
+        totals={totals}
         smart={smart}
         onChangeOrder={(next) => query.set(ORDER_PARAM, next ? null : ORIGINAL_ORDER)}
         markerCount={markerCount}
@@ -95,7 +93,7 @@ export function DiffTab({ prId, files, canComment, repoFullName, headSha }: Diff
       {loading && <Skeleton height={120} />}
       {failed && <ErrorState title={t("smartDiff.loadError")} onRetry={() => void smartDiff.refetch()} />}
       {!loading && !failed && (
-        <DiffViewer files={files} groups={groups} commenting={commenting} findings={findings} />
+        <DiffViewer files={files} groups={groups} commenting={commenting} findingApi={findingApi} />
       )}
     </section>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeFinding } from "@/test/fixtures/smart-diff";
-import { SEVERITY_LABEL_KEY, findingKey, partitionFindings, topSeverity } from "./findings";
+import { findingKey, partitionFindings, topSeverity } from "./findings";
 
 describe("partitionFindings", () => {
   it("anchors a finding on a rendered RIGHT line and keeps the rest as unanchored, dropping nothing", () => {
@@ -37,15 +37,5 @@ describe("topSeverity", () => {
     expect(topSeverity([suggestion, warning, critical])).toBe("CRITICAL");
     expect(topSeverity([suggestion, warning])).toBe("WARNING");
     expect(topSeverity([])).toBeNull();
-  });
-});
-
-describe("SEVERITY_LABEL_KEY", () => {
-  it("maps every severity to its label key", () => {
-    expect(SEVERITY_LABEL_KEY).toEqual({
-      CRITICAL: "blocker",
-      WARNING: "warning",
-      SUGGESTION: "suggestion",
-    });
   });
 });

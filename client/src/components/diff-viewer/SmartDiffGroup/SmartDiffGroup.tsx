@@ -3,7 +3,7 @@
    when open, its FileCards. */
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@devdigest/ui";
 import type { PrFile, SmartDiffRole } from "@devdigest/shared";
@@ -23,18 +23,19 @@ export interface DiffGroup {
 
 interface SmartDiffGroupProps extends DiffGroup {
   commenting?: DiffCommentApi;
-  findings?: DiffFindingApi;
+  findingApi?: DiffFindingApi;
 }
 
-export function SmartDiffGroup({ role, files, flaggedCount, commenting, findings }: SmartDiffGroupProps) {
+export function SmartDiffGroup({ role, files, flaggedCount, commenting, findingApi }: SmartDiffGroupProps) {
   const t = useTranslations("prReview");
   const meta = ROLE_META[role];
   const empty = files.length === 0;
   const [open, setOpen] = useState(meta.defaultOpen);
   const expanded = open && !empty;
+  const labelId = useId();
 
   return (
-    <section style={{ ...sg.block, opacity: empty ? 0.5 : 1 }}>
+    <section aria-labelledby={labelId} style={{ ...sg.block, opacity: empty ? 0.5 : 1 }}>
       <button
         type="button"
         aria-expanded={expanded}
@@ -44,7 +45,7 @@ export function SmartDiffGroup({ role, files, flaggedCount, commenting, findings
       >
         <Icon.ChevronRight size={13} style={chevronFor(expanded)} />
         <span aria-hidden="true" style={{ ...sg.square, background: meta.color }} />
-        <span style={sg.label}>{t(`smartDiff.${meta.labelKey}`)}</span>
+        <span id={labelId} style={sg.label}>{t(`smartDiff.${meta.labelKey}`)}</span>
         <span style={sg.desc}>{t(`smartDiff.${meta.descKey}`)}</span>
         <span style={sg.right}>
           {flaggedCount > 0 && (
@@ -63,7 +64,7 @@ export function SmartDiffGroup({ role, files, flaggedCount, commenting, findings
       {expanded && (
         <div style={sg.files}>
           {files.map((file) => (
-            <FileCard key={file.path} file={file} commenting={commenting} findings={findings} />
+            <FileCard key={file.path} file={file} commenting={commenting} findingApi={findingApi} />
           ))}
         </div>
       )}
