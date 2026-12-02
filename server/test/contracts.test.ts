@@ -83,12 +83,20 @@ describe('AI contracts parse fixtures', () => {
         downstream: [
           {
             symbol: 'rateLimit',
-            callers: [{ name: 'publicRouter', file: 'b.ts', line: 23 }],
+            callers: [
+              { name: 'publicRouter', file: 'b.ts', line: 23, endpoints: ['GET /x'], crons: [] },
+            ],
             endpoints_affected: ['GET /x'],
             crons_affected: ['c'],
           },
         ],
         summary: 's',
+        degraded: false,
+        reason: null,
+        index_status: 'full',
+        indexed_sha: 'abc',
+        history: [],
+        limits: { max_callers_per_symbol: 20, bfs_depth: 2 },
       }),
     ).not.toThrow();
     expect(() =>
@@ -110,6 +118,28 @@ describe('AI contracts parse fixtures', () => {
         ],
       }),
     ).not.toThrow();
+  });
+
+  it('BlastRadius requires degraded and accepts read_error with degraded status', () => {
+    const base = {
+      changed_symbols: [],
+      downstream: [],
+      summary: 's',
+      reason: null,
+      index_status: 'full',
+      indexed_sha: null,
+      history: [],
+      limits: { max_callers_per_symbol: 20, bfs_depth: 2 },
+    };
+    expect(BlastRadius.safeParse(base).success).toBe(false);
+    expect(
+      BlastRadius.safeParse({
+        ...base,
+        degraded: true,
+        reason: 'read_error',
+        index_status: 'degraded',
+      }).success,
+    ).toBe(true);
   });
 
   it('SmartDiff (data.jsx DIFF)', () => {
