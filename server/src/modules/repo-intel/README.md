@@ -38,7 +38,7 @@ touch the pipeline internals:
 - `getRepoMap(repoId)` → the cached repo skeleton (fed into the **review prompt**).
 - `getFileRank(repoId, files)` → importance percentile per changed file.
 - `getCallerSignatures(repoId, files, limit)` → callers of changed symbols.
-- `getBlastRadius(repoId, files)` → impacted symbols / callers (used by L04).
+- `getBlastRadius(repoId, files, { allowFallback? })` → changed symbols and their direct callers (one hop), capped per changed symbol (`MAX_CALLERS_PER_SYMBOL`), best-ranked first. `allowFallback: false` skips the clone/ripgrep fallback and answers a degraded empty result (`flag_off` / `no_data`). Every result carries `limits` (used by L04).
 - `getUnresolvedReferences(repoId, …)` → phantom-symbol detection (used by L06).
 - `getConventionSamples(repoId, n, { spread? })` → up to `n` source files for convention extraction (L02, spec 004): top-ranked, or with `spread` ranked files spread across folders. Before the first index it walks the clone and spreads across folders; `[]` only without a clone.
 
