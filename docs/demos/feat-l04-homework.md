@@ -25,25 +25,24 @@ Before recording (you run these; agents never touch `:3001`):
    - **PR B** `demo/blast-no-callers`, changes `buildRunTrace` in
      `server/src/platform/trace-builder.ts`. Shows the no-callers text. Its
      number is #29.
-3. For step 5 (incomplete index) you name a repo or PR whose index is not
-   `full` (`partial`, `degraded` or `failed`) and note it here:
-   `[incomplete-index target — human input required]`. Do not delete index data
-   to make one; open an existing repo in that state, or one that was never
-   indexed.
-4. MCP server registered in Claude Code as `devdigest` (see
+3. MCP server registered in Claude Code as `devdigest` (see
    `mcp-server/README.md`), so the tool name is
    `mcp__devdigest__devdigest_get_blast_radius`.
 
 ---
 
-## Video 1 — Blast radius: callers, endpoints, GitHub line, incomplete index, Claude Code
+## Video 1 — Blast radius: callers, endpoints, GitHub line, Claude Code
 
 **Status:** ⏳ not recorded
 
-**Preconditions:** the four items above. The five review agents are not needed:
+**Preconditions:** the three items above. The five review agents are not needed:
 the block makes no model call.
-**Changes data:** none by default. Step 5b (Resync) enqueues an index job
-**(changes data)**; film it only with your approval.
+**Changes data:** none.
+
+**Not filmed:** the incomplete-index badge (LMS 5b). The only repo with an
+incomplete index in the dev data is the seed repo `acme/payments-api`, and the
+spec-005 access check hides its PRs (GitHub refuses a repo that does not exist).
+The degraded state is covered by the server and client tests.
 
 1. Open `/repos/<repoId>/pulls/28`, Overview tab, scroll to **Blast radius**.
    Caption: Overview: the blast radius of this PR at a glance
@@ -74,10 +73,6 @@ the block makes no model call.
    *(LMS 5a. Expected text: "3 changed symbol(s), no downstream callers found."
    for `buildRunTrace`, `emptyPromptAssembly` and `BuildTraceInput`; shown only
    when the index is `full`.)*
-   5b. Open the incomplete-index target from the preconditions, **Blast radius**.
-   Caption: Incomplete index: a badge with the reason, not a silent zero
-   *(LMS 5b. Badge "Incomplete index" with the reason text. Do not click
-   **Resync** unless you approve it: it is **(changes data)**.)*
 6. *(off camera, not filmed by the skill — screen recording)* In Claude Code ask:
    "Use the DevDigest tool to get the blast radius of PR #28 in
    MarinaKam/dev-digest." Approve the call to
@@ -90,7 +85,9 @@ the block makes no model call.
    Caption: Read from the ready index: no model call, no re-parse
    *(LMS 7. Spoken version: "The map is read from the index DevDigest built when
    it cloned the repo, so no model is called and the code is not parsed again.")*
-8. Back on PR A, click **Prior PRs touching these files** to expand it.
+8. Open `/repos/<repoId>/pulls/27`, Overview, **Blast radius**, and click
+   **Prior PRs touching these files** to expand it. (PR #28 has none: no earlier
+   PR touched `context.ts`.)
    Caption: Earlier PRs that touched the same files
    *(Extra, as in the example video. A bordered accordion with a timeline; each
    row shows `#n` and title, author and date, and "Overlaps:" with the shared
