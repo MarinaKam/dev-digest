@@ -18,6 +18,11 @@ test('a chained gh pr create is seen', () => {
   assert.ok(contextFor(call('git push -u origin feat/x && gh pr create --fill')));
 });
 
+test('a commit message that names gh pr create is not a call', () => {
+  assert.equal(contextFor(call('git commit -m "blocks git push and gh pr create until a demo"')), null);
+  assert.equal(contextFor(call('git status')), null);
+});
+
 test('other commands and unreadable input get nothing', () => {
   assert.equal(contextFor(call('gh pr view 30')), null);
   assert.equal(contextFor(call('echo ghpr create')), null);
