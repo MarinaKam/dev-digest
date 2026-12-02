@@ -3,7 +3,7 @@
 // fills the rest of the pull request description: the demo video and screenshots, then
 // the review cost. It writes nothing and never blocks; an unreadable call is ignored.
 import { readFileSync } from 'node:fs';
-import { guardedAction } from '../skills/pr-self-review/scripts/lib.mjs';
+import { guardedActions } from '../skills/pr-self-review/scripts/lib.mjs';
 
 export const NEXT_STEPS = [
   'This pull request description still holds the placeholders VIDEO_LINK_HERE and COST_HERE when it came from .github/pull_request_template.md.',
@@ -20,7 +20,7 @@ export function contextFor(stdin) {
   }
   const command = call?.tool_input?.command;
   // The gate's reader blanks quoted text, so a commit message that names the command is not a call.
-  if (typeof command !== 'string' || guardedAction(command) !== 'gh pr create') return null;
+  if (typeof command !== 'string' || !guardedActions(command).includes('gh pr create')) return null;
   return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: NEXT_STEPS } };
 }
 

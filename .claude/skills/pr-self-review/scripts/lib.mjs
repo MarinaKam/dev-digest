@@ -98,6 +98,11 @@ export function guardedAction(command) {
   return guardedSegments(command ?? '')[0]?.action ?? null;
 }
 
+/** Every guarded action of a shell line, in order (a push chained with a PR creation gives both). */
+export function guardedActions(command) {
+  return guardedSegments(command ?? '').map((segment) => segment.action);
+}
+
 function segmentOverride(segment, fromEnvironment) {
   const located = OVERRIDE_ASSIGNMENT.exec(segment.maskedPrefix);
   const match = located ? OVERRIDE_ASSIGNMENT.exec(segment.prefix.slice(located.index)) : null;
