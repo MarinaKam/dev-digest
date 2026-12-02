@@ -1,5 +1,6 @@
 import type {
   Agent,
+  BlastRadius,
   ConventionList,
   PrMeta,
   Repo,
@@ -107,5 +108,9 @@ export class HttpDevDigestApi implements DevDigestApi {
 
   listConventions(repoId: string): Promise<ConventionList> {
     return this.get<ConventionList>(`/repos/${encodeURIComponent(repoId)}/conventions`);
+  }
+
+  getBlastRadius(pullId: string): Promise<BlastRadius> {
+    return this.get<BlastRadius>(`/pulls/${encodeURIComponent(pullId)}/blast`);
   }
 }
