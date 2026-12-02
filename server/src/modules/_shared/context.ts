@@ -19,5 +19,6 @@ export async function getContext(
     container.auth.currentUser(req),
     container.auth.currentWorkspace(req),
   ]);
-  return { workspaceId: workspace.id, userId: user.id };
+  const ctx = { workspaceId: workspace.id, userId: user.id };
+  return ctx;
 }
