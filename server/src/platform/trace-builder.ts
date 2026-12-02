@@ -35,6 +35,7 @@ export interface BuildTraceInput {
 }
 
 export function buildRunTrace(input: BuildTraceInput): RunTrace {
+  // demo: blast radius test PR, nothing calls this function
   const trace: RunTrace = {
     config: {
       agent: input.config.agent,
