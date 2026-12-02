@@ -33,7 +33,7 @@ Before recording (you run these; agents never touch `:3001`):
 
 ## Video 1 — Blast radius: callers, endpoints, GitHub line, Claude Code
 
-**Status:** ✅ recorded 2026-12-01 · [01-blast-radius.mp4](../../demo/feat-l04-homework/01-blast-radius.mp4) · 34 s
+**Status:** ✅ recorded 2026-12-01 · [01-blast-radius.mp4](../../demo/feat-l04-homework/01-blast-radius.mp4) · 37 s
 
 **Preconditions:** the three items above. The five review agents are not needed:
 the block makes no model call.
@@ -58,10 +58,10 @@ The degraded state is covered by the server and client tests.
    symbol, one hop". Three callers (`intent`, `repo-intel`, `smart-diff` routes) show no
    endpoint: their route path is on the line after `app.get(`; see
    `docs/plans/blast-radius/test-prs.md`.)*
-3. *(off camera, not filmed by the skill — screen recording)* In the editor open
+3. Open both caller lines on GitHub at the indexed commit:
    `server/src/modules/workspace/routes.ts` line 18 and
    `server/src/modules/polling/routes.ts` line 20: both call `getContext(...)`.
-   Caption: The callers really call the changed function
+   Caption: Both callers really call the changed getContext()
    *(LMS 3. Both lines are named in `test-prs.md` as real call sites.)*
 4. Back in the browser, click one `file:line` link.
    Caption: file:line opens exactly that line on GitHub
@@ -73,7 +73,7 @@ The degraded state is covered by the server and client tests.
    *(LMS 5a. Expected text: "3 changed symbol(s), no downstream callers found."
    for `buildRunTrace`, `emptyPromptAssembly` and `BuildTraceInput`; shown only
    when the index is `full`.)*
-6. *(off camera, not filmed by the skill — screen recording)* In Claude Code ask:
+6. *(not in the video: the response is quoted as text in the PR description)* In Claude Code ask:
    "Use the DevDigest tool to get the blast radius of PR #28 in
    MarinaKam/dev-digest." Approve the call to
    `mcp__devdigest__devdigest_get_blast_radius` (arguments `repo` =
