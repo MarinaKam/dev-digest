@@ -33,7 +33,7 @@ Before recording (you run these; agents never touch `:3001`):
 
 ## Video 1 — Blast radius: callers, endpoints, GitHub line, Claude Code
 
-**Status:** ⏳ not recorded
+**Status:** ✅ recorded 2026-12-01 · [01-blast-radius.mp4](../../demo/feat-l04-homework/01-blast-radius.mp4) · 34 s
 
 **Preconditions:** the three items above. The five review agents are not needed:
 the block makes no model call.
