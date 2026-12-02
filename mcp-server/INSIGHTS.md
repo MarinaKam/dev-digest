@@ -29,3 +29,19 @@ Append-only. What the code does not show. Newest at the bottom.
   from the Claude process, not from the shell.** `claude` from a terminal gets it via
   `~/.zshrc`; the desktop app only after `launchctl setenv` and a full quit (⌘Q) and
   relaunch. An empty variable gives "Authorization header is badly formatted".
+
+## 2026-12-01 — get_blast_radius
+
+- **The tool's `outputSchema` is a local Zod shape, not the shared `BlastRadius` value.**
+  Importing the Zod value from `@devdigest/shared` would bring a second Zod copy next to
+  the SDK's (the same graph problem as the `zod/*` path entry above). Two one-line
+  assignability checks (`_localToContract`, `_contractToLocal`) make `pnpm typecheck` fail
+  when the contract gains, loses or retypes a field, so edit the local shape when
+  `server/src/vendor/shared/contracts/brief.ts` changes. Evidence:
+  `mcp-server/src/tools/get-blast-radius.ts:8`, `mcp-server/src/tools/get-blast-radius.ts:49`.
+- **The tool forwards `GET /pulls/:id/blast` unchanged and has its own 404 text.** The
+  generic not-found text of `withToolErrors` talks about agent values, which misleads here;
+  this tool passes `notFound` that names the repo and PR number and says to open the repo in
+  DevDigest to sync its PRs. A PR the index never covered answers `degraded` data, not an
+  error. Evidence: `mcp-server/src/tools/get-blast-radius.ts:88`,
+  `mcp-server/src/http/client.ts:113`.
