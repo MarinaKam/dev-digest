@@ -42,3 +42,6 @@ docker-compose.override.yml
 
 # Demo skill archives, rebuilt with the zip command in docs/demos/skills/README.md
 docs/demos/skills/*.zip
+
+# Session handoff files (skill `handoff`), local only
+.claude/handoff/
