@@ -64,8 +64,14 @@ not done until they pass; quote the output, do not summarise it.
 - A hook in `.claude/settings.json` (`scripts/check-gate.sh` of the skill) blocks `git push`, `gh pr create` and
   `gh pr merge` until that verdict is a pass. One critical finding blocks. A
   change that touches only `*.md` files passes without a review.
-- The PR description includes the "Cost of this PR" section printed by
-  `node .claude/skills/pr-self-review/scripts/pr-cost.mjs`, so reviewers see what the change cost.
+- The same hook blocks a branch that changes `client/src/**` (`demo.requiredFor` in
+  `.claude/pr-self-review.config.json`) until its `docs/demos/<branch>.md` has every video
+  recorded. Record it with the `demo-video` skill before asking for `/pr-self-review`:
+  the video and the screenshots are the evidence the user checks with the diff.
+- The PR description includes the "Cost of this PR" section. After the user starts the
+  DevDigest review of the PR,
+  `node .claude/skills/pr-self-review/scripts/pr-cost.mjs --pr <n> --wait 20 --fill`
+  waits for its runs and writes the section into the description.
 - Which folder goes to which reviewer, which files are skipped, and which
   folders must stay identical copies is in `.claude/pr-self-review.config.json`.
   Change that file when a package is added; do not work around the gate.
@@ -130,8 +136,13 @@ not done until they pass; quote the output, do not summarise it.
 - Write the description by filling in every section of `.github/pull_request_template.md`. Do not replace the template with free text.
 - Paste the homework checklist from the course materials; if I have not given it to you, ask me for it.
 - "Not done / known limits" must list every open item from your final report.
-- Remind me to record and attach the screencast before the PR is ready. Put the
-  video link first in "Screenshots / Demo", on its own line, above any image.
+- Record the screencast and the screenshots yourself with the `demo-video` skill before
+  `/pr-self-review` (the gate requires it for `client/src/**` changes). After
+  `gh pr create`, attach them yourself (demo-video, "Attach to the pull request"): the
+  video link first in "Screenshots / Demo", on its own line, above any image. Ask me only
+  when the chrome_devtools browser is signed out of GitHub or the MCP is off.
+- After I start the DevDigest review of the PR, fill "Cost of this PR" with
+  `pr-cost.mjs --pr <n> --wait 20 --fill`, then report its findings without fixing them.
 - Before ticking a criterion about the agent setup (`AGENTS.md`, `CLAUDE.md`,
   `INSIGHTS.md`, `docs/`, `specs/`), open the files and check their content
   against the lesson's requirements. That the file exists is not the criterion.

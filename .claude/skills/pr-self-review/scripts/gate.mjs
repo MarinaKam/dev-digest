@@ -16,6 +16,8 @@ import {
   carriedFindings,
   classifyFile,
   computeVerdict,
+  demoVideos,
+  evaluateDemo,
   evaluateGate,
   fingerprintOf,
   guardedAction,
@@ -305,8 +307,22 @@ function runRecord(root, args) {
   return 0;
 }
 
+/** The demo evidence a branch needs before it goes out: see evaluateDemo. */
+function demoState(root, scope) {
+  const requiredFor = loadConfig(root).demo?.requiredFor ?? [];
+  if (requiredFor.length === 0 || !scope.branch || scope.branch === 'HEAD') return { allow: true };
+  const scenario = `docs/demos/${scope.branch.replaceAll('/', '-')}.md`;
+  const file = join(root, scenario);
+  const videos = existsSync(file) ? demoVideos(readFileSync(file, 'utf8')) : null;
+  return evaluateDemo({ paths: scope.files.map((f) => f.path), requiredFor, scenario, videos });
+}
+
 function gateState(root) {
-  return evaluateGate(readScope(root, 'head'), readRecord(root));
+  const scope = readScope(root, 'head');
+  const review = evaluateGate(scope, readRecord(root));
+  if (!review.allow) return review;
+  const demo = demoState(root, scope);
+  return demo.allow ? review : { ...demo, next: DEMO_NEXT };
 }
 
 function runCheck(root) {
@@ -315,10 +331,14 @@ function runCheck(root) {
   return state.allow ? 0 : 1;
 }
 
-function denyMessage(action, reason) {
+const REVIEW_NEXT = 'Run the pr-self-review skill, fix every critical finding, record the verdict, then retry.';
+const DEMO_NEXT =
+  'Record the demo with the demo-video skill (scenario, dry run, recording, sheet check, status.mjs), commit the scenario, then retry.';
+
+function denyMessage(action, reason, next = REVIEW_NEXT) {
   return [
     `pr-self-review gate: \`${action}\` is blocked. ${reason}`,
-    'Run the pr-self-review skill, fix every critical finding, record the verdict, then retry.',
+    next,
     'Only the user decides to override the gate. Tell the user it is blocked; do not add an override yourself.',
   ].join('\n');
 }
@@ -328,8 +348,8 @@ function logOverride(root, action, reason) {
   appendFileSync(stateFile(root, OVERRIDE_LOG), `${JSON.stringify(entry)}\n`);
 }
 
-function deny(action, reason) {
-  process.stderr.write(`${denyMessage(action, reason)}\n`);
+function deny(action, reason, next) {
+  process.stderr.write(`${denyMessage(action, reason, next)}\n`);
   return EXIT_DENY_HOOK;
 }
 
@@ -359,7 +379,7 @@ function runHook(stdin) {
       return 0;
     }
     const state = gateState(root);
-    return state.allow ? 0 : deny(action, state.reason);
+    return state.allow ? 0 : deny(action, state.reason, state.next);
   } catch (error) {
     return deny(action, `The gate could not read the change: ${error.message}`);
   }

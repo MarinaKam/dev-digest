@@ -17,6 +17,8 @@
 <!-- Steps for the mentor: commands, URL, what to click, expected result. -->
 
 ## Screenshots / Demo
+VIDEO_LINK_HERE
+
 - [ ] Screencast of the working feature attached (drag the video file here)
 
 ## Homework checklist
@@ -27,4 +29,5 @@
 <!-- Anything skipped or unverified. Write "None" if nothing. -->
 
 ## Cost of this PR
-<!-- After DevDigest has reviewed this PR, paste the output of `node .claude/skills/pr-self-review/scripts/pr-cost.mjs`. It sums cost_usd and tokens of the PR's completed DevDigest review runs, read from the local API. -->
+COST_HERE
+<!-- After DevDigest has reviewed this PR, `node .claude/skills/pr-self-review/scripts/pr-cost.mjs --pr <number> --wait 20 --fill` replaces this section; without --fill it prints the section to paste. It sums cost_usd and tokens of the PR's completed DevDigest review runs, read from the local API. -->
