@@ -1,6 +1,6 @@
 # DevDigest
 
-Local-first AI pull-request review. Four standalone packages, no workspace.
+Local-first AI pull-request review. Five standalone packages, no workspace.
 
 ## Stack
 Node >=22 · TypeScript 5.7 · Zod 3 · Vitest 2
@@ -15,6 +15,7 @@ Node >=22 · TypeScript 5.7 · Zod 3 · Vitest 2
 | `client/` | web app | pnpm |
 | `reviewer-core/` | pure review engine: diff -> prompt -> LLM -> findings | npm |
 | `e2e/` | browser flows | npm |
+| `mcp-server/` | stdio MCP server: 5 `devdigest_*` tools over the API | pnpm |
 
 Each of these has its own `AGENTS.md` with the conventions for that module.
 
@@ -36,6 +37,7 @@ not done until they pass; quote the output, do not summarise it.
 | `server/` | `pnpm typecheck` | `pnpm lint` | `pnpm exec vitest run --exclude '**/*.it.test.ts'` (unit) · `pnpm exec vitest run .it.test` (integration, needs Docker) |
 | `reviewer-core/` | `npm run typecheck` | `npm run lint` | `npm test` |
 | `e2e/` | `npm run typecheck` | `npm run lint` | `npm run e2e:hermetic` |
+| `mcp-server/` | `pnpm typecheck` | `pnpm lint` | manual: `pnpm inspect` (MCP Inspector) |
 
 - Lint is Biome (`biome.json` at the repo root, one config for all packages;
   linter only, formatting is not Biome's job here). `lint` fails on errors.
@@ -99,7 +101,7 @@ not done until they pass; quote the output, do not summarise it.
 - Existing files in `server/src/db/migrations/` (add new ones with `pnpm db:generate`)
 - `server/clones/` (runtime data) and any `.env` file
 - Lock files: `client/pnpm-lock.yaml`, `server/pnpm-lock.yaml`,
-  `reviewer-core/package-lock.json`, `e2e/package-lock.json`, `skills-lock.json`.
+  `mcp-server/pnpm-lock.yaml`, `reviewer-core/package-lock.json`, `e2e/package-lock.json`, `skills-lock.json`.
   Never edit them by hand. They change only as the result of an install
   command, and installs are run by the user, not by the agent.
 - The running app (`:3000`, `:3001`) and its development database. Verify a
