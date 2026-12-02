@@ -5,6 +5,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, SectionLabel, Skeleton } f
 import { useIntent, useRecomputeIntent } from "@/lib/hooks/intent";
 import { IntentScopeList } from "./IntentScopeList";
 import { IntentSources } from "./IntentSources";
+import { scrollableCardBodyStyle, scrollableCardStyle } from "../scrollableCard";
 import { s } from "./styles";
 
 interface IntentCardProps {
@@ -38,28 +39,30 @@ export function IntentCard({ prId }: IntentCardProps) {
   );
 
   return (
-    <Card>
+    <Card style={scrollableCardStyle}>
       <SectionLabel icon="Target" right={right}>
         {t("intent.title")}
       </SectionLabel>
-      {isLoading && (
-        <div style={s.skeleton}>
-          <Skeleton height={18} />
-          <Skeleton height={14} width="60%" />
-        </div>
-      )}
-      {isError && !data && <ErrorState title={t("intent.error")} onRetry={() => void refetch()} />}
-      {data && !data.intent && <EmptyState icon="Target" title={t("intent.empty")} />}
-      {data?.intent && (
-        <>
-          <blockquote style={s.quote}>{`“${data.intent}”`}</blockquote>
-          <div style={s.grid}>
-            <IntentScopeList kind="in" items={data.in_scope} />
-            <IntentScopeList kind="out" items={data.out_of_scope} />
+      <div style={scrollableCardBodyStyle}>
+        {isLoading && (
+          <div style={s.skeleton}>
+            <Skeleton height={18} />
+            <Skeleton height={14} width="60%" />
           </div>
-          <IntentSources sources={data.sources} />
-        </>
-      )}
+        )}
+        {isError && !data && <ErrorState title={t("intent.error")} onRetry={() => void refetch()} />}
+        {data && !data.intent && <EmptyState icon="Target" title={t("intent.empty")} />}
+        {data?.intent && (
+          <>
+            <blockquote style={s.quote}>{`“${data.intent}”`}</blockquote>
+            <div style={s.grid}>
+              <IntentScopeList kind="in" items={data.in_scope} />
+              <IntentScopeList kind="out" items={data.out_of_scope} />
+            </div>
+            <IntentSources sources={data.sources} />
+          </>
+        )}
+      </div>
     </Card>
   );
 }

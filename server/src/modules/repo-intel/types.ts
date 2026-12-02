@@ -84,6 +84,17 @@ export interface BlastResult {
   factsByFile?: Record<string, { endpoints: string[]; crons: string[] }>;
   degraded?: boolean;
   reason?: DegradedReason;
+  /** The limits this read applied, so a consumer can show them. */
+  limits: { maxCallersPerSymbol: number; bfsDepth: number };
+}
+
+/** Options for `getBlastRadius`. */
+export interface BlastReadOptions {
+  /**
+   * Default `true`. `false` skips the ripgrep / clone fallback: when the
+   * persistent index is unusable the result is the empty degraded one.
+   */
+  allowFallback?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +155,11 @@ export interface RepoIntel {
   getIndexState(repoId: string): Promise<IndexState>;
 
   // --- Reads --------------------------------------------------------------
-  getBlastRadius(repoId: string, changedFiles: string[]): Promise<BlastResult>;
+  getBlastRadius(
+    repoId: string,
+    changedFiles: string[],
+    opts?: BlastReadOptions,
+  ): Promise<BlastResult>;
   getRepoMap(repoId: string, tokenBudget?: number): Promise<RepoMapResult>;
   getFileRank(repoId: string, paths: string[]): Promise<FileRankRow[]>;
   getSymbolsInFiles(repoId: string, paths: string[]): Promise<SymbolRow[]>;

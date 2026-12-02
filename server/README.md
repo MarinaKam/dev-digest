@@ -1,5 +1,5 @@
 # `@devdigest/api` — the engine (Fastify + Postgres)
-<!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts, server/src/modules/smart-diff/routes.ts, server/src/modules/smart-diff/service.ts, server/src/modules/smart-diff/helpers.ts, server/src/modules/smart-diff/constants.ts, server/src/modules/smart-diff/repository.ts -->
+<!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts, server/src/modules/smart-diff/routes.ts, server/src/modules/smart-diff/service.ts, server/src/modules/smart-diff/helpers.ts, server/src/modules/smart-diff/constants.ts, server/src/modules/smart-diff/repository.ts, server/src/modules/blast/routes.ts, server/src/modules/blast/service.ts, server/src/modules/blast/helpers.ts, server/src/modules/blast/repository.ts, server/src/modules/blast/constants.ts, server/src/modules/repo-intel/service.ts, server/src/vendor/shared/contracts/brief.ts -->
 
 The DevDigest backend: imports repos and pull requests, indexes a repo with
 `repo-intel`, stores agents, and runs the reviewer (diff → `reviewer-core` →
@@ -73,6 +73,7 @@ flowchart TB
     reviews["reviews<br/>/pulls/:id/review · /reviews · /findings/:id/(accept|dismiss)<br/>/runs/:id/(events|trace)"]
     intent["intent<br/>/pulls/:id/intent · /pulls/:id/intent/recompute"]
     smartDiff["smart-diff<br/>/pulls/:id/smart-diff"]
+    blast["blast<br/>/pulls/:id/blast"]
   end
   subgraph Agents["Agents & skills"]
     agents["agents<br/>/agents · /agents/:id · /agents/:id/skills"]
@@ -120,6 +121,63 @@ Route notes:
   findings: those of the latest review of each agent (`kind = 'review'`), not
   dismissed. `split_suggestion.too_big` is always `false` and
   `proposed_splits` is empty for now. A PR id from another workspace is a `404`.
+
+- `GET /pulls/:id/blast` answers a `BlastRadiusResponse` (the `BlastRadius`
+  contract in `src/vendor/shared/contracts/brief.ts`; the route validates the
+  response with it). It is the blast radius of a PR: what else in the repo the
+  diff can affect. Module: `modules/blast/`.
+  - **What it reads.** The PR's changed paths (`pr_files`), then
+    `container.repoIntel.getBlastRadius(repoId, paths, { allowFallback: false })`
+    once, then `container.repoIntel.getIndexState(repoId)`. Both read the ready
+    Postgres index. There is no model call and no re-parse of the clone:
+    `allowFallback: false` stops the facade from using its clone-reading
+    ripgrep path, so with no usable index the answer is `degraded`, not a
+    re-parse. Blast writes no table. A PR id from another workspace is a `404`.
+  - **Fields.** `changed_symbols` (`name`, `file`, `kind`); `downstream`, one
+    entry per changed-symbol name with `symbol`, `callers` (`name`, `file`,
+    `line`, `endpoints`, `crons`), `endpoints_affected` and `crons_affected`
+    (sorted unions over the callers); `summary` (a string built from the counts,
+    e.g. `2 symbols · 5 callers · 4 endpoints · 2 crons`); `degraded`; `reason`
+    (`null` when not degraded); `index_status` (`full`, `partial`, `degraded`
+    or `failed`); `indexed_sha` (the commit the index was built from, `null`
+    when unknown); `history`; `limits`.
+  - **Callers.** A caller in the file that declares the symbol is dropped. A
+    caller's `endpoints` and `crons` are the facts of its own file, so an
+    endpoint is shown only when the caller file registers it with the verb call
+    and the path string on one line (`app.get('/x'`;
+    `src/adapters/codeindex/extract.ts`, `extractEndpoints`). Blast is one hop:
+    importers of the changed file, not importers of those. Groups are ordered by
+    highest caller rank, then caller count, then name.
+  - **`degraded` and `reason`.** `index_status` `full` gives `degraded: false`.
+    `partial` gives `degraded: true`, `reason: index_partial`; `failed` gives
+    `index_failed`; `degraded` takes the index's own reason when it is one of
+    the values below, else `no_data`. `reason` values: `flag_off`,
+    `index_failed`, `index_partial`, `repo_too_large`, `no_data`, `read_error`.
+    `read_error` means the facade threw (a database error): the route still
+    answers `200` with empty `changed_symbols` and `downstream`, and logs a
+    warning. A `partial` index can return `degraded: false` from the facade with
+    zero callers, which is why the route reads `getIndexState` itself.
+  - **`limits`.** `max_callers_per_symbol` and `bfs_depth`, taken from
+    `modules/repo-intel/constants.ts` (`MAX_CALLERS_PER_SYMBOL`, `BFS_DEPTH`,
+    20 and 2 in the source read). The facade caps callers per changed symbol,
+    best rank first. `bfs_depth` is reported but blast does not walk it: the map
+    is one hop. After a `read_error` both limits are `0` (unknown).
+  - **`history`.** Up to 10 other PRs of the same repo (`PRIOR_PRS_LIMIT`)
+    whose `pr_files` share a path with this PR, newest first, from DevDigest's
+    own tables (no GitHub call). There is no `merged_at` column, so `merged_at`
+    holds `updated_at` (or `opened_at`), and `notes` is always empty.
+  - **A PR with no stored files.** `pr_files` is filled when the PR detail was
+    fetched; a PR never opened has no changed paths, so with a `full` index the
+    map is empty and not degraded.
+  - **Log line.** One `info` line per request, message
+    `blast radius read from the ready index (no re-parse)`, with `pr_id`,
+    `repo_id`, `files`, `index_status`, `indexed_sha`, `degraded`, `reason`,
+    `symbols`, `callers`, `duration_ms`, `source: 'repo-intel-index'` and
+    `reparsed: false`. A failed read logs
+    `blast radius: index read failed` at `warn`.
+  - **Clients.** The web app's Overview tab (`useBlastRadius`) and the MCP tool
+    `devdigest_get_blast_radius` call this route; the tool returns the body
+    unchanged.
 
 ## Environment
 

@@ -40,6 +40,22 @@ export const IntentContext = z.object({
 });
 export type IntentContext = z.infer<typeof IntentContext>;
 
+// ---- PR History ----
+export const PrHistoryItem = z.object({
+  pr_number: z.number().int(),
+  title: z.string(),
+  merged_at: z.string(),
+  author: z.string(),
+  files_overlap: z.array(z.string()),
+  notes: z.string(),
+});
+export type PrHistoryItem = z.infer<typeof PrHistoryItem>;
+
+export const PrHistory = z.object({
+  history: z.array(PrHistoryItem),
+});
+export type PrHistory = z.infer<typeof PrHistory>;
+
 // ---- Blast radius ----
 export const ChangedSymbol = z.object({
   name: z.string(),
@@ -52,6 +68,8 @@ export const BlastCaller = z.object({
   name: z.string(),
   file: z.string(),
   line: z.number().int(),
+  endpoints: z.array(z.string()),
+  crons: z.array(z.string()),
 });
 export type BlastCaller = z.infer<typeof BlastCaller>;
 
@@ -63,10 +81,35 @@ export const DownstreamImpact = z.object({
 });
 export type DownstreamImpact = z.infer<typeof DownstreamImpact>;
 
+export const BlastDegradedReason = z.enum([
+  'flag_off',
+  'index_failed',
+  'index_partial',
+  'repo_too_large',
+  'no_data',
+  'read_error',
+]);
+export type BlastDegradedReason = z.infer<typeof BlastDegradedReason>;
+
+export const BlastIndexStatus = z.enum(['full', 'partial', 'degraded', 'failed']);
+export type BlastIndexStatus = z.infer<typeof BlastIndexStatus>;
+
+export const BlastLimits = z.object({
+  max_callers_per_symbol: z.number().int(),
+  bfs_depth: z.number().int(),
+});
+export type BlastLimits = z.infer<typeof BlastLimits>;
+
 export const BlastRadius = z.object({
   changed_symbols: z.array(ChangedSymbol),
   downstream: z.array(DownstreamImpact),
   summary: z.string(),
+  degraded: z.boolean(),
+  reason: BlastDegradedReason.nullable(),
+  index_status: BlastIndexStatus,
+  indexed_sha: z.string().nullable(),
+  history: z.array(PrHistoryItem),
+  limits: BlastLimits,
 });
 export type BlastRadius = z.infer<typeof BlastRadius>;
 
@@ -87,22 +130,6 @@ export const Risks = z.object({
   risks: z.array(Risk),
 });
 export type Risks = z.infer<typeof Risks>;
-
-// ---- PR History ----
-export const PrHistoryItem = z.object({
-  pr_number: z.number().int(),
-  title: z.string(),
-  merged_at: z.string(),
-  author: z.string(),
-  files_overlap: z.array(z.string()),
-  notes: z.string(),
-});
-export type PrHistoryItem = z.infer<typeof PrHistoryItem>;
-
-export const PrHistory = z.object({
-  history: z.array(PrHistoryItem),
-});
-export type PrHistory = z.infer<typeof PrHistory>;
 
 // ---- Smart Diff ----
 export const SmartDiffRole = z.enum(['core', 'tests', 'wiring', 'docs', 'boilerplate']);

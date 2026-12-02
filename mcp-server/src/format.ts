@@ -122,6 +122,7 @@ function apiErrorText(err: ApiError): string {
 export async function withToolErrors(
   apiUrl: string,
   fn: () => Promise<ToolResult>,
+  opts?: { notFound?: string },
 ): Promise<ToolResult> {
   try {
     return await fn();
@@ -132,6 +133,7 @@ export async function withToolErrors(
     }
     if (err instanceof ApiError) {
       log.error('api error', { status: err.status, code: err.code });
+      if (err.status === 404 && opts?.notFound) return toolError(opts.notFound);
       return toolError(apiErrorText(err));
     }
     const message = err instanceof Error ? err.message : String(err);

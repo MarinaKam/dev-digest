@@ -10,7 +10,7 @@ import { registerListAgents } from './tools/list-agents.js';
 import { registerRunAgentOnPr } from './tools/run-agent-on-pr.js';
 
 const INSTRUCTIONS =
-  "DevDigest: local AI pull-request review. Use these tools to list DevDigest reviewer agents, run an agent on a GitHub PR and read its grounded findings, and read a repo's accepted coding conventions.";
+  "DevDigest: local AI pull-request review. Use these tools to list DevDigest reviewer agents, run an agent on a GitHub PR and read its grounded findings, read a repo's accepted coding conventions, and read a PR's blast radius (callers, endpoints, crons, prior PRs) from the code index.";
 
 async function main(): Promise<void> {
   const api = new HttpDevDigestApi(config.apiUrl);
@@ -27,7 +27,7 @@ async function main(): Promise<void> {
   });
   registerGetFindings(server, api, config.apiUrl);
   registerGetConventions(server, api, config.apiUrl);
-  registerGetBlastRadius(server);
+  registerGetBlastRadius(server, api, config.apiUrl);
 
   // Forward logs to the client only once it has finished the handshake.
   server.server.oninitialized = () => {

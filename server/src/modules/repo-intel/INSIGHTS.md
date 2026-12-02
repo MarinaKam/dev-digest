@@ -23,6 +23,9 @@ only if it is not obvious from reading the code.
 
 ## Codebase Patterns
 <!-- Conventions and architecture decisions specific to this module. -->
+- **2026-12-01** — `getBlastRadius` caps callers per changed symbol (`MAX_CALLERS_PER_SYMBOL`, best rank first, ties by file then line), not in total. It used to take the first 20 of one global rank-sorted list, so a low-rank symbol could lose all its callers behind a hot one. The cap applies after the declaring file's own references are dropped. Evidence: `server/src/modules/repo-intel/service.ts:394`.
+- **2026-12-01** — `getBlastRadius` returns `degraded: false` for a `partial` index and can then return zero callers: `tryPersistentBlast` accepts `full` and `partial`, but a soft-budget run writes no `file_rank` or `file_facts`, and `getResolvedCallers` inner-joins `file_rank`. `partial` also covers a failed import graph and parse errors. A consumer must not read "no callers" as "nothing depends on it" without `getIndexState`; the blast route does, and shows the no-callers text only for `full`. Evidence: `server/src/modules/repo-intel/service.ts:330`, `server/src/modules/repo-intel/pipeline/full.ts:212`, `server/src/modules/repo-intel/repository.ts:530`.
+- **2026-12-01** — `getBlastRadius` logs nothing, and without `allowFallback: false` its no-index path re-parses the clone. A consumer that must prove "read from the index" (the blast route does) logs it itself and passes `allowFallback: false`. Evidence: `server/src/modules/repo-intel/service.ts:243`, `server/src/modules/blast/service.ts:56`.
 
 ## Tool & Library Notes
 <!-- Quirks and gotchas of dependencies and tooling. -->

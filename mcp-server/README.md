@@ -12,7 +12,6 @@ flowchart LR
   T --> CORE[core/: resolve, run-review, findings, run-registry]
   CORE -- DevDigestApi port --> HTTP[http/client.ts: the only fetch]
   HTTP -- GET + one write --> API[(DevDigest API :3001)]
-  T -. blast radius stub, no I/O .-> T
   IDX -. logs .-> ERR[stderr / notifications/message]
 ```
 
@@ -56,7 +55,7 @@ Does it start with the app?
 | `devdigest_run_agent_on_pr` | Run one agent on one PR, wait, return verdict and findings; after ~2 min returns `{status:"running", run_id}` | `repo`, `pr`, `agent` | `GET /repos`, `/repos/:id/pulls`, `/agents`, `POST /pulls/:id/review`, `GET /pulls/:id/runs`, `/pulls/:id/reviews` | write, not idempotent |
 | `devdigest_get_findings` | Verdict and findings of a finished run | `run_id` or `repo` + `pr`; `agent?`, `response_format?`, `offset?`, `limit?` | as above, no POST | read-only |
 | `devdigest_get_conventions` | Extracted repo conventions (rule, file, confidence, accepted) | `repo` | `GET /repos`, `/repos/:id/conventions` | read-only |
-| `devdigest_get_blast_radius` | Stub: returns `not_implemented` | `repo?`, `pr?` (ignored) | none | read-only |
+| `devdigest_get_blast_radius` | Blast radius of a PR from the code index: changed symbols, callers (file:line), endpoints, crons, prior PRs | `repo`, `pr` | `GET /repos`, `/repos/:id/pulls`, `/pulls/:id/blast` | read-only |
 
 All inputs are trimmed. The API has no lookup by repo name, PR number or agent name, so the server resolves
 ids itself by list + match: `repo` is `owner/name` or a bare name (ambiguous bare name asks for
@@ -96,7 +95,24 @@ annotations are the permission barrier. A facade or Code Mode does not fit five 
 settings: `GITHUB_TOOLSETS="pull_requests,repos"` (about 15 GitHub tools after the trim) and
 `ENABLE_TOOL_SEARCH=auto`. Measurements: [token-audit](../docs/plans/devdigest-mcp/token-audit.md).
 
-## Blast radius (homework)
+## Blast radius
 
-The tool is a stub today. Homework acceptance: served from the repo-intel cache, answer in under 200 ms, zero
-LLM calls visible in the logs. Only the body and description change; the name stays.
+`devdigest_get_blast_radius` reads the precomputed repo-intel index through `GET /pulls/:id/blast`. It calls no
+model and returns the route body unchanged (also as `structuredContent`, validated by the tool's `outputSchema`).
+
+Inputs: `repo` (`owner/name` or a bare name), `pr` (PR number).
+
+Output fields:
+- `changed_symbols[]`: `name`, `file`, `kind` of each symbol the PR changes.
+- `downstream[]`: per symbol, `callers[]` (`name`, `file`, `line`, `endpoints[]`, `crons[]`), plus
+  `endpoints_affected[]` and `crons_affected[]`.
+- `summary`: one-line text of the above.
+- `history[]`: prior PRs touching the same files (`pr_number`, `title`, `merged_at`, `author`, `files_overlap`, `notes`).
+- `degraded` and `reason`: `degraded: true` means the index is incomplete or unavailable; `reason` is one of
+  `flag_off`, `index_failed`, `index_partial`, `repo_too_large`, `no_data`, `read_error` (`null` when not degraded).
+  Treat a degraded answer as partial: note the limitation and continue.
+- `index_status` (`full`, `partial`, `degraded`, `failed`), `indexed_sha`, and `limits`
+  (`max_callers_per_symbol`, `bfs_depth`) describe how far the index and the walk reached.
+
+Example call: `devdigest_get_blast_radius {"repo": "octocat/hello", "pr": 42}`. An unknown PR returns an
+`isError` result: "DevDigest has no pull request #42 in octocat/hello. ...".

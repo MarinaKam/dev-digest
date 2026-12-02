@@ -26,6 +26,7 @@ import { readCloneFile } from '../../platform/clone-files.js';
 import type {
   BlastCallerRow,
   BlastChangedSymbol,
+  BlastReadOptions,
   BlastResult,
   ConventionSampleOptions,
   FileRankRow,
@@ -214,10 +215,18 @@ export class RepoIntelService implements RepoIntel {
    * every caller gets `rank: 0` and HTTP impact is detected by re-reading the
    * clone (not the index). T2 promotes this path to the persistent layer.
    */
-  async getBlastRadius(repoId: string, changedFiles: string[]): Promise<BlastResult> {
+  async getBlastRadius(
+    repoId: string,
+    changedFiles: string[],
+    opts: BlastReadOptions = {},
+  ): Promise<BlastResult> {
+    const allowFallback = opts.allowFallback ?? true;
+    const flagOn = this.container.config.repoIntelEnabled;
+    const limits = { maxCallersPerSymbol: MAX_CALLERS_PER_SYMBOL, bfsDepth: BFS_DEPTH };
+
     // T3: serve from the persistent index when it's built. Falls through to the
     // ripgrep best-effort below when the flag is off / index is absent.
-    if (this.container.config.repoIntelEnabled && changedFiles.length > 0) {
+    if (flagOn && changedFiles.length > 0) {
       const persistent = await this.tryPersistentBlast(repoId, changedFiles);
       if (persistent) return persistent;
     }
@@ -228,7 +237,15 @@ export class RepoIntelService implements RepoIntel {
       impactedEndpoints: [],
       degraded: true,
       reason: 'no_data',
+      limits,
     };
+    // A PR with no stored files has nothing to look up: not a degraded read.
+    // The caller derives the index verdict from `getIndexState` alone.
+    if (!allowFallback && flagOn && changedFiles.length === 0) {
+      return { changedSymbols: [], callers: [], impactedEndpoints: [], degraded: false, limits };
+    }
+    // No clone fallback: report why the persistent index was not used.
+    if (!allowFallback) return { ...empty, reason: flagOn ? 'no_data' : 'flag_off' };
 
     const repo = await this.repo.getRepoBasics(repoId);
     if (!repo || !repo.clonePath || changedFiles.length === 0) return empty;
@@ -297,6 +314,7 @@ export class RepoIntelService implements RepoIntel {
       impactedEndpoints: [...endpoints],
       degraded: true,
       reason: 'no_data',
+      limits,
     };
   }
 
@@ -332,7 +350,13 @@ export class RepoIntelService implements RepoIntel {
       nameSet.add(s.name);
     }
     if (nameSet.size === 0) {
-      return { changedSymbols, callers: [], impactedEndpoints: [], degraded: false };
+      return {
+        changedSymbols,
+        callers: [],
+        impactedEndpoints: [],
+        degraded: false,
+        limits: { maxCallersPerSymbol: MAX_CALLERS_PER_SYMBOL, bfsDepth: BFS_DEPTH },
+      };
     }
 
     // Resolved cross-file callers.
@@ -348,9 +372,14 @@ export class RepoIntelService implements RepoIntel {
       else symsByFile.set(s.path, [s]);
     }
 
+    // A caller in the file that declares a changed symbol of the same name is
+    // the declaration itself or a same-name local, not a real caller (P2.5).
+    const declaredHere = new Set(changedSymbols.map((s) => `${s.file}|${s.name}`));
+
     const callers: BlastCallerRow[] = [];
     const seenCaller = new Set<string>();
     for (const c of callerRows) {
+      if (declaredHere.has(`${c.fromPath}|${c.toSymbol}`)) continue;
       const enclosing =
         enclosingFromRows(symsByFile.get(c.fromPath) ?? [], c.line) ??
         c.fromPath.split('/').pop() ??
@@ -366,7 +395,20 @@ export class RepoIntelService implements RepoIntel {
         rank: c.rank,
       });
     }
-    callers.sort((a, b) => b.rank - a.rank);
+
+    // Cap per changed symbol (not in total): best-ranked first, ties by file
+    // then line, so one hot symbol cannot starve the others.
+    const byVia = new Map<string, BlastCallerRow[]>();
+    for (const c of callers) {
+      const group = byVia.get(c.viaSymbol);
+      if (group) group.push(c);
+      else byVia.set(c.viaSymbol, [c]);
+    }
+    const cappedCallers: BlastCallerRow[] = [];
+    for (const group of byVia.values()) {
+      group.sort((a, b) => b.rank - a.rank || a.file.localeCompare(b.file) || a.line - b.line);
+      cappedCallers.push(...group.slice(0, MAX_CALLERS_PER_SYMBOL));
+    }
 
     // Precomputed facts per caller file (endpoints + crons), so consumers can
     // attribute them to the changed symbol whose callers live in that file.
@@ -380,10 +422,11 @@ export class RepoIntelService implements RepoIntel {
 
     return {
       changedSymbols,
-      callers: callers.slice(0, MAX_CALLERS_PER_SYMBOL),
+      callers: cappedCallers,
       impactedEndpoints: [...endpoints],
       factsByFile,
       degraded: false,
+      limits: { maxCallersPerSymbol: MAX_CALLERS_PER_SYMBOL, bfsDepth: BFS_DEPTH },
     };
   }
 

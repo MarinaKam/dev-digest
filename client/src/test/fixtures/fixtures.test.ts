@@ -1,10 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { AgentSkillLink, Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace, Skill } from "@devdigest/shared";
+import { AgentSkillLink, type BlastCaller, BlastRadius, Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace, Skill } from "@devdigest/shared";
 import { makeRepo, makeRepoAccessProblem } from "./repos";
 import { makePull } from "./pulls";
 import { makeRun, makeRunTrace } from "./runs";
 import { makeAgentSkillLink, makeSkill } from "./skills";
 import { makeRepoAccessRefusal } from "./api-errors";
+import { makeBlast, makeCaller } from "./blast";
 
 // Bypasses the factories' types, as a stale fixture or a spread would.
 const loose = <T,>(value: Record<string, unknown>) => value as unknown as Partial<T>;
@@ -18,6 +19,7 @@ describe("fixture factories", () => {
     ["makeRunTrace", () => makeRunTrace(), RunTrace],
     ["makeSkill", () => makeSkill(), Skill],
     ["makeAgentSkillLink", () => makeAgentSkillLink(), AgentSkillLink],
+    ["makeBlast", () => makeBlast(), BlastRadius],
   ] as const)("%s builds a value its contract accepts as is", (_name, make, schema) => {
     const value = make();
     expect(schema.strict().parse(value)).toEqual(value);
@@ -45,5 +47,18 @@ describe("fixture factories", () => {
     expect(err).toMatchObject({ status: 424, code: "repo_access_problem" });
     expect(RepoAccessProblem.parse(err.details)).toMatchObject({ code: "auth_failed", source: "pr_sync" });
     expect(() => makeRepoAccessRefusal(loose<RepoAccessProblem>({ source: "webhook" }))).toThrow(/source/);
+  });
+
+  it("builds the demo blast map and rejects a caller field the API does not send", () => {
+    const blast = makeBlast();
+    const callers = blast.downstream.flatMap((d) => d.callers);
+    expect(blast.changed_symbols).toHaveLength(2);
+    expect(callers).toHaveLength(5);
+    expect(new Set(callers.flatMap((c) => c.endpoints))).toHaveLength(4);
+    expect(new Set(callers.flatMap((c) => c.crons))).toHaveLength(2);
+    expect(blast).toMatchObject({ index_status: "full", degraded: false, reason: null, indexed_sha: "a1b2c3d" });
+    expect(makeBlast({ degraded: true, reason: "no_data" }).reason).toBe("no_data");
+    expect(() => makeCaller(loose<BlastCaller>({ crons: undefined }))).toThrow(/crons/);
+    expect(() => makeBlast(loose<BlastRadius>({ reason: "stale" }))).toThrow(/reason/);
   });
 });
