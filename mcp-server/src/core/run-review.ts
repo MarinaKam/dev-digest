@@ -41,6 +41,22 @@ export async function runReviewAndWait(
     fullName: target.fullName,
   });
 
+  // The run is started and paid for. From here a thrown error must not reach the
+  // generic "retry" message: a retry would start a second run. Hand back the run id
+  // so the caller reads the result with devdigest_get_findings instead.
+  try {
+    return await pollUntilDone(api, target, timing, runId);
+  } catch {
+    return { running: runId };
+  }
+}
+
+async function pollUntilDone(
+  api: DevDigestApi,
+  target: RunReviewTarget,
+  timing: RunReviewTiming,
+  runId: string,
+): Promise<FindingsOutcome> {
   const deadline = Date.now() + timing.runTimeoutMs;
   while (Date.now() < deadline) {
     await timing.sleep(timing.pollIntervalMs);
