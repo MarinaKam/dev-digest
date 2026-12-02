@@ -21,10 +21,10 @@ Before recording (you run these; agents never touch `:3001`):
    fetched; a PR never opened shows an empty, not degraded, map when the index is `full`):
    - **PR A** `demo/blast-get-context`, changes `getContext` in
      `server/src/modules/_shared/context.ts`. Shows callers and endpoints. Its
-     number is `<A>` below.
+     number is #28.
    - **PR B** `demo/blast-no-callers`, changes `buildRunTrace` in
      `server/src/platform/trace-builder.ts`. Shows the no-callers text. Its
-     number is `<B>` below.
+     number is #29.
 3. For step 5 (incomplete index) you name a repo or PR whose index is not
    `full` (`partial`, `degraded` or `failed`) and note it here:
    `[incomplete-index target — human input required]`. Do not delete index data
@@ -45,7 +45,7 @@ the block makes no model call.
 **Changes data:** none by default. Step 5b (Resync) enqueues an index job
 **(changes data)**; film it only with your approval.
 
-1. Open `/repos/<repoId>/pulls/<A>`, Overview tab, scroll to **Blast radius**.
+1. Open `/repos/<repoId>/pulls/28`, Overview tab, scroll to **Blast radius**.
    Caption: Overview: the blast radius of this PR at a glance
    *(LMS 1. One stats row: icon, number and label for symbols, callers,
    endpoints and cron, with the `Tree | Graph` switch on the right. The card has
@@ -69,7 +69,7 @@ the block makes no model call.
    *(LMS 4. The link points at the commit the index was built from
    (`indexed_sha`), so the line matches the indexed code. If it differs from the
    PR head the card shows a hint.)*
-5. Open `/repos/<repoId>/pulls/<B>`, Overview, **Blast radius**.
+5. Open `/repos/<repoId>/pulls/29`, Overview, **Blast radius**.
    Caption: No callers: a clear text, not an empty screen
    *(LMS 5a. Expected text: "3 changed symbol(s), no downstream callers found."
    for `buildRunTrace`, `emptyPromptAssembly` and `BuildTraceInput`; shown only
@@ -79,10 +79,10 @@ the block makes no model call.
    *(LMS 5b. Badge "Incomplete index" with the reason text. Do not click
    **Resync** unless you approve it: it is **(changes data)**.)*
 6. *(off camera, not filmed by the skill — screen recording)* In Claude Code ask:
-   "Use the DevDigest tool to get the blast radius of PR #<A> in
+   "Use the DevDigest tool to get the blast radius of PR #28 in
    MarinaKam/dev-digest." Approve the call to
    `mcp__devdigest__devdigest_get_blast_radius` (arguments `repo` =
-   `MarinaKam/dev-digest`, `pr` = `<A>`).
+   `MarinaKam/dev-digest`, `pr` = `28`).
    Caption: Claude Code gets the same map from the MCP tool
    *(LMS 6. Compare `summary` and the caller count with step 1: the tool
    forwards `GET /pulls/:id/blast` unchanged.)*
@@ -104,7 +104,7 @@ the block makes no model call.
 **Optional, not part of the 1–3 min cut:** MCP Inspector. From `mcp-server/` run
 `pnpm inspect`, open `http://127.0.0.1:6274`, record with
 `DEMO_BASE_URL=http://127.0.0.1:6274`, connect, open **Get blast radius**, enter
-`repo` = `MarinaKam/dev-digest` and `pr` = `<A>`, click **Execute Tool**. The tool
+`repo` = `MarinaKam/dev-digest` and `pr` = `28`, click **Execute Tool**. The tool
 is read-only (`readOnlyHint: true`) and changes no data. It does not replace the
 Claude Code request of step 6.
 
