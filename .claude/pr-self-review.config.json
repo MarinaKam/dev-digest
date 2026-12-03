@@ -10,5 +10,6 @@
     "server/src/db/migrations/**",
     "client/src/vendor/shared/**"
   ],
-  "mirrors": [["server/src/vendor/shared", "client/src/vendor/shared"]]
+  "mirrors": [["server/src/vendor/shared", "client/src/vendor/shared"]],
+  "demo": { "requiredFor": ["client/src/**"] }
 }

@@ -6,6 +6,8 @@ import {
   classifyFile,
   isSuppressed,
   computeVerdict,
+  demoVideos,
+  evaluateDemo,
   evaluateGate,
   fingerprintOf,
   globToRegExp,
@@ -264,4 +266,51 @@ test('carriedFindings keeps the findings of files that were not reviewed again a
   const incremental = plan([['api/a.ts', 'h1'], ['web/B.tsx', 'changed']]);
   assert.deepEqual(carriedFindings(previous, incremental, new Set(['api/a.ts', 'web/B.tsx'])), [previous[0]]);
   assert.deepEqual(carriedFindings(previous, plan([], { previous: null }), new Set(['api/a.ts'])), []);
+});
+
+const demo = (paths, videos) =>
+  evaluateDemo({ paths, requiredFor: ['client/src/**'], scenario: 'docs/demos/feat-x.md', videos });
+
+test('evaluateDemo allows a branch with no UI change', () => {
+  assert.equal(demo(['server/src/a.ts'], null).allow, true);
+});
+
+test('evaluateDemo blocks a UI change without a scenario', () => {
+  const result = demo(['client/src/a.tsx'], null);
+  assert.equal(result.allow, false);
+  assert.match(result.reason, /does not exist/);
+});
+
+test('evaluateDemo blocks a scenario with no video section', () => {
+  assert.match(demo(['client/src/a.tsx'], []).reason, /no "## Video N"/);
+});
+
+test('evaluateDemo blocks while one video is not recorded', () => {
+  const result = demo(['client/src/a.tsx'], [
+    { n: 1, title: 'A', status: '✅ recorded 2026-12-02 · [a.mp4](x) · 40 s' },
+    { n: 2, title: 'B', status: '⏳ pending' },
+  ]);
+  assert.equal(result.allow, false);
+  assert.match(result.reason, /Video 2/);
+});
+
+test('evaluateDemo allows when every video is recorded', () => {
+  assert.equal(demo(['client/src/a.tsx'], [{ n: 1, title: 'A', status: '✅ recorded 2026-12-02' }]).allow, true);
+});
+
+test('evaluateDemo allows when no pattern is configured', () => {
+  assert.equal(evaluateDemo({ paths: ['client/src/a.tsx'], requiredFor: [], scenario: 's', videos: null }).allow, true);
+});
+
+test('demoVideos reads the status lines that demo-video writes', async () => {
+  const { setStatus, statusLine } = await import('../../demo-video/scripts/lib.mjs');
+  const recorded = statusLine('recorded', { date: '2026-12-02', name: 'a.mp4', link: 'a.mp4', seconds: 40 });
+  let md = '# S\n\n## Video 1 — A\n\nsteps\n\n## Video 2 — B\n\nsteps\n\n## Notes\n**Status:** stray\n';
+  md = setStatus(md, 1, recorded);
+  md = setStatus(md, 2, statusLine('pending'));
+  const videos = demoVideos(md);
+  assert.deepEqual(videos.map((v) => v.n), [1, 2]);
+  assert.equal(demo(['client/src/a.tsx'], videos).allow, false);
+  md = setStatus(md, 2, recorded);
+  assert.equal(demo(['client/src/a.tsx'], demoVideos(md)).allow, true);
 });

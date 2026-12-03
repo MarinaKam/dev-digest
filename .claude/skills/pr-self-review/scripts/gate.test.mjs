@@ -351,3 +351,36 @@ test('reading the gate state does not create the state folder', (t) => {
   assert.equal(hook(repo, 'git push').status, 2);
   assert.equal(existsSync(join(repo, '.claude')), false);
 });
+
+test('a UI change needs a recorded demo scenario before a push or a pull request', (t) => {
+  const repo = makeRepo(t);
+  write(repo, '.claude/pr-self-review.config.json', JSON.stringify({ ...CONFIG, demo: { requiredFor: ['web/src/**'] } }));
+  write(repo, 'web/src/view.tsx', 'export const view = 1;\n');
+  commit(repo, 'ui');
+  assert.equal(record(repo, passingReview(repo)).status, 0);
+
+  const missing = hook(repo, 'git push -u origin feat/x');
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /docs\/demos\/feat-x\.md does not exist/);
+  assert.match(missing.stderr, /demo-video skill/);
+
+  write(repo, 'docs/demos/feat-x.md', '# Demo\n\n## Video 1 — View\n\n**Status:** ⏳ not recorded\n');
+  commit(repo, 'scenario');
+  assert.equal(record(repo, passingReview(repo)).status, 0);
+  const pending = hook(repo, 'gh pr create --base main');
+  assert.equal(pending.status, 2);
+  assert.match(pending.stderr, /Video 1 \(⏳ not recorded\)/);
+
+  write(repo, 'docs/demos/feat-x.md', '# Demo\n\n## Video 1 — View\n\n**Status:** ✅ recorded 2026-12-02 · [v.mp4](v.mp4) · 40 s\n');
+  commit(repo, 'recorded');
+  assert.equal(record(repo, passingReview(repo)).status, 0);
+  assert.equal(hook(repo, 'gh pr create --base main').status, 0);
+});
+
+test('a branch without a UI change needs no demo', (t) => {
+  const repo = makeRepo(t);
+  write(repo, '.claude/pr-self-review.config.json', JSON.stringify({ ...CONFIG, demo: { requiredFor: ['web/src/**'] } }));
+  commit(repo, 'config');
+  assert.equal(record(repo, passingReview(repo)).status, 0);
+  assert.equal(hook(repo, 'git push').status, 0);
+});

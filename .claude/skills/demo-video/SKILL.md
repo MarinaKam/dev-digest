@@ -134,9 +134,41 @@ Skip this section when the scenario file exists and the user asked to record it.
 
 ## For a homework pull request
 
-- The video is attached by the user: they drag the `.mp4` into the pull-request description
-  on GitHub. Its link goes first under "Screenshots / Demo", on its own line.
-- Say the file size when you hand the video over; GitHub rejects attachments above its size
-  limit. To shrink a video, lower the viewport or shorten the holds and record again.
+Recording is part of the work, not a step after it: the pr-self-review gate refuses
+`git push` and `gh pr create` for a branch that changes a path in `demo.requiredFor` of
+`.claude/pr-self-review.config.json` (`client/src/**`) until `docs/demos/<scenario>.md`
+exists and every `## Video N` in it is `✅ recorded`. So the order is: feature done → this
+skill end to end (sections 2 to 5, screenshots included) → the user reviews the diff, the
+mp4 and the sheet → `/pr-self-review` → push and `gh pr create`.
+
+- Screenshots for the description are taken by the same run: `agent-browser screenshot`
+  in the `demo-video` session, saved as `demo/<scenario>/NN-name.png`. Never into
+  tool-results or the repo.
 - Link the scenario (`docs/demos/<scenario>.md`) in the description, so the mentor can see
-  what the video covers.
+  what the video covers. Say the file size; GitHub rejects attachments above its limit. To
+  shrink a video, lower the viewport or shorten the holds and record again.
+
+### Attach to the pull request
+
+The description from `.github/pull_request_template.md` has the line `VIDEO_LINK_HERE`
+first under "Screenshots / Demo". After `gh pr create` (a PostToolUse hook repeats this):
+
+1. `chrome_devtools` MCP → `new_page` with the PR URL. That Chrome has its own profile.
+   `evaluate_script` `() => document.querySelector('meta[name="user-login"]')?.content`:
+   no login means the profile is signed out; ask the user to sign in to GitHub in that
+   window once (the profile keeps it) and stop until they say so.
+2. `take_snapshot`, find the comment box element "Paste, drop, or click to add files",
+   and `upload_file` with its uid and the absolute paths: the `.mp4` first, then the
+   `.png` files.
+3. `evaluate_script` until the comment `textarea` holds one
+   `https://github.com/user-attachments/assets/...` URL per file, read them, then clear
+   the textarea (set `value` to `''` and dispatch `input`). Never click Comment.
+4. Write the replacement to a temp file outside the repo: the video URL alone on the first
+   line, then one `![<what it shows>](<url>)` per screenshot. Fill it in:
+   `node .claude/skills/pr-self-review/scripts/pr-body.mjs --pr <n> --placeholder VIDEO_LINK_HERE --value-file <file>`.
+   It reads the current body, so edits made on GitHub are kept.
+5. `close_page`, then `gh pr view <n> --json body` to check the link is first in the
+   section.
+
+If the chrome_devtools MCP is not connected (`/mcp` shows it disabled for the project),
+say so and leave `VIDEO_LINK_HERE` for the user to replace by dragging the file in.

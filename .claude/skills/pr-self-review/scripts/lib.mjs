@@ -98,6 +98,11 @@ export function guardedAction(command) {
   return guardedSegments(command ?? '')[0]?.action ?? null;
 }
 
+/** Every guarded action of a shell line, in order (a push chained with a PR creation gives both). */
+export function guardedActions(command) {
+  return guardedSegments(command ?? '').map((segment) => segment.action);
+}
+
 function segmentOverride(segment, fromEnvironment) {
   const located = OVERRIDE_ASSIGNMENT.exec(segment.maskedPrefix);
   const match = located ? OVERRIDE_ASSIGNMENT.exec(segment.prefix.slice(located.index)) : null;
@@ -329,4 +334,48 @@ export function evaluateGate(scope, record) {
     };
   }
   return { allow: true, reason: 'self-review passed for this exact change' };
+}
+
+// The scenario format belongs to the demo-video skill (scripts/lib.mjs, listStatuses and
+// statusLine). It is read here, not imported, so this gate works without that skill;
+// lib.test.mjs feeds the demo-video status lines through this parser to keep the two in step.
+const VIDEO_HEADING = /^## Video (\d+)\b/;
+const STATUS_LINE = /^\*\*Status:\*\*\s*/;
+
+/** Every `## Video N` of a scenario with the text of its status line ('' when it has none). */
+export function demoVideos(markdown) {
+  const videos = [];
+  let current = null;
+  for (const line of String(markdown).split('\n')) {
+    const heading = VIDEO_HEADING.exec(line);
+    if (heading) {
+      current = { n: Number(heading[1]), status: '' };
+      videos.push(current);
+    } else if (line.startsWith('## ')) {
+      current = null;
+    } else if (current && current.status === '' && STATUS_LINE.test(line)) {
+      current.status = line.replace(STATUS_LINE, '').trim();
+    }
+  }
+  return videos;
+}
+
+/**
+ * Whether the branch carries its demo evidence. A branch that changes a path matched by
+ * `demo.requiredFor` of the project config needs its scenario (`docs/demos/<branch>.md`,
+ * written by the demo-video skill) with at least one video, every one recorded.
+ * `videos` is the parsed status list of the scenario, or null when the file is missing.
+ */
+export function evaluateDemo({ paths, requiredFor, scenario, videos }) {
+  const touched = (paths ?? []).find((path) => matchesAny(path, requiredFor));
+  if (!touched) return { allow: true, reason: 'no change that needs a demo video' };
+  const why = `It changes ${touched}, so it needs a recorded demo (demo-video skill).`;
+  if (!videos) return { allow: false, reason: `${why} The scenario ${scenario} does not exist.` };
+  if (videos.length === 0) return { allow: false, reason: `${why} ${scenario} has no "## Video N" section.` };
+  const open = videos.filter((video) => !video.status.startsWith('✅ recorded'));
+  if (open.length > 0) {
+    const list = open.map((video) => `Video ${video.n} (${video.status || 'no status'})`).join(', ');
+    return { allow: false, reason: `${why} Not recorded in ${scenario}: ${list}.` };
+  }
+  return { allow: true, reason: `demo recorded in ${scenario}` };
 }
