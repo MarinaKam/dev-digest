@@ -495,8 +495,8 @@ export function ledgerPathInside(root, target, { resolve, relative, isAbsolute }
   const abs = resolve(root, target);
   const rel = relative(root, abs);
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
-  const parts = rel.split(/[\\/]/);
-  if (parts.length !== LEDGER_DIR.length + 1 || LEDGER_DIR.some((d, i) => parts[i] !== d)) return null;
+  // Compare the real parent folder, not a text split: on POSIX a backslash is part of a file name.
+  if (resolve(abs, '..') !== resolve(root, ...LEDGER_DIR)) return null;
   return abs;
 }
 

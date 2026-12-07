@@ -230,7 +230,7 @@ test('the ledger path must be a .md file inside the repository', () => {
   assert.equal(ledgerPathInside('/repo', 'docs/retros/ledger.sh', p), null);
   assert.equal(ledgerPathInside('/repo', '.', p), null);
   assert.equal(ledgerPathInside('/repo', 'docs/retros/other.md', p), '/repo/docs/retros/other.md');
-  for (const outsideRetros of ['AGENTS.md', 'CLAUDE.md', '.claude/agents/x.md', '.claude/skills/a/SKILL.md', 'server/AGENTS.md', 'docs/x.md', 'docs/retros/sub/x.md', 'retros/x.md']) {
+  for (const outsideRetros of ['AGENTS.md', 'CLAUDE.md', '.claude/agents/x.md', '.claude/skills/a/SKILL.md', 'server/AGENTS.md', 'docs/x.md', 'docs/retros/sub/x.md', 'retros/x.md', 'docs\\retros\\x.md', 'Docs/Retros/x.md']) {
     assert.equal(ledgerPathInside('/repo', outsideRetros, p), null, outsideRetros);
   }
 });
