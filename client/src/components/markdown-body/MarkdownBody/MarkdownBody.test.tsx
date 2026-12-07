@@ -28,13 +28,25 @@ describe("MarkdownBody", () => {
     expect(screen.getByText(/tracker/)).toBeInTheDocument();
   });
 
-  it("opens links in a new tab without the opener, and drops javascript: links", () => {
-    render(<MarkdownBody>{"[docs](https://example.com) and [bad](javascript:alert(1))"}</MarkdownBody>);
+  it("opens http(s) links in a new tab without the opener", () => {
+    render(<MarkdownBody>{"[docs](https://example.com)"}</MarkdownBody>);
     const docs = screen.getByRole("link", { name: "docs" });
+    expect(docs).toHaveAttribute("href", "https://example.com");
     expect(docs).toHaveAttribute("target", "_blank");
     expect(docs.getAttribute("rel")).toContain("noopener");
-    const bad = screen.getByText("bad").closest("a");
-    expect(bad?.getAttribute("href") ?? "").not.toMatch(/^javascript:/i);
+  });
+
+  it("renders a javascript: link as text with no href", () => {
+    const { container } = render(<MarkdownBody>{"[bad](javascript:alert(1))"}</MarkdownBody>);
+    expect(screen.getByText("bad")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(container.querySelector("[href]")).toBeNull();
+  });
+
+  it("renders a relative link as text", () => {
+    const { container } = render(<MarkdownBody>{"[other](../docs/other.md)"}</MarkdownBody>);
+    expect(screen.getByText("other")).toBeInTheDocument();
+    expect(container.querySelector("a")).toBeNull();
   });
 
   it("does not render raw HTML from the body", () => {

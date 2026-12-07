@@ -29,6 +29,7 @@ flowchart TD
   ONB["/onboarding<br/>add repo"] -->|"POST /repos"| API[("Fastify API")]
   PULLS --> PR["/pulls/:number<br/>review detail<br/>(overview · diff · findings)"]
 
+  CTX["/repos/:repoId/context<br/>Project Context<br/>(documents · preview · edit)"]
   AGENTS["/agents"] --> AGENT["/agents/:id<br/>editor (config)"]
   SKILLS["/skills<br/>skill list + editor"]
   CONV["/conventions<br/>extractor (active repo)"]
@@ -36,6 +37,7 @@ flowchart TD
 
   PULLS -->|"GET /repos/:id/pulls · /repos/:id/index-state"| API
   PR -->|"GET /pulls/:id · /reviews · /pulls/:id/comments<br/>POST /pulls/:id/review · /findings/:id/(accept|dismiss)"| API
+  CTX -->|"GET /repos/:id/context · /context/file<br/>PUT /repos/:id/context/file"| API
   AGENTS -->|"/agents · /agents/:id"| API
   SKILLS -->|"/skills · /skills/import/preview · /skills/import/url/preview"| API
   CONV -->|"/repos/:id/conventions · /extract · /skill"| API

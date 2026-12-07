@@ -28,6 +28,12 @@ export function formatTokens(tokensIn: number, tokensOut: number): string {
   return `${(tokensIn / 1000).toFixed(0)}k→${(tokensOut / 1000).toFixed(1)}k`;
 }
 
+/** Compact token count: "317", "4.2k", "12k" (lowercase k, one decimal, no trailing ".0"). */
+export function formatCompactTokens(count: number): string {
+  if (count < 1000) return String(count);
+  return `${(count / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+}
+
 export type DrawerRunStatus = "running" | "completed" | "failed" | "cancelled";
 
 /** The status the drawer shows, read from the run's row in the PR's run history. */

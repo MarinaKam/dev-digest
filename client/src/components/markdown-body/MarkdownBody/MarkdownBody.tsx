@@ -23,6 +23,17 @@ function Code({ children }: { children?: ReactNode }) {
   );
 }
 
+/** True only for an absolute http(s) URL; relative, `javascript:`, `data:` and the like are not links. */
+function isWebUrl(href: string | undefined): href is string {
+  if (!href) return false;
+  try {
+    const { protocol } = new URL(href);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 const COMPONENTS: Components = {
   h1: ({ children }) => <h1 style={s.h1}>{children}</h1>,
   h2: ({ children }) => <h2 style={s.h2}>{children}</h2>,
@@ -32,14 +43,18 @@ const COMPONENTS: Components = {
   li: ({ children }) => <li style={s.li}>{children}</li>,
   p: ({ children }) => <p style={s.p}>{children}</p>,
   strong: ({ children }) => <strong style={s.strong}>{children}</strong>,
-  // Skill bodies can come from an untrusted import: links open outside the app
+  // The body can come from an untrusted import or a repository: only http(s)
+  // links are links (the rest render as text), they open outside the app
   // without the opener, and images are never fetched (a remote image would
-  // call its host as soon as the preview shows, before the user saves).
-  a: ({ children, href }) => (
-    <a href={href} style={s.link} target="_blank" rel="noopener noreferrer nofollow">
-      {children}
-    </a>
-  ),
+  // call its host as soon as the preview shows).
+  a: ({ children, href }) =>
+    isWebUrl(href) ? (
+      <a href={href} style={s.link} target="_blank" rel="noopener noreferrer nofollow">
+        {children}
+      </a>
+    ) : (
+      <span>{children}</span>
+    ),
   img: ({ alt }) => <span style={s.imageAlt}>{alt ? `[${alt}]` : "[image]"}</span>,
   pre: ({ children }) => (
     <InBlock.Provider value={true}>
@@ -52,8 +67,9 @@ const COMPONENTS: Components = {
 };
 
 /**
- * A skill body rendered as Markdown with headings, lists and code blocks
- * styled for reading. Raw HTML in the body is not rendered (no `rehype-raw`).
+ * A skill body or project document rendered as Markdown with headings, lists
+ * and code blocks styled for reading. Raw HTML in the body is not rendered
+ * (no `rehype-raw`).
  */
 export function MarkdownBody({ children }: MarkdownBodyProps) {
   return (
