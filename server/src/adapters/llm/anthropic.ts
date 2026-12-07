@@ -8,6 +8,7 @@ import type {
   StructuredResult,
   ChatMessage,
 } from '@devdigest/shared';
+import { StructuredOutputError } from '@devdigest/shared';
 import { withRetry, withTimeout } from '../../platform/resilience.js';
 import { toJsonSchema, parseWithRepair } from '../../platform/structured.js';
 import { estimateCost } from './pricing.js';
@@ -149,8 +150,11 @@ export class AnthropicProvider implements LLMProvider {
       });
     }
 
-    throw new ExternalServiceError('Anthropic structured output failed schema validation', {
-      raw: lastRaw,
+    throw new StructuredOutputError('Anthropic structured output failed schema validation', {
+      tokensIn,
+      tokensOut,
+      costUsd: estimateCost(req.model, tokensIn, tokensOut),
+      attempts: maxRetries + 1,
     });
   }
 

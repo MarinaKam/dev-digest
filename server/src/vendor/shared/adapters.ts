@@ -101,6 +101,32 @@ export interface StructuredResult<T> {
   attempts: number;
 }
 
+/**
+ * A provider answered (HTTP 200) but the structured output never validated
+ * after its reprompts. The attempts were paid for, so the usage travels with
+ * the error. `statusCode` keeps the 502 the API returned before this class.
+ */
+export class StructuredOutputError extends Error {
+  readonly code = 'structured_output_invalid';
+  readonly statusCode = 502;
+  readonly tokensIn: number;
+  readonly tokensOut: number;
+  readonly costUsd: number | null;
+  readonly attempts: number;
+
+  constructor(
+    message: string,
+    usage: { tokensIn: number; tokensOut: number; costUsd: number | null; attempts: number },
+  ) {
+    super(message);
+    this.name = 'StructuredOutputError';
+    this.tokensIn = usage.tokensIn;
+    this.tokensOut = usage.tokensOut;
+    this.costUsd = usage.costUsd;
+    this.attempts = usage.attempts;
+  }
+}
+
 export interface LLMProvider {
   readonly id: 'openai' | 'anthropic' | 'openrouter';
   listModels(): Promise<ModelInfo[]>;

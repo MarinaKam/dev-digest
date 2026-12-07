@@ -7,6 +7,7 @@ import type {
   StructuredRequest,
   StructuredResult,
 } from '@devdigest/shared';
+import { StructuredOutputError } from '@devdigest/shared';
 import { toJsonSchema, parseWithRepair } from './structured.js';
 import {
   DEFAULT_ATTEMPT_TIMEOUT_MS,
@@ -181,7 +182,15 @@ export class OpenRouterProvider implements LLMProvider {
       messages.push({ role: 'assistant', content: lastRaw });
       messages.push({ role: 'user', content: parsed.repromptMessage });
     }
-    throw new Error(`OpenRouter structured output failed schema validation for ${req.schemaName}`);
+    throw new StructuredOutputError(
+      `OpenRouter structured output failed schema validation for ${req.schemaName}`,
+      {
+        tokensIn,
+        tokensOut,
+        costUsd: costFromApi ?? this.estimateCost?.(req.model, tokensIn, tokensOut) ?? null,
+        attempts: maxRetries + 1,
+      },
+    );
   }
 
   /**

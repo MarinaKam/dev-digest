@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { MockGitClient } from '../../server/src/adapters/mocks.js';
-import type { LlmAttempt } from '@devdigest/shared';
+import { StructuredOutputError, type LlmAttempt } from '@devdigest/shared';
 import { withAttempts } from '../src/llm/attempts.js';
 import { OpenRouterProvider, reviewPullRequest, type ReviewEvent } from '../src/index.js';
 
@@ -38,6 +38,7 @@ const REVIEW = {
 type Behaviour =
   | { kind: 'stall' }
   | { kind: 'ok'; delayMs?: number }
+  | { kind: 'empty' }
   | { kind: 'reset' }
   | { kind: 'status'; status: number };
 
@@ -78,6 +79,20 @@ function fakeOpenRouter(queue: Behaviour[]) {
       if (behaviour.kind === 'reset') {
         res.write('{"id":"gen-1","choi');
         setTimeout(() => req.socket.destroy(), 20);
+        return;
+      }
+      if (behaviour.kind === 'empty') {
+        // A reasoning model that spent max_tokens on reasoning: no content, usage with cost.
+        res.end(
+          JSON.stringify({
+            id: 'gen-2',
+            object: 'chat.completion',
+            created: 0,
+            model: 'deepseek/deepseek-v4-flash',
+            choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }],
+            usage: { prompt_tokens: 50, completion_tokens: 30, cost: 0.002 },
+          }),
+        );
         return;
       }
       setTimeout(() => res.end(completionBody()), behaviour.delayMs ?? 0);
@@ -420,5 +435,28 @@ describe('OpenRouterProvider transportRetries', () => {
   it('rejects an invalid transportRetries', async () => {
     await start([]);
     await expect(provider().completeStructured(request({ transportRetries: -1 }))).rejects.toThrow(RangeError);
+  });
+});
+
+describe('OpenRouterProvider structured output that never validates', () => {
+  it('throws StructuredOutputError carrying the summed usage of every paid attempt', async () => {
+    await start([{ kind: 'empty' }, { kind: 'empty' }, { kind: 'empty' }]);
+    const err = await provider()
+      .completeStructured({
+        model: 'deepseek/deepseek-v4-flash',
+        schema: z.object({ ok: z.boolean() }),
+        schemaName: 'probe',
+        messages: [{ role: 'user', content: 'hi' }],
+        maxRetries: 2,
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StructuredOutputError);
+    const e = err as StructuredOutputError;
+    expect(e.message).toContain('failed schema validation');
+    expect(e.tokensIn).toBe(150);
+    expect(e.tokensOut).toBe(90);
+    expect(e.costUsd).toBeCloseTo(0.006, 6);
+    expect(e.attempts).toBe(3);
+    expect(e.code).toBe('structured_output_invalid');
   });
 });
