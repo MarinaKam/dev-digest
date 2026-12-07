@@ -6,6 +6,7 @@ import {
   blastFacts,
   buildBriefFacts,
   capAndOrder,
+  changedRanges,
   checkPaths,
   countMessages,
   classifyBriefError,
@@ -14,6 +15,7 @@ import {
   fitBriefToBudget,
   isLinkedIssueMissing,
   parseStoredBrief,
+  snapLinesToRanges,
   toBriefError,
   toBriefLogRecord,
   toBriefView,
@@ -73,7 +75,7 @@ describe('buildBriefFacts', () => {
     });
     const { facts, missing } = buildBriefFacts(withPatch);
     expect(JSON.stringify(facts)).not.toContain('SECRET');
-    expect(Object.keys(facts.files[0] ?? {}).sort()).toEqual(['additions', 'deletions', 'path', 'role']);
+    expect(Object.keys(facts.files[0] ?? {}).sort()).toEqual(['additions', 'deletions', 'path', 'ranges', 'role']);
     expect(missing).toEqual([]);
   });
 
@@ -615,6 +617,7 @@ describe('DTO and log mapping', () => {
       inputTokens: 900,
       trimmed: gen.trimmed,
       droppedRefs: 2,
+      snappedLines: 0,
       missing: gen.missing,
       headSha: 'sha1',
       durationMs: 1234,
@@ -626,8 +629,9 @@ describe('DTO and log mapping', () => {
     const keys = Object.keys(rec);
     expect(keys).toEqual([
       'pr_id', 'provider', 'model', 'attempts', 'tokens_in', 'tokens_out', 'reasoning_tokens', 'cost_usd',
-      'input_tokens', 'trimmed', 'dropped_refs', 'missing', 'head_sha', 'duration_ms',
+      'input_tokens', 'trimmed', 'dropped_refs', 'snapped_lines', 'missing', 'head_sha', 'duration_ms',
     ]);
+    expect(rec.snapped_lines).toBe(0);
     expect(rec.reasoning_tokens).toBe(12);
     expect(rec.cost_usd).toBeNull();
     const absent = toBriefLogRecord({ ...base, usage: { tokensIn: 1, tokensOut: 2, costUsd: 0.5 } });
@@ -641,5 +645,107 @@ describe('DTO and log mapping', () => {
     const unknown = toBriefLogRecord({ ...base, usage: failedUsage(new Error('x')) });
     expect([unknown.tokens_in, unknown.tokens_out, unknown.cost_usd]).toEqual([null, null, null]);
     expect(JSON.stringify(rec)).not.toContain('untrusted');
+  });
+});
+
+const hunk = (header: string): string => `${header}\n context\n+added line\n-removed line`;
+
+describe('changedRanges (AC-44)', () => {
+  it('one hunk → new-file range c..c+d-1', () => {
+    expect(changedRanges(hunk('@@ -38,5 +40,19 @@ fn()'))).toEqual([[40, 58]]);
+  });
+
+  it('several hunks, in file order', () => {
+    expect(changedRanges([hunk('@@ -1,2 +1,3 @@'), hunk('@@ -50,4 +120,12 @@')].join('\n'))).toEqual([
+      [1, 3],
+      [120, 131],
+    ]);
+  });
+
+  it('merges overlapping and adjacent ranges, not ranges one line apart', () => {
+    expect(changedRanges(['@@ -1 +1,5 @@', '@@ -9 +4,5 @@', '@@ -9 +9,2 @@', '@@ -9 +12,1 @@'].join('\n'))).toEqual([
+      [1, 10],
+      [12, 12],
+    ]);
+  });
+
+  it('skips a deletion-only hunk (d = 0)', () => {
+    expect(changedRanges(['@@ -10,3 +9,0 @@', '-a', '@@ -20,1 +30,2 @@'].join('\n'))).toEqual([[30, 31]]);
+  });
+
+  it('+c without ,d means one line', () => {
+    expect(changedRanges('@@ -7 +7 @@\n-a\n+b')).toEqual([[7, 7]]);
+  });
+
+  it('null, undefined, empty and a patch with no header → []', () => {
+    expect(changedRanges(null)).toEqual([]);
+    expect(changedRanges(undefined)).toEqual([]);
+    expect(changedRanges('')).toEqual([]);
+    expect(changedRanges('Binary files differ')).toEqual([]);
+  });
+
+  it('reads only header lines: a body line that looks like a header is ignored', () => {
+    expect(changedRanges('@@ -1,2 +1,2 @@\n+@@ -5,2 +900,9 @@ not a header\n x')).toEqual([[1, 2]]);
+  });
+
+  it('more than 8 ranges keeps the 8 largest, sorted by start', () => {
+    // ten separated ranges; sizes 1..10 at starts 1, 100, 200, ...
+    const patch = Array.from({ length: 10 }, (_, i) => `@@ -1 +${i * 100 + 1},${i + 1} @@`).join('\n');
+    const ranges = changedRanges(patch);
+    expect(ranges).toHaveLength(8);
+    expect(ranges[0]).toEqual([201, 203]);
+    expect(ranges[7]).toEqual([901, 910]);
+    expect(ranges.map((r) => r[0])).toEqual([...ranges.map((r) => r[0])].sort((a, b) => a - b));
+  });
+});
+
+describe('snapLinesToRanges (AC-44)', () => {
+  const ranges = new Map<string, Array<[number, number]>>([
+    ['src/a.ts', [[10, 20], [50, 60]]],
+    ['src/none.ts', []],
+  ]);
+  const out = (over: Partial<BriefModelOutput>): BriefModelOutput => ({ summary: 's', risks: [], review_focus: [], ...over });
+  const focus = (file: string, line: number) => ({ file, line, reason: 'r' });
+
+  it('a line inside a range stays, boundaries included', () => {
+    const r = snapLinesToRanges(out({ review_focus: [focus('src/a.ts', 10), focus('src/a.ts', 20), focus('src/a.ts', 55)] }), ranges);
+    expect(r.output.review_focus.map((f) => f.line)).toEqual([10, 20, 55]);
+    expect(r.snapped).toBe(0);
+  });
+
+  it('outside moves to the start of the nearest range: before first, between two, after last', () => {
+    const r = snapLinesToRanges(
+      out({ review_focus: [focus('src/a.ts', 1), focus('src/a.ts', 25), focus('src/a.ts', 49), focus('src/a.ts', 400)] }),
+      ranges,
+    );
+    // 25 is 5 from 20 and 25 from 50 → 10; 49 is 1 from 50 → 50; 400 → 50
+    expect(r.output.review_focus.map((f) => f.line)).toEqual([10, 10, 50, 50]);
+    expect(r.snapped).toBe(4);
+  });
+
+  it('a blast-only path and a PR file with no ranges are untouched', () => {
+    const r = snapLinesToRanges(
+      out({ review_focus: [focus('src/caller.ts', 1), focus('src/none.ts', 1)], risks: [risk({ file_refs: ['src/caller.ts:1', 'src/none.ts:1-2'] })] }),
+      ranges,
+    );
+    expect(r.output.review_focus.map((f) => f.line)).toEqual([1, 1]);
+    expect(r.output.risks[0]?.file_refs).toEqual(['src/caller.ts:1', 'src/none.ts:1-2']);
+    expect(r.snapped).toBe(0);
+  });
+
+  it('a risk ref outside moves its start; -end is dropped when it falls before the new start', () => {
+    const r = snapLinesToRanges(
+      out({ risks: [risk({ file_refs: ['src/a.ts:1-3', 'src/a.ts:30-70', 'src/a.ts:12-14', 'src/a.ts', 'src/a.ts:100'] })] }),
+      ranges,
+    );
+    // 1-3 → 10 (end 3 < 10 dropped); 30-70 → nearest start 30 is 10 from 20, 20 from 50 → 10-70; inside stays; no line stays
+    expect(r.output.risks[0]?.file_refs).toEqual(['src/a.ts:10', 'src/a.ts:10-70', 'src/a.ts:12-14', 'src/a.ts', 'src/a.ts:50']);
+    expect(r.snapped).toBe(3);
+  });
+
+  it('does not change the input', () => {
+    const input = out({ review_focus: [focus('src/a.ts', 1)] });
+    snapLinesToRanges(input, ranges);
+    expect(input.review_focus[0]?.line).toBe(1);
   });
 });

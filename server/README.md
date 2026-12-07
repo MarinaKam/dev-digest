@@ -215,7 +215,7 @@ Route notes:
     counts as no blast), the linked issue, and the documents attached to enabled
     agents and skills in the clone. `missing` on the brief lists what was absent:
     `intent`, `blast`, `specs`, `linked_issue`. The model gets file paths,
-    counts and roles, never a patch.
+    counts, roles and the changed new-file line ranges of each file (`lines 40-58`, at most 8, numbers parsed from the `@@` hunk headers), never a patch body; a focus line or a risk ref start outside those ranges is moved to the start of the nearest range and counted as `snapped_lines` in the `brief: generated` record.
   - **Model.** Feature model `risk_brief` ("Risk Brief" in Settings → Feature
     Models; default `openai` `gpt-4.1`); a workspace override wins. The key is
     read through `SecretsProvider`. One request: `maxRetries: 0`,

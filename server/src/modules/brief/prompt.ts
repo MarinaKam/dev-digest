@@ -13,11 +13,15 @@ export const BRIEF_SYSTEM = [
   '- risks: up to 6 items {kind, title, explanation, severity: high|medium|low, file_refs}. file_refs entries are "path", "path:line" or "path:start-end".',
   '- review_focus: up to 6 items {file, line, reason}: where the reviewer should look first.',
   'Use only paths from the file list or the blast radius lists. Never invent a path.',
+  'Each PR file lists its changed line ranges ("lines a-b"). For review_focus.line and for the :start or :start-end of a PR file in file_refs, use a line inside the listed changed ranges.',
   'Order risks by severity. Do not repeat the file list.',
 ].join('\n');
 
 function fileLine(file: BriefFile): string {
-  return `${file.path} +${file.additions} −${file.deletions} ${file.role}`;
+  const base = `${file.path} +${file.additions} −${file.deletions} ${file.role}`;
+  if (file.ranges.length === 0) return base;
+  const ranges = file.ranges.map(([start, end]) => (start === end ? `${start}` : `${start}-${end}`));
+  return `${base} lines ${ranges.join(', ')}`;
 }
 
 function renderIntent(intent: Intent): string {

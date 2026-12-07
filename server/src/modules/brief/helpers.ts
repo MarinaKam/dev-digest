@@ -16,6 +16,7 @@ import { redactSecrets } from '../_shared/redact.js';
 import {
   BRIEF_FOCUS_MAX,
   BRIEF_INPUT_BUDGET,
+  BRIEF_RANGES_MAX,
   BRIEF_RISKS_MAX,
   BRIEF_SUMMARY_MAX,
   ISSUE_REFERENCE_PATTERN,
@@ -37,6 +38,7 @@ import type {
   BriefUsage,
   CountTokens,
   FittedBrief,
+  LineRange,
 } from './types.js';
 
 // ---- facts -----------------------------------------------------------------
@@ -57,11 +59,46 @@ export function blastFacts(blast: BlastRadius | null): BriefBlast | null {
   return { summary: blast.summary, symbolFiles: blast.changed_symbols.map((s) => s.file), callers };
 }
 
+const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+
+/**
+ * AC-44: the changed new-file line ranges of a patch, from the `@@` header lines only (the
+ * hunk bodies are never read). A header without `,d` means one line; `d = 0` (pure deletion)
+ * has no new-file range. Overlapping and adjacent ranges merge; more than
+ * `BRIEF_RANGES_MAX` keeps the largest, in file order.
+ */
+export function changedRanges(patch: string | null | undefined): LineRange[] {
+  if (!patch) return [];
+  const found: LineRange[] = [];
+  for (const line of patch.split('\n')) {
+    if (!line.startsWith('@@')) continue;
+    const match = HUNK_HEADER.exec(line);
+    if (!match) continue;
+    const start = Number(match[1]);
+    const length = match[2] === undefined ? 1 : Number(match[2]);
+    if (length > 0 && start > 0) found.push([start, start + length - 1]);
+  }
+  found.sort((a, b) => a[0] - b[0]);
+  const merged: LineRange[] = [];
+  for (const [start, end] of found) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1] + 1) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  if (merged.length <= BRIEF_RANGES_MAX) return merged;
+  return merged
+    .map((range, i) => ({ range, i }))
+    .sort((a, b) => b.range[1] - b.range[0] - (a.range[1] - a.range[0]) || a.i - b.i)
+    .slice(0, BRIEF_RANGES_MAX)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => x.range);
+}
+
 export interface BriefInput {
   intent: Intent | null;
   /** The blast answer; null when the call threw. */
   blast: BlastRadius | null;
-  files: Array<{ path: string; additions: number; deletions: number; role: SmartDiffRole }>;
+  files: Array<{ path: string; additions: number; deletions: number; role: SmartDiffRole; ranges?: LineRange[] }>;
   title: string;
   description: string;
   linkedIssue: BriefIssue | null;
@@ -81,7 +118,13 @@ export function buildBriefFacts(input: BriefInput): { facts: BriefFacts; missing
     description: input.description,
     intent: input.intent,
     blast,
-    files: input.files.map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions, role: f.role })),
+    files: input.files.map((f) => ({
+      path: f.path,
+      additions: f.additions,
+      deletions: f.deletions,
+      role: f.role,
+      ranges: (f.ranges ?? []).map(([start, end]): LineRange => [start, end]),
+    })),
     omittedRoles: {},
     filesOmitted: 0,
     linkedIssue: input.linkedIssue,
@@ -367,6 +410,57 @@ export function checkPaths(
   return { output: { ...output, risks, review_focus }, droppedRefs };
 }
 
+/** The range nearest to `line` (by distance, the earlier on a tie). */
+function nearestRange(line: number, ranges: readonly LineRange[]): LineRange | null {
+  let best: LineRange | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const range of ranges) {
+    const distance = line < range[0] ? range[0] - line : line > range[1] ? line - range[1] : 0;
+    if (distance < bestDistance) {
+      best = range;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+const inAnyRange = (line: number, ranges: readonly LineRange[]): boolean =>
+  ranges.some(([start, end]) => line >= start && line <= end);
+
+/**
+ * AC-44: a Review focus line, or a risk ref start, outside every changed range of its PR file moves to
+ * the start of the nearest range. Paths must already be checked (`checkPaths`). Files with no ranges
+ * (blast-only files, binary files) are left as they are. `snapped` counts the moved items.
+ */
+export function snapLinesToRanges(
+  output: BriefModelOutput,
+  rangesByPath: ReadonlyMap<string, readonly LineRange[]>,
+): { output: BriefModelOutput; snapped: number } {
+  let snapped = 0;
+  const snapRef = (ref: string): string => {
+    const match = /^(.*?):(\d+)(?:-(\d+))?$/.exec(ref);
+    const ranges = match ? rangesByPath.get(match[1] ?? '') : undefined;
+    if (!match || !ranges || ranges.length === 0) return ref;
+    const start = Number(match[2]);
+    if (inAnyRange(start, ranges)) return ref;
+    const target = nearestRange(start, ranges);
+    if (!target) return ref;
+    snapped++;
+    const end = match[3] === undefined ? null : Number(match[3]);
+    return end !== null && end >= target[0] ? `${match[1]}:${target[0]}-${end}` : `${match[1]}:${target[0]}`;
+  };
+  const risks = output.risks.map((risk) => ({ ...risk, file_refs: risk.file_refs.map(snapRef) }));
+  const review_focus = output.review_focus.map((item) => {
+    const ranges = rangesByPath.get(item.file);
+    if (!ranges || ranges.length === 0 || inAnyRange(item.line, ranges)) return item;
+    const target = nearestRange(item.line, ranges);
+    if (!target) return item;
+    snapped++;
+    return { ...item, line: target[0] };
+  });
+  return { output: { ...output, risks, review_focus }, snapped };
+}
+
 const SEVERITY_RANK: Record<Risk['severity'], number> = { high: 0, medium: 1, low: 2 };
 
 /** AC-22: 6 risks high → medium → low (stable), 6 focus items in model order, summary at most 600 characters. */
@@ -500,6 +594,7 @@ export function toBriefLogRecord(args: {
   inputTokens: number | null;
   trimmed: TrimStep[];
   droppedRefs: number;
+  snappedLines: number;
   missing: BriefMissing[];
   headSha: string;
   durationMs: number;
@@ -516,6 +611,7 @@ export function toBriefLogRecord(args: {
     input_tokens: args.inputTokens,
     trimmed: args.trimmed,
     dropped_refs: args.droppedRefs,
+    snapped_lines: args.snappedLines,
     missing: args.missing,
     head_sha: args.headSha,
     duration_ms: args.durationMs,

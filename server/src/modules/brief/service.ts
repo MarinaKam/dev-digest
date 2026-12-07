@@ -28,11 +28,13 @@ import {
   allowedPaths,
   buildBriefFacts,
   capAndOrder,
+  changedRanges,
   checkPaths,
   countMessages,
   failedUsage,
   fitBriefToBudget,
   parseStoredBrief,
+  snapLinesToRanges,
   toBriefError,
   toBriefLogRecord,
   toBriefView,
@@ -40,7 +42,7 @@ import {
 } from './helpers.js';
 import { BRIEF_SYSTEM, buildBriefMessages } from './prompt.js';
 import { BriefRepository } from './repository.js';
-import type { BriefIssue, BriefSpec, BriefUsage } from './types.js';
+import type { BriefIssue, BriefSpec, BriefUsage, LineRange } from './types.js';
 
 /** The logger of the request pipeline, as far as a generation needs it. */
 export interface BriefLogger {
@@ -69,6 +71,7 @@ interface RunState {
   inputTokens: number | null;
   trimmed: TrimStep[];
   droppedRefs: number;
+  snappedLines: number;
   missing: BriefMissing[];
   /** Made right before the model call (NFR-4), so preparation never eats into the 60 s. */
   signal: AbortSignal | null;
@@ -126,6 +129,7 @@ export class BriefService {
       inputTokens: null,
       trimmed: [],
       droppedRefs: 0,
+      snappedLines: 0,
       missing: [],
       signal: null,
     };
@@ -148,6 +152,7 @@ export class BriefService {
         inputTokens: state.inputTokens,
         trimmed: state.trimmed,
         droppedRefs: state.droppedRefs,
+        snappedLines: state.snappedLines,
         missing: state.missing,
         headSha,
         durationMs: Date.now() - startedAt,
@@ -185,6 +190,7 @@ export class BriefService {
         inputTokens: state.inputTokens,
         trimmed: state.trimmed,
         droppedRefs: state.droppedRefs,
+        snappedLines: state.snappedLines,
         missing: state.missing,
         headSha,
         durationMs: Date.now() - startedAt,
@@ -218,6 +224,7 @@ export class BriefService {
         additions: f.additions,
         deletions: f.deletions,
         role: classifyFile(f.path),
+        ranges: changedRanges(f.patch),
       })),
       title: detail.title,
       description: detail.body ?? '',
@@ -227,6 +234,7 @@ export class BriefService {
     state.missing = missing;
     // Before trimming: `files_capped` drops files the model may still be told about.
     const allowed = allowedPaths(facts);
+    const rangesByPath = new Map<string, LineRange[]>(facts.files.map((f) => [f.path, f.ranges]));
     const fitted = fitBriefToBudget(
       facts,
       (text) => this.container.tokenizer.count(text),
@@ -273,10 +281,12 @@ export class BriefService {
     try {
       const checked = checkPaths(answer.data, allowed);
       state.droppedRefs = checked.droppedRefs;
+      const snapped = snapLinesToRanges(checked.output, rangesByPath);
+      state.snappedLines = snapped.snapped;
       state.choice = { provider, model: answer.model || model };
       const brief = toPrBrief(
         {
-          output: capAndOrder(checked.output),
+          output: capAndOrder(snapped.output),
           intent: facts.intent,
           blastSummary: facts.blast?.summary ?? null,
           missing,

@@ -797,6 +797,8 @@ d('PR brief routes (Testcontainers pg)', () => {
       ],
       review_focus: [{ file: './src/config.ts', line: 3, reason: 'Look.' }],
     };
+    // No patch → no changed ranges → lines stay as the model gave them (the mock default has a patch at 10-13).
+    github.detail = { files: [{ path: 'src/config.ts', additions: 2, deletions: 1 }] };
     const id = await newPull();
     const { logger, records } = capture();
     const view = await service(logger).generate(workspaceId, id);
@@ -805,6 +807,33 @@ d('PR brief routes (Testcontainers pg)', () => {
     expect(stored?.review_focus.map((f) => f.file)).toEqual(['src/config.ts']);
     expect(view.brief).toEqual(stored);
     expect(records[0]?.record.dropped_refs).toBe(1 + 0);
+  });
+
+  it('AC-44: a focus line outside the changed range is stored at the range start; the prompt lists lines, no hunk body; snapped_lines is logged', async () => {
+    reset();
+    llm.answerData = {
+      summary: 'Adds a limiter.',
+      risks: [{ kind: 'k', title: 'a', explanation: 'e', severity: 'high', file_refs: ['src/config.ts:2-3', 'src/config.ts:45'] }],
+      review_focus: [
+        { file: 'src/config.ts', line: 1, reason: 'Look.' },
+        { file: 'src/config.ts', line: 41, reason: 'Inside.' },
+      ],
+    };
+    // The refresh at generation reads the files from GitHub, so the patch is set there.
+    github.detail = {
+      files: [{ path: 'src/config.ts', additions: 2, deletions: 1, patch: '@@ -38,5 +40,19 @@\n+const hidden = 1;\n context' }],
+    };
+    const id = await newPull();
+    const { logger, records } = capture();
+    await service(logger).generate(workspaceId, id);
+    const stored = (await get(id)).brief;
+    expect(stored?.review_focus.map((f) => f.line)).toEqual([40, 41]);
+    expect(stored?.risks[0]?.file_refs).toEqual(['src/config.ts:40', 'src/config.ts:45']);
+    const sent = (llm.requests[0]?.messages ?? []).map((m) => m.content).join('\n');
+    expect(sent).toContain('lines 40-58');
+    expect(sent).not.toContain('const hidden');
+    expect(sent).not.toContain('@@');
+    expect(records[0]?.record.snapped_lines).toBe(2);
   });
 
   it('NFR-4: the 60 s signal is created after the GitHub refresh and the token counting, right before the model call', async () => {

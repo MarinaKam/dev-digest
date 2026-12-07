@@ -1,12 +1,17 @@
 import type { BriefMissing, BriefModelOutput, Intent, SmartDiffRole } from '@devdigest/shared';
 import type { TrimStep } from './constants.js';
 
+/** Inclusive new-file line range. */
+export type LineRange = [number, number];
+
 /** One changed file as the model sees it: no patch, no content. */
 export interface BriefFile {
   path: string;
   additions: number;
   deletions: number;
   role: SmartDiffRole;
+  /** AC-44: changed new-file line ranges `[start, end]` from the hunk headers; numbers only, never hunk text. */
+  ranges: LineRange[];
 }
 
 export interface BriefIssue {
@@ -100,6 +105,7 @@ export interface BriefLogRecord {
   input_tokens: number | null;
   trimmed: TrimStep[];
   dropped_refs: number;
+  snapped_lines: number;
   missing: BriefMissing[];
   head_sha: string;
   duration_ms: number;

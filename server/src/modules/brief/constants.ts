@@ -11,6 +11,9 @@ export const BRIEF_RISKS_MAX = 6;
 export const BRIEF_FOCUS_MAX = 6;
 export const BRIEF_SUMMARY_MAX = 600;
 
+/** AC-44: changed line ranges listed per PR file in the model input (the largest ones are kept). */
+export const BRIEF_RANGES_MAX = 8;
+
 /** NFR-4: the service enforces this limit itself. */
 export const BRIEF_LLM_TIMEOUT_MS = 60_000;
 export const BRIEF_LLM_TEMPERATURE = 0.2;
