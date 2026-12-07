@@ -15,9 +15,11 @@
 export {
   assemblePrompt,
   renderSkillBlock,
+  renderProjectContext,
   wrapUntrusted,
   type PromptParts,
   type PromptSkill,
+  type PromptSpec,
   type AssembledPrompt,
   type PromptSectionInfo,
   type PromptSectionSource,
