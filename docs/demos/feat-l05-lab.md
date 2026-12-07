@@ -77,3 +77,61 @@ with both documents attached (Run Review ▾ → General Reviewer, done off came
 
 **Not filmed:** whether a finding cites a document path (AC-28): the model's answer varies per
 run, so it is checked in the trace and findings after recording, not staged on camera.
+
+---
+
+## Video 4 — Onboarding Tour: a grounded tour of an unfamiliar repository in one model call
+
+**Status:** ✅ recorded 2026-12-06 · [04-onboarding-tour.mp4](../../demo/feat-l05-lab/04-onboarding-tour.mp4) · 24 s
+
+**Preconditions:** repository `MarinaKam/axiom-lab` cloned with a `full` index (59 files);
+a tour already stored for it (the skeleton of the failed first attempt on 2026-12-07); an
+OpenRouter key in Settings for the default Onboarding Tour model.
+**Changes data:** step 2 — one paid model call (about 1,200 input tokens) and the stored tour
+of `axiom-lab` is replaced (one `onboarding` row).
+
+1. Open `/repos/8ec5f9e6-113b-4b22-9aeb-9ec2c864bc2f/onboarding`.
+   Caption: Onboarding Tour sits in the sidebar between Pull Requests and Context
+2. Click **Regenerate** in the header **(changes data)**.
+   Caption: One model call writes the tour over facts read from the index
+3. *(off camera)* Wait until **Generating…** is gone and the tour is shown.
+4. Hover the subline (files indexed, last refreshed, model · cost).
+   Caption: The header shows how many files fed the tour, the model and the cost
+5. Hover **On this page** (five sections).
+   Caption: Five sections, each collapsible, in a fixed order
+6. Scroll to **Architecture overview**.
+   Caption: The overview is written over the real stack, folders and manifests
+7. Scroll to **Critical paths**.
+   Caption: Critical paths come from the import graph, ranked by PageRank
+8. Scroll to **How to run locally** and click **Copy** on the first command.
+   Caption: Run commands come from the manifests; Copy takes only the command
+9. Scroll to **Guided reading path**.
+   Caption: Read these files first: the top of the rank, each with a reason
+10. Scroll to **First tasks**.
+    Caption: Up to three starter tasks, each scoped to a real file or folder
+
+**Not filmed:** the log line of the generation (`onboarding generation`, `llm_calls: 1`,
+`cost_usd`) — checked in the API log after recording (AC-27, AC-30).
+
+---
+
+## Video 5 — Onboarding Tour without the model: an honest skeleton
+
+**Status:** ✅ recorded 2026-12-06 · [05-onboarding-skeleton.mp4](../../demo/feat-l05-lab/05-onboarding-skeleton.mp4) · 13 s
+
+**Preconditions:** repository `MarinaKam/image-parser-lab` cloned; its index is `partial`
+with reason `no_files` (no JS/TS files, so no ranked files); its skeleton tour is already stored
+(first recording attempt, 2026-12-07).
+**Changes data:** step 2 — the skeleton tour of `image-parser-lab` is written again (one
+`onboarding` row); no model call, no cost.
+
+1. Open `/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/onboarding`.
+   Caption: This repository's index has no ranked files
+2. Click **Regenerate** in the header **(changes data)**.
+   Caption: Without ranked files the model is not called at all
+3. Wait for the banner **Facts only**.
+   Caption: The banner names the reason in words, with Regenerate
+4. Hover the subline (**no model call**).
+   Caption: No model call, so no cost — the page says so
+5. Collapse **Architecture overview**, then scroll to **First tasks**.
+   Caption: Facts are kept; tasks need the model, so the section says so
