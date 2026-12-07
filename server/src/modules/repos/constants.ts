@@ -2,8 +2,8 @@
  * F1 — repos module constants (extracted from routes.ts; no behaviour change).
  */
 
-/** JobRunner kind for the asynchronous `git clone` job. */
-export const CLONE_JOB_KIND = 'clone';
+/** JobRunner kind for the asynchronous `git clone` job (declared in _shared/job-kinds.ts). */
+export { CLONE_JOB_KIND } from '../_shared/job-kinds.js';
 
 /**
  * Spec 005, rule 12: the `trigger` of a clone job enqueued because a GitHub

@@ -14,16 +14,7 @@ export const RESYNC_JOB_KIND = 'repo-intel-resync';
 export const SUPPORTED_EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'] as const;
 
 /** [T1] Directories never walked. `.gitignore` is layered on top in T2 walk. */
-export const EXCLUDED_DIRS = [
-  'node_modules',
-  'dist',
-  'build',
-  'coverage',
-  '.next',
-  'out',
-  'vendor',
-  '.git',
-] as const;
+export { EXCLUDED_DIRS } from '../_shared/excluded-dirs.js';
 
 // --- Read-time limits -------------------------------------------------------
 /** [T1] Caller fan-out cap per changed symbol (ORDER BY rank DESC LIMIT N). */

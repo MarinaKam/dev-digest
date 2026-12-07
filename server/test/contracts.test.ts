@@ -13,6 +13,13 @@ import {
   EvalRun,
   MemoryItem,
   RunTrace,
+  PromptAssembly,
+  ContextDoc,
+  ProjectContextList,
+  ContextDocContent,
+  SaveContextDocInput,
+  SetContextAttachmentsInput,
+  AgentContextAttachments,
   RunStats,
   RunSummary,
   PrMeta,
@@ -205,6 +212,57 @@ describe('AI contracts parse fixtures', () => {
       log: [{ t: '00.00', kind: 'info', msg: 'started' }],
     });
     expect(trace.tool_calls).toHaveLength(1);
+    // Old traces carry neither new field.
+    expect(trace.specs_missing).toBeUndefined();
+    expect(trace.prompt_assembly.specs_tokens).toBeUndefined();
+  });
+
+  it('RunTrace accepts specs_tokens and specs_missing', () => {
+    const trace = RunTrace.parse({
+      config: { agent: 'Security Reviewer', version: 'v7', model: 'gpt-4.1', pr: 482, source: 'local' },
+      stats: { duration_ms: 1, tokens_in: 1, tokens_out: 1, findings: 0, grounding: '0/0 passed' },
+      prompt_assembly: { system: 's', user: 'u', specs: '## Project context', specs_tokens: 120 },
+      tool_calls: [],
+      raw_output: '{}',
+      memory_pulled: [],
+      specs_read: ['specs/a.md'],
+      specs_missing: ['specs/gone.md'],
+      log: [],
+    });
+    expect(trace.prompt_assembly.specs_tokens).toBe(120);
+    expect(trace.specs_missing).toEqual(['specs/gone.md']);
+    expect(PromptAssembly.safeParse({ system: 's', user: 'u', specs_tokens: null }).success).toBe(true);
+    expect(PromptAssembly.safeParse({ system: 's', user: 'u', specs_tokens: 1.5 }).success).toBe(false);
+  });
+});
+
+describe('project context contracts', () => {
+  const doc = { path: 'specs/a.md', kind: 'specs', size_bytes: 10, tokens: 3, used_by_agents: 0 };
+
+  it('parses a document, a list and a document with content', () => {
+    expect(ContextDoc.parse(doc)).toEqual(doc);
+    const list = { state: 'ok', globs: ['**/specs/**/*.md'], docs: [doc], limited: false, total_tokens: 3 };
+    expect(ProjectContextList.parse(list)).toEqual(list);
+    expect(ProjectContextList.safeParse({ ...list, state: 'broken' }).success).toBe(false);
+    expect(ContextDocContent.parse({ ...doc, content: '# a' }).content).toBe('# a');
+  });
+
+  it('rejects a bad kind and a negative count', () => {
+    expect(ContextDoc.safeParse({ ...doc, kind: 'notes' }).success).toBe(false);
+    expect(ContextDoc.safeParse({ ...doc, tokens: -1 }).success).toBe(false);
+  });
+
+  it('checks only the shape of the save and attachment inputs', () => {
+    expect(SaveContextDocInput.safeParse({ path: '../x', content: '' }).success).toBe(true);
+    expect(SaveContextDocInput.safeParse({ path: 'a.md' }).success).toBe(false);
+    expect(SetContextAttachmentsInput.safeParse({ paths: ['a', 'a'] }).success).toBe(true);
+    expect(SetContextAttachmentsInput.safeParse({ paths: 'a' }).success).toBe(false);
+  });
+
+  it('AgentContextAttachments carries the inherited paths', () => {
+    const value = { paths: ['specs/a.md'], inherited: [{ path: 'docs/b.md', skill: 'edge-case' }] };
+    expect(AgentContextAttachments.parse(value)).toEqual(value);
+    expect(AgentContextAttachments.safeParse({ paths: [] }).success).toBe(false);
   });
 });
 

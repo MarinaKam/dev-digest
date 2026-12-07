@@ -9,11 +9,12 @@
  * external URL loses its userinfo, query and fragment.
  */
 import type { IntentConfidence, IntentSource } from '@devdigest/shared';
+import { ONE_LINE_MAX_TEXT, oneLine } from '../_shared/one-line.js';
 import { redactSecrets } from '../_shared/redact.js';
 import { stripUrlCredentials } from '../_shared/repo-url.js';
 
 export const INTENT_LOG_MAX_SOURCES = 10;
-export const INTENT_LOG_MAX_TEXT = 200;
+export const INTENT_LOG_MAX_TEXT = ONE_LINE_MAX_TEXT;
 
 type LoggedSource = Pick<IntentSource, 'kind' | 'ref' | 'status' | 'reason'>;
 
@@ -38,12 +39,7 @@ export interface IntentTokenRecord {
   tokensOut: number;
 }
 
-/** One line: control characters and line breaks become a space, capped at `max`. */
-export function oneLine(text: string, max: number = INTENT_LOG_MAX_TEXT): string {
-  // \p{Cc} covers C0/C1 controls, CR and LF; \p{Zl} and \p{Zp} the Unicode line and paragraph separators.
-  const flat = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ').replace(/ {2,}/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-}
+export { oneLine };
 
 /** A reference safe to print: no URL userinfo, query or fragment, one line, capped. */
 export function safeRef(source: Pick<IntentSource, 'kind' | 'ref'>): string {

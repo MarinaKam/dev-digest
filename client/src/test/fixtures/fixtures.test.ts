@@ -1,11 +1,17 @@
 import { describe, it, expect } from "vitest";
-import { AgentSkillLink, type BlastCaller, BlastRadius, Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace, Skill } from "@devdigest/shared";
+import { AgentContextAttachments, AgentSkillLink, type BlastCaller, BlastRadius, ContextDoc, ContextDocContent, ProjectContextList, Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace, Skill } from "@devdigest/shared";
 import { makeRepo, makeRepoAccessProblem } from "./repos";
 import { makePull } from "./pulls";
 import { makeRun, makeRunTrace } from "./runs";
 import { makeAgentSkillLink, makeSkill } from "./skills";
 import { makeRepoAccessRefusal } from "./api-errors";
 import { makeBlast, makeCaller } from "./blast";
+import {
+  makeAgentContextAttachments,
+  makeContextDoc,
+  makeContextDocContent,
+  makeProjectContextList,
+} from "./context";
 
 // Bypasses the factories' types, as a stale fixture or a spread would.
 const loose = <T,>(value: Record<string, unknown>) => value as unknown as Partial<T>;
@@ -20,6 +26,10 @@ describe("fixture factories", () => {
     ["makeSkill", () => makeSkill(), Skill],
     ["makeAgentSkillLink", () => makeAgentSkillLink(), AgentSkillLink],
     ["makeBlast", () => makeBlast(), BlastRadius],
+    ["makeContextDoc", () => makeContextDoc(), ContextDoc],
+    ["makeProjectContextList", () => makeProjectContextList(), ProjectContextList],
+    ["makeContextDocContent", () => makeContextDocContent(), ContextDocContent],
+    ["makeAgentContextAttachments", () => makeAgentContextAttachments(), AgentContextAttachments],
   ] as const)("%s builds a value its contract accepts as is", (_name, make, schema) => {
     const value = make();
     expect(schema.strict().parse(value)).toEqual(value);
@@ -60,5 +70,14 @@ describe("fixture factories", () => {
     expect(makeBlast({ degraded: true, reason: "no_data" }).reason).toBe("no_data");
     expect(() => makeCaller(loose<BlastCaller>({ crons: undefined }))).toThrow(/crons/);
     expect(() => makeBlast(loose<BlastRadius>({ reason: "stale" }))).toThrow(/reason/);
+  });
+
+  it("sums the list tokens and rejects a document field the API does not send", () => {
+    const list = makeProjectContextList();
+    expect(list.total_tokens).toBe(list.docs.reduce((sum, d) => sum + d.tokens, 0));
+    expect(makeProjectContextList({ state: "clone_missing", docs: [] }).total_tokens).toBe(0);
+    expect(() => makeContextDoc(loose<ContextDoc>({ kind: "notes" }))).toThrow(/kind/);
+    expect(() => makeContextDoc(loose<ContextDoc>({ tokens: -1 }))).toThrow(/tokens/);
+    expect(() => makeContextDoc(loose<ContextDoc>({ usedByAgents: 1 }))).toThrow(/usedByAgents/);
   });
 });

@@ -22,6 +22,13 @@ export class NotFoundError extends AppError {
   }
 }
 
+/** A request that is well-formed but breaks a business rule (e.g. a path rule): 400, not the 422 of schema validation. */
+export class BadRequestError extends AppError {
+  constructor(message = 'Bad request', details?: unknown) {
+    super('bad_request', message, 400, details);
+  }
+}
+
 export class ValidationError extends AppError {
   constructor(message = 'Validation failed', details?: unknown) {
     super('validation_error', message, 422, details);

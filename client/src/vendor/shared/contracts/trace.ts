@@ -44,7 +44,10 @@ export const PromptAssembly = z.object({
   /** Each included skill with the version sent in this run, in prompt order. */
   skills_used: z.array(z.object({ name: z.string(), version: z.number().int() })).nullish(),
   memory: z.string().nullish(),
+  /** The exact `## Project context` section body sent in the prompt; null when none. */
   specs: z.string().nullish(),
+  /** Tokens of the project-context section, counted by the server's tokenizer; null when none. */
+  specs_tokens: z.number().int().nullish(),
   /** Callers-of-changed-symbols digest (T1.3); null when absent. */
   callers: z.string().nullish(),
   /** Repo skeleton / map (T3); null when absent. Enables per-slot token
@@ -91,7 +94,10 @@ export const RunTrace = z.object({
   tool_calls: z.array(ToolCall),
   raw_output: z.string(),
   memory_pulled: z.array(MemoryPulled),
+  /** Repo-relative paths of the project-context documents sent, in prompt order. */
   specs_read: z.array(z.string()),
+  /** Attached paths skipped as missing or unreadable; absent on old traces and when nothing was skipped. */
+  specs_missing: z.array(z.string()).optional(),
   log: z.array(RunLogLine),
 });
 export type RunTrace = z.infer<typeof RunTrace>;
