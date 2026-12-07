@@ -43,7 +43,7 @@ describe("FileCard target", () => {
       backgroundImage: "linear-gradient(var(--accent-bg), var(--accent-bg))",
     });
     expect(row).toHaveStyle({ backgroundColor: "var(--code-add)" });
-    expect(container.firstElementChild).toHaveStyle({ boxShadow: "0 0 0 1px var(--accent), 0 0 0 4px var(--accent-bg)" });
+    expect(container.firstElementChild).toHaveStyle({ boxShadow: "0 0 0 2px var(--accent), 0 0 0 5px var(--accent-bg)" });
   });
 
   it("an early target line scrolls the card itself (header stays visible)", () => {
@@ -90,7 +90,7 @@ describe("FileCard target", () => {
     expect(container.querySelector("[data-target-line]")).toBeNull();
     expect(container.firstElementChild).not.toHaveAttribute("data-target");
     expect(container.firstElementChild).not.toHaveStyle({ borderColor: "var(--accent)" });
-    expect(container.firstElementChild).not.toHaveStyle({ boxShadow: "0 0 0 1px var(--accent), 0 0 0 4px var(--accent-bg)" });
+    expect(container.firstElementChild).not.toHaveStyle({ boxShadow: "0 0 0 2px var(--accent), 0 0 0 5px var(--accent-bg)" });
     expect(container.querySelector("[style*='inset 3px']")).toBeNull();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(scrollIntoView).not.toHaveBeenCalled();

@@ -11,6 +11,9 @@ export const BRIEF_RISKS_MAX = 6;
 export const BRIEF_FOCUS_MAX = 6;
 export const BRIEF_SUMMARY_MAX = 600;
 
+/** Values the model is asked to use for `risks[].kind` (the contract stays `z.string()`; the client falls back for unknown kinds). */
+export const BRIEF_RISK_KINDS = ['security', 'deps', 'perf', 'db_migration', 'breaking_api', 'other'] as const;
+
 /** AC-44: changed line ranges listed per PR file in the model input (the largest ones are kept). */
 export const BRIEF_RANGES_MAX = 8;
 

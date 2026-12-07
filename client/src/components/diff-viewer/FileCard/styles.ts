@@ -10,7 +10,7 @@ export const fc = {
   scrollTarget: {
     scrollMarginTop: "calc(var(--pr-header-h, 0px) + var(--diff-group-h, 0px) + 8px)",
     borderColor: "var(--accent)",
-    boxShadow: "0 0 0 1px var(--accent), 0 0 0 4px var(--accent-bg)",
+    boxShadow: "0 0 0 2px var(--accent), 0 0 0 5px var(--accent-bg)",
   } satisfies CSSProperties,
   note: {
     padding: "8px 12px",

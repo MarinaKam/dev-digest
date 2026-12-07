@@ -1,5 +1,6 @@
 import type { ChatMessage, Intent } from '@devdigest/shared';
 import { wrapUntrusted } from '@devdigest/reviewer-core';
+import { BRIEF_RISK_KINDS } from './constants.js';
 import type { BriefFacts, BriefFile } from './types.js';
 
 /** Trusted rules of the one brief call. Everything from the PR goes into untrusted blocks of the user message. */
@@ -11,6 +12,7 @@ export const BRIEF_SYSTEM = [
   'Return JSON with these fields:',
   '- summary: what the PR does and why, plain text, at most 600 characters.',
   '- risks: up to 6 items {kind, title, explanation, severity: high|medium|low, file_refs}. file_refs entries are "path", "path:line" or "path:start-end".',
+  `- risks[].kind: exactly one of ${BRIEF_RISK_KINDS.join(' | ')}.`,
   '- review_focus: up to 6 items {file, line, reason}: where the reviewer should look first.',
   'Use only paths from the file list or the blast radius lists. Never invent a path.',
   'Each PR file lists its changed line ranges ("lines a-b"). For review_focus.line and for the :start or :start-end of a PR file in file_refs, use a line inside the listed changed ranges.',

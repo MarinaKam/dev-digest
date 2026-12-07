@@ -20,8 +20,7 @@ export function RiskItem({ risk, onOpenFile }: RiskItemProps) {
   const [missingRef, setMissingRef] = useState<string | null>(null);
   const [hover, setHover] = useState(false);
   const panelId = useId();
-  const KindIcon = Icon[kindIcon(risk.kind)];
-  const Chevron = open ? Icon.ChevronDown : Icon.ChevronRight;
+  const KindIcon = Icon[kindIcon(risk.kind, risk.title)];
 
   const openRef = (ref: string) => {
     const { path, start } = parseRef(ref);
@@ -35,14 +34,17 @@ export function RiskItem({ risk, onOpenFile }: RiskItemProps) {
   };
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the chevron button is the keyboard and AT control
-    <li style={s.item(hover)} onClick={toggleRow} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div style={s.head}>
-        <span style={s.icon(SEVERITY_COLOR[risk.severity])} data-severity={risk.severity}>
-          <KindIcon size={16} aria-hidden />
-        </span>
+    <li style={s.item}>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the chevron button is the keyboard and AT control */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: mouse convenience only, see toggleRow */}
+      <div style={s.box(hover)} onClick={toggleRow} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
         <div style={s.body}>
-          <span style={s.title}>{risk.title}</span>
+          <span style={s.titleLine}>
+            <span style={s.icon(SEVERITY_COLOR[risk.severity])} data-severity={risk.severity} data-icon={kindIcon(risk.kind, risk.title)}>
+              <KindIcon size={14} aria-hidden />
+            </span>
+            <span style={s.title}>{risk.title}</span>
+          </span>
           {risk.file_refs.length > 0 && (
             <div style={s.refs}>
               {risk.file_refs.map((ref) => (
@@ -68,7 +70,7 @@ export function RiskItem({ risk, onOpenFile }: RiskItemProps) {
             setOpen(!open);
           }}
         >
-          <Chevron size={16} aria-hidden />
+          <Icon.ChevronDown size={16} aria-hidden />
         </button>
       </div>
       {open && (

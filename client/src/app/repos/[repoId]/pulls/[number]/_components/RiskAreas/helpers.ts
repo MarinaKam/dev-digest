@@ -23,19 +23,35 @@ export function parseRef(ref: string): FileRef {
 export const SEVERITY_COLOR: Record<RiskSeverity, string> = {
   high: "var(--crit)",
   medium: "var(--warn)",
-  low: "var(--text-muted)",
+  low: "var(--info)",
 };
 
-const KIND_ICON: Record<string, IconName> = {
+/** Icons of the kinds the brief model is asked to use (course design: RISK_ICON). */
+const KIND_ICONS: Readonly<Record<string, IconName>> = {
   security: "Shield",
-  performance: "Gauge",
-  behavior: "Zap",
-  bug: "Bug",
-  test: "FlaskConical",
-  data: "Database",
+  deps: "Boxes",
+  perf: "Zap",
+  db_migration: "Database",
+  breaking_api: "AlertOctagon",
 };
 
-/** Icon of a risk kind; an unknown kind gets the generic warning icon. */
-export function kindIcon(kind: string): IconName {
-  return KIND_ICON[kind.toLowerCase()] ?? "AlertTriangle";
+// Fallback for free-text kinds of older briefs. First match wins.
+const KIND_RULES: ReadonlyArray<readonly [RegExp, IconName]> = [
+  [/security|auth|secret|permission|token|injection/, "Shield"],
+  [/dependency|dependencies|package|library|ioredis|npm|pip/, "Boxes"],
+  [/performance|latency|round-trip|n\+1|query|slow/, "Zap"],
+  [/data|migration|schema|database/, "Database"],
+  [/api|contract|endpoint|interface|compat|breaking/, "AlertOctagon"],
+  [/test|coverage/, "FlaskConical"],
+  [/doc|documentation|readme/, "FileText"],
+  [/config|setting|env/, "Settings"],
+  [/regression|behavior|behaviour|logic|bug/, "Bug"],
+];
+
+/** Icon of a risk, by keywords in its free-text kind and title; no match gets the generic warning icon. */
+export function kindIcon(kind: string, title: string): IconName {
+  const exact = KIND_ICONS[kind.trim().toLowerCase()];
+  if (exact) return exact;
+  const text =`${kind} ${title}`.toLowerCase();
+  return KIND_RULES.find(([pattern]) => pattern.test(text))?.[1] ?? "AlertTriangle";
 }

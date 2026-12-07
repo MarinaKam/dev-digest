@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildBriefFacts, changedRanges, type BriefInput } from '../src/modules/brief/helpers.js';
+import { BRIEF_RISK_KINDS } from '../src/modules/brief/constants.js';
 import { BRIEF_SYSTEM, buildBriefMessages } from '../src/modules/brief/prompt.js';
 
 const PATCH =
@@ -61,6 +62,12 @@ describe('buildBriefMessages', () => {
     expect(system?.content).toBe(BRIEF_SYSTEM);
     expect(system?.content).toContain('Answer in English regardless of the language of the PR text');
     expect(system?.content).toContain('Use only paths from the file list');
+  });
+
+  it('the system message lists every risk kind', () => {
+    const [system] = buildBriefMessages(buildBriefFacts(input(PATCH)).facts);
+    for (const kind of BRIEF_RISK_KINDS) expect(system?.content).toContain(kind);
+    expect(system?.content).toContain(BRIEF_RISK_KINDS.join(' | '));
   });
 
   it('wraps every untrusted text and neutralises a forged closing tag', () => {

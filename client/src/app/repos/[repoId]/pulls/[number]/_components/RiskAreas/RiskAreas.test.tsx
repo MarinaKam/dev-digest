@@ -50,9 +50,24 @@ describe("RiskAreas", () => {
     expect(screen.getByRole("button", { name: "Secret in config" })).toBeInTheDocument();
     expect(container.querySelector('[data-severity="high"]')).toHaveStyle({ color: "var(--crit)" });
     expect(container.querySelector('[data-severity="medium"]')).toHaveStyle({ color: "var(--warn)" });
-    expect(container.querySelector('[data-severity="low"]')).toHaveStyle({ color: "var(--text-muted)" });
+    expect(container.querySelector('[data-severity="low"]')).toHaveStyle({ color: "var(--info)" });
     expect(screen.getByText("Secret in config")).toBeInTheDocument();
     for (const ref of RISKS.flatMap((risk) => risk.file_refs)) expect(screen.getByRole("button", { name: ref })).toBeInTheDocument();
+  });
+
+  it("icon follows the kind/title keywords; the chevron is its own button", () => {
+    const risks: Risk[] = [
+      { kind: "security", title: "Secret in config", explanation: "x", severity: "high", file_refs: [] },
+      { kind: "dependency", title: "New ioredis", explanation: "x", severity: "low", file_refs: [] },
+      { kind: "performance", title: "Extra round-trip", explanation: "x", severity: "medium", file_refs: [] },
+      { kind: "weird", title: "Odd one", explanation: "x", severity: "low", file_refs: [] },
+    ];
+    const { container } = show(risks);
+    const icons = [...container.querySelectorAll("[data-icon]")].map((el) => el.getAttribute("data-icon"));
+    expect(icons).toEqual(["Shield", "Boxes", "Zap", "AlertTriangle"]);
+    const chevron = screen.getByRole("button", { name: "Odd one" });
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+    expect(chevron.closest("li")?.querySelector("[data-icon]")?.contains(chevron)).toBe(false);
   });
 
   it("the chevron button toggles aria-expanded and the explanation", () => {
