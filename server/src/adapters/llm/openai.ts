@@ -88,6 +88,10 @@ export class OpenAIProvider implements LLMProvider {
   async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     const jsonSchema = toJsonSchema(req.schema, req.schemaName);
     const maxRetries = req.maxRetries ?? 2;
+    // 0 = one transport attempt; unset keeps withRetry's default.
+    // The SDK's own retries would hide extra requests behind the one allowed.
+    const sdkOptions = req.transportRetries === undefined ? undefined : { maxRetries: 0 };
+    const retryOptions = req.transportRetries === undefined ? {} : { retries: req.transportRetries };
     const messages = [...req.messages];
     let tokensIn = 0;
     let tokensOut = 0;
@@ -104,9 +108,10 @@ export class OpenAIProvider implements LLMProvider {
               type: 'json_schema',
               json_schema: { name: req.schemaName, schema: jsonSchema.schema, strict: true },
             },
-          }),
+          }, sdkOptions),
           req.timeoutMs ?? DEFAULT_TIMEOUT,
         ),
+        retryOptions,
       );
       lastRaw = res.choices?.[0]?.message?.content ?? '';
       tokensIn += res.usage?.prompt_tokens ?? 0;

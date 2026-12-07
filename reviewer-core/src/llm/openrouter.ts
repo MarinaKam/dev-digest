@@ -106,6 +106,16 @@ export class OpenRouterProvider implements LLMProvider {
   async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     const jsonSchema = toJsonSchema(req.schema, req.schemaName);
     const maxRetries = req.maxRetries ?? 2;
+    // A per-call transport override; unset keeps the constructor default.
+    const maxAttempts =
+      req.transportRetries === undefined
+        ? this.maxAttempts
+        : checkedOption(
+            'transportRetries',
+            req.transportRetries,
+            Number.isInteger(req.transportRetries) && req.transportRetries >= 0,
+            'an integer >= 0',
+          ) + 1;
     const messages = [...req.messages];
     let tokensIn = 0;
     let tokensOut = 0;
@@ -135,7 +145,7 @@ export class OpenRouterProvider implements LLMProvider {
         (signal) => this.client.chat.completions.create(body, { signal }),
         {
           attemptTimeoutMs: this.attemptTimeoutMs,
-          maxAttempts: this.maxAttempts,
+          maxAttempts,
           backoffMs: this.retryBackoffMs,
           ...(req.signal ? { budget: req.signal } : {}),
           ...(req.onAttempt ? { onAttempt: req.onAttempt } : {}),

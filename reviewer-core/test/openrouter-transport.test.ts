@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { MockGitClient } from '../../server/src/adapters/mocks.js';
 import type { LlmAttempt } from '@devdigest/shared';
 import { withAttempts } from '../src/llm/attempts.js';
@@ -383,5 +384,41 @@ describe('OpenRouterProvider options', () => {
     expect(
       () => new OpenRouterProvider('test-key', { maxRetries: 0, attemptTimeoutMs: 1, retryBackoffMs: 0 }),
     ).not.toThrow();
+  });
+});
+
+describe('OpenRouterProvider transportRetries', () => {
+  const request = (extra: { transportRetries?: number; onAttempt?: (a: LlmAttempt) => void }) => ({
+    model: 'deepseek/deepseek-v4-flash',
+    messages: [{ role: 'user' as const, content: 'hi' }],
+    schema: z.object({ verdict: z.string() }).passthrough(),
+    schemaName: 'review',
+    ...extra,
+  });
+
+  it('transportRetries 0 → one attempt, onAttempt willRetry false', async () => {
+    await start([{ kind: 'status', status: 503 }, { kind: 'ok' }]);
+    const attempts: LlmAttempt[] = [];
+
+    await expect(
+      provider().completeStructured(request({ transportRetries: 0, onAttempt: (a) => attempts.push(a) })),
+    ).rejects.toThrow();
+
+    expect(fake.requests).toHaveLength(1);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ maxAttempts: 1, willRetry: false });
+  });
+
+  it('unset → the constructor default still retries', async () => {
+    await start([{ kind: 'status', status: 503 }, { kind: 'ok' }]);
+
+    await provider().completeStructured(request({}));
+
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it('rejects an invalid transportRetries', async () => {
+    await start([]);
+    await expect(provider().completeStructured(request({ transportRetries: -1 }))).rejects.toThrow(RangeError);
   });
 });

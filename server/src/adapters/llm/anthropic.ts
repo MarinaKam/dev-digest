@@ -90,6 +90,10 @@ export class AnthropicProvider implements LLMProvider {
     const jsonSchema = toJsonSchema(req.schema, req.schemaName);
     const toolName = req.schemaName.replace(/[^a-zA-Z0-9_-]/g, '_');
     const maxRetries = req.maxRetries ?? 2;
+    // 0 = one transport attempt; unset keeps withRetry's default.
+    // The SDK's own retries would hide extra requests behind the one allowed.
+    const sdkOptions = req.transportRetries === undefined ? undefined : { maxRetries: 0 };
+    const retryOptions = req.transportRetries === undefined ? {} : { retries: req.transportRetries };
     const { system, rest } = splitSystem(req.messages);
     const messages: Anthropic.MessageParam[] = [...rest];
     let tokensIn = 0;
@@ -113,9 +117,10 @@ export class AnthropicProvider implements LLMProvider {
               },
             ],
             tool_choice: { type: 'tool', name: toolName },
-          }),
+          }, sdkOptions),
           req.timeoutMs ?? DEFAULT_TIMEOUT,
         ),
+        retryOptions,
       );
       tokensIn += res.usage.input_tokens;
       tokensOut += res.usage.output_tokens;
