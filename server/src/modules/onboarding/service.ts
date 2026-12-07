@@ -13,6 +13,7 @@ import {
   LLM_TEMPERATURE,
   LLM_TIMEOUT_MS,
   ONBOARDING_FEATURE_ID,
+  LLM_REASONING,
   OUTPUT_MAX_TOKENS,
   PROVIDER_KEY,
 } from './constants.js';
@@ -185,6 +186,7 @@ export class OnboardingService {
         schemaName: 'OnboardingNarrative',
         messages,
         temperature: LLM_TEMPERATURE,
+        reasoning: LLM_REASONING,
         maxTokens: OUTPUT_MAX_TOKENS,
         timeoutMs: LLM_TIMEOUT_MS,
         maxRetries: 0,
@@ -203,6 +205,7 @@ export class OnboardingService {
         tokensIn: answer.tokensIn,
         tokensOut: answer.tokensOut,
         costUsd: answer.costUsd ?? null,
+        reasoningTokens: answer.reasoningTokens ?? null,
       };
     } catch (err) {
       return {
@@ -255,6 +258,7 @@ function skeletonOutcome(
     tokensIn: null,
     tokensOut: null,
     costUsd: null,
+    reasoningTokens: null,
     inputTokensEstimate: null,
   };
 }

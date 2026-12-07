@@ -59,4 +59,31 @@ describe("ArchitectureSection", () => {
     renderSection({ ...sectionOf(), body: "", diagram: null, facts: [] });
     expect(screen.getByText("No stack or folder facts were found in the index")).toBeInTheDocument();
   });
+
+  it("treats facts with empty values as missing, without bare labels (AC-22)", () => {
+    renderSection({
+      ...sectionOf(),
+      body: "",
+      diagram: null,
+      facts: [
+        { label: "languages", value: "" },
+        { label: "folders", value: "  " },
+      ],
+    });
+    expect(screen.queryByText("Languages")).toBeNull();
+    expect(screen.queryByText("Folders")).toBeNull();
+    expect(screen.getByText("No stack or folder facts were found in the index")).toBeInTheDocument();
+  });
+
+  it("hides an empty fact row and keeps the filled ones", () => {
+    renderSection({
+      ...sectionOf(),
+      facts: [
+        { label: "languages", value: "TypeScript (3)" },
+        { label: "folders", value: "" },
+      ],
+    });
+    expect(screen.getByText("TypeScript (3)")).toBeInTheDocument();
+    expect(screen.queryByText("Folders")).toBeNull();
+  });
 });

@@ -180,7 +180,7 @@ function setup(opts: {
   const state = { upserts: 0 };
   const container = {
     reviewRepo: {
-      getPull: async () => ({ id: pull.id }),
+      getPull: async () => pull,
       getRepo: async () => repo,
       getIntent: async () => opts.stored ?? null,
       upsertIntent: async () => {
@@ -190,7 +190,7 @@ function setup(opts: {
     featureModelOverride: opts.override ?? (async () => undefined),
     tokenizer: { count: (text: string) => Math.ceil(text.length / 4) },
     llm: async () => llm,
-    git: { readFile: async () => `${SOURCE_MARKER} body of the spec` },
+    git: { readFile: async () => `${SOURCE_MARKER} body of the spec`, diff: async () => diff },
   } as unknown as Container;
   const logs: Logged[] = [];
   const runLog = { info: (msg: string, data?: unknown) => void logs.push({ msg, data }) };
@@ -272,6 +272,23 @@ describe('IntentService.ensureForRun run log', () => {
     expectNoLeak(s.logs);
   });
 
+  it('fresh classification: turns reasoning off and logs the reasoning tokens in the record', async () => {
+    // Catches: the classifier paying for hidden reasoning, or its spend going unmeasured.
+    const llm = new MockLLMProvider('openai', { structured: intentFixture, reasoningTokens: 40 });
+    const s = setup({ llm });
+    await s.service.ensureForRun('ws', pull, repo, diff, s.runLog, 'run-1');
+    const req = llm.calls[0]?.req as { reasoning?: unknown } | undefined;
+    expect(req?.reasoning).toEqual({ effort: 'none' });
+    expect(s.logs[1]?.data).toMatchObject({ reasoningTokens: 40 });
+  });
+
+  it('fresh classification: the record holds null reasoning tokens when the provider reports none', async () => {
+    const s = setup({});
+    await s.service.ensureForRun('ws', pull, repo, diff, s.runLog, 'run-1');
+    const record = s.logs[1]?.data as Record<string, unknown> | undefined;
+    expect(record?.reasoningTokens).toBeNull();
+  });
+
   it('fresh classification: shows the provider-reported model when it differs from the choice', async () => {
     // Catches: hiding a provider that answered with another model than asked.
     const llm = new MockLLMProvider('openai', { structured: intentFixture });
@@ -317,6 +334,45 @@ describe('IntentService.ensureForRun run log', () => {
     expectNoLeak(s.logs);
   });
 
+  it('failure after a paid schema failure: the log line and its data carry the usage', async () => {
+    // Catches: a paid call that failed the schema being logged as free.
+    const llm = new MockLLMProvider('openai', { structured: intentFixture });
+    llm.completeStructured = async () => {
+      throw Object.assign(new Error('schema never validated'), {
+        code: 'structured_output_invalid',
+        tokensIn: 1200,
+        tokensOut: 80,
+        costUsd: 0.0042,
+        attempts: 3,
+      });
+    };
+    const s = setup({ llm, override: async () => ({ provider: 'openai', model: 'gpt-4.1-mini' }) });
+    const result = await s.service.ensureForRun('ws', pull, repo, diff, s.runLog, 'run-1');
+    expect(result).toBeUndefined();
+    expect(s.logs).toHaveLength(1);
+    expect(s.logs[0]?.msg).toBe(
+      'Intent unavailable — model openai/gpt-4.1-mini; reason: The intent model call failed (openai/gpt-4.1-mini): schema never validated; billed 1200 in / 80 out, cost $0.0042',
+    );
+    expect(s.logs[0]?.data).toEqual({ tokensIn: 1200, tokensOut: 80, costUsd: 0.0042 });
+    expectNoLeak(s.logs);
+  });
+
+  it('failure after a paid schema failure without a price says the cost is unknown', async () => {
+    const llm = new MockLLMProvider('openai', { structured: intentFixture });
+    llm.completeStructured = async () => {
+      throw Object.assign(new Error('bad'), {
+        code: 'structured_output_invalid',
+        tokensIn: 5,
+        tokensOut: 1,
+        costUsd: null,
+      });
+    };
+    const s = setup({ llm, override: async () => ({ provider: 'openai', model: 'gpt-4.1-mini' }) });
+    await s.service.ensureForRun('ws', pull, repo, diff, s.runLog, 'run-1');
+    expect(s.logs[0]?.msg).toContain('billed 5 in / 1 out, cost unknown');
+    expect(s.logs[0]?.data).toEqual({ tokensIn: 5, tokensOut: 1, costUsd: null });
+  });
+
   it('failure: a provider error that echoes a key or token never reaches the log', async () => {
     // Catches: the provider error reason logged with only oneLine, no redaction.
     const llm = new MockLLMProvider('openai', { structured: intentFixture });
@@ -348,5 +404,27 @@ describe('IntentService.ensureForRun run log', () => {
     expect(s.logs.map((l) => l.msg)).toEqual([
       'Intent unavailable — model not resolved; reason: settings unavailable',
     ]);
+  });
+});
+
+describe('IntentService.get failure log', () => {
+  it('logs the usage of a paid schema failure on the server logger', async () => {
+    // Catches: the route path (no run log) dropping the usage of a schema failure.
+    const llm = new MockLLMProvider('openai', { structured: intentFixture });
+    llm.completeStructured = async () => {
+      throw Object.assign(new Error('bad'), {
+        code: 'structured_output_invalid',
+        tokensIn: 9,
+        tokensOut: 2,
+        costUsd: 0.01,
+      });
+    };
+    const s = setup({ llm });
+    const records: { obj: Record<string, unknown>; msg?: string }[] = [];
+    const sink = (obj: unknown, msg?: string) => void records.push({ obj: obj as Record<string, unknown>, msg });
+    const log = { info: sink, warn: sink, error: sink, debug: sink };
+    await expect(s.service.get('ws', pull.id, log, 'req-1')).rejects.toThrow('The intent model call failed');
+    const failed = records.find((r) => r.msg === 'intent: failed');
+    expect(failed?.obj).toMatchObject({ correlationId: 'req-1', tokensIn: 9, tokensOut: 2, costUsd: 0.01 });
   });
 });

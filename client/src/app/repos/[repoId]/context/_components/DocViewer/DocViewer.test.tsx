@@ -146,5 +146,7 @@ describe("DocViewer", () => {
       "# My unsaved text",
     );
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    // The editor stays open: its Cancel button is still there to leave it.
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 });

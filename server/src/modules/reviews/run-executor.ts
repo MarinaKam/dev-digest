@@ -20,7 +20,7 @@ import type {
   ReviewedRepo,
 } from './types.js';
 import { REVIEW_STRATEGY } from './constants.js';
-import { supersededRunEnd, taskLine } from './helpers.js';
+import { supersededRunEnd, taskLine, usageOfFailure } from './helpers.js';
 import { stat } from 'node:fs/promises';
 import { readCloneDocStrict } from '../../platform/clone-docs.js';
 import { loadProjectContext } from './project-context.js';
@@ -330,8 +330,10 @@ export class ReviewRunExecutor {
       );
       // null = the price is unknown; 0 = a free model. Keep them apart (`??`).
       const costUsd = outcome.costUsd ?? null;
+      // Same rule for reasoning tokens: null = the provider never reported them.
+      const reasoningTokens = outcome.reasoningTokens ?? null;
       runLog.info(
-        `usage: in=${tokensIn} out=${tokensOut} cost=${costUsd == null ? 'unknown' : `$${costUsd}`}`,
+        `usage: in=${tokensIn} out=${tokensOut} cost=${costUsd == null ? 'unknown' : `$${costUsd}`} reasoning=${reasoningTokens ?? 'unknown'}`,
       );
 
       const keptFindings = outcome.review.findings;
@@ -456,19 +458,22 @@ export class ReviewRunExecutor {
       const status = cancelled ? 'cancelled' : 'failed';
       const msg = cancelled ? 'Cancelled by user' : redactSecrets((err as Error).message);
       runLog.error(cancelled ? 'Run cancelled by user' : `Run failed: ${msg}`);
+      // Model calls already paid for (answered chunks, a schema-failed call).
+      const usage = usageOfFailure(err);
       await this.repo
         .completeAgentRun(runId, {
           status,
           durationMs: Date.now() - start,
-          tokensIn: 0,
-          tokensOut: 0,
+          tokensIn: usage?.tokensIn ?? 0,
+          tokensOut: usage?.tokensOut ?? 0,
+          costUsd: usage?.costUsd ?? null,
           findingsCount: 0,
           grounding: '0/0 passed',
           error: msg,
         })
         .catch(() => undefined);
       await this.repo
-        .saveRunTrace(runId, this.traceFromBuffer(runId, pull, agent, '0/0 passed', Date.now() - start))
+        .saveRunTrace(runId, this.traceFromBuffer(runId, pull, agent, '0/0 passed', Date.now() - start, usage))
         .catch(() => undefined);
       this.container.runBus.complete(runId);
       throw err;
@@ -657,6 +662,7 @@ export class ReviewRunExecutor {
     agent: ReviewAgent,
     grounding: string,
     durationMs = 0,
+    usage: { tokensIn: number; tokensOut: number; costUsd: number | null } | null = null,
   ): RunTrace {
     return {
       config: {
@@ -667,7 +673,14 @@ export class ReviewRunExecutor {
         pr: pull.number,
         source: 'local',
       },
-      stats: { duration_ms: durationMs, tokens_in: 0, tokens_out: 0, cost_usd: null, findings: 0, grounding },
+      stats: {
+        duration_ms: durationMs,
+        tokens_in: usage?.tokensIn ?? 0,
+        tokens_out: usage?.tokensOut ?? 0,
+        cost_usd: usage?.costUsd ?? null,
+        findings: 0,
+        grounding,
+      },
       prompt_assembly: { system: agent.systemPrompt, skills: null, memory: null, specs: null, user: '' },
       tool_calls: [],
       raw_output: '',

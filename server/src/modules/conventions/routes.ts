@@ -33,7 +33,7 @@ export default async function conventionsRoutes(appBase: FastifyInstance) {
     { schema: { params: IdParams, body: ExtractConventionsRequest.optional() } },
     async (req) => {
       const { workspaceId } = await getContext(app.container, req);
-      return service.extract(workspaceId, req.params.id, req.body?.sampling);
+      return service.extract(workspaceId, req.params.id, req.body?.sampling, req.log);
     },
   );
 

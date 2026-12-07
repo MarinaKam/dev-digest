@@ -156,6 +156,8 @@ export interface ReviewOutcome {
   tokensIn: number;
   tokensOut: number;
   costUsd: number | null;
+  /** Reasoning tokens (inside `tokensOut`); null when any call did not report them. */
+  reasoningTokens: number | null;
   /** Joined raw model outputs (for the run trace). */
   raw: string;
 }
@@ -201,6 +203,36 @@ async function withCallBudget<R>(
   }
 }
 
+/**
+ * Put the usage already paid for onto an error leaving the run, keeping the
+ * error object itself (message, code, class) untouched so a cancellation is
+ * still recognised by its type. The failed call's own usage is added when the
+ * error carries it (a `structured_output_invalid` failure, duck-typed so the
+ * vendored copies of the class need no `instanceof`). Nothing is added when no
+ * usage is known.
+ */
+function withUsage(
+  err: unknown,
+  sofar: { tokensIn: number; tokensOut: number; costUsd: number | null },
+): unknown {
+  if (typeof err !== 'object' || err === null) return err;
+  const e = err as { code?: unknown; tokensIn?: unknown; tokensOut?: unknown; costUsd?: unknown };
+  const failed =
+    e.code === 'structured_output_invalid' && typeof e.tokensIn === 'number' && typeof e.tokensOut === 'number'
+      ? { tokensIn: e.tokensIn, tokensOut: e.tokensOut, costUsd: typeof e.costUsd === 'number' ? e.costUsd : null }
+      : null;
+  const usage = failed
+    ? {
+        tokensIn: sofar.tokensIn + failed.tokensIn,
+        tokensOut: sofar.tokensOut + failed.tokensOut,
+        costUsd: sofar.costUsd == null || failed.costUsd == null ? null : sofar.costUsd + failed.costUsd,
+      }
+    : sofar;
+  if (!failed && sofar.tokensIn === 0 && sofar.tokensOut === 0) return err;
+  (err as { usage?: unknown }).usage = usage;
+  return err;
+}
+
 export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutcome> {
   const budgetMs = input.budgetMs ?? DEFAULT_CALL_BUDGET_MS;
   const threshold = input.mapThresholdLines ?? DEFAULT_MAP_THRESHOLD_LINES;
@@ -240,46 +272,53 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
   let tokensIn = 0;
   let tokensOut = 0;
   let costUsd: number | null = 0;
+  let reasoningTokens: number | null = 0;
   const raws: string[] = [];
 
-  for (const [index, chunk] of chunks.entries()) {
-    // Cancellation checkpoint — stop before the next (expensive) LLM call.
-    input.checkCancelled?.();
-    // 'map:' prefix only for the map-reduce path (one call per file). In
-    // single-pass there is exactly one chunk (the whole diff) — don't mislabel it.
-    emit(
-      'tool',
-      mode === 'map-reduce' ? `map: reviewing ${chunk.label}` : `Reviewing ${chunk.label} in one pass`,
-      { file: chunk.label },
-    );
-    const a = assemblePrompt({ ...promptParts, diff: chunk.diffText }, input.measure);
-    if (mode === 'single-pass') assembly = a.assembly;
-    input.onPromptAssembled?.({
-      chunk: chunk.label,
-      index,
-      total: chunks.length,
-      mode,
-      sections: a.sections,
-    });
-    const res = await withCallBudget(budgetMs, chunk.label, (signal) =>
-      input.llm.completeStructured<Review>({
-        model: input.model,
-        schema: ReviewSchema,
-        schemaName: 'Review',
-        messages: a.messages,
-        maxRetries,
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        signal,
-        onAttempt: (attempt) =>
-          emit(attempt.outcome === 'answered' ? 'info' : 'error', attemptLine(attempt), attempt),
-      }),
-    );
-    tokensIn += res.tokensIn;
-    tokensOut += res.tokensOut;
-    costUsd = costUsd == null || res.costUsd == null ? null : costUsd + res.costUsd;
-    raws.push(res.raw);
-    partials.push(res.data);
-    emit('result', `${chunk.label}: ${res.data.findings.length} candidate finding(s)`);
+  try {
+    for (const [index, chunk] of chunks.entries()) {
+      // Cancellation checkpoint — stop before the next (expensive) LLM call.
+      input.checkCancelled?.();
+      // 'map:' prefix only for the map-reduce path (one call per file). In
+      // single-pass there is exactly one chunk (the whole diff) — don't mislabel it.
+      emit(
+        'tool',
+        mode === 'map-reduce' ? `map: reviewing ${chunk.label}` : `Reviewing ${chunk.label} in one pass`,
+        { file: chunk.label },
+      );
+      const a = assemblePrompt({ ...promptParts, diff: chunk.diffText }, input.measure);
+      if (mode === 'single-pass') assembly = a.assembly;
+      input.onPromptAssembled?.({
+        chunk: chunk.label,
+        index,
+        total: chunks.length,
+        mode,
+        sections: a.sections,
+      });
+      const res = await withCallBudget(budgetMs, chunk.label, (signal) =>
+        input.llm.completeStructured<Review>({
+          model: input.model,
+          schema: ReviewSchema,
+          schemaName: 'Review',
+          messages: a.messages,
+          maxRetries,
+          ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+          signal,
+          onAttempt: (attempt) =>
+            emit(attempt.outcome === 'answered' ? 'info' : 'error', attemptLine(attempt), attempt),
+        }),
+      );
+      tokensIn += res.tokensIn;
+      tokensOut += res.tokensOut;
+      costUsd = costUsd == null || res.costUsd == null ? null : costUsd + res.costUsd;
+      reasoningTokens =
+        reasoningTokens == null || res.reasoningTokens == null ? null : reasoningTokens + res.reasoningTokens;
+      raws.push(res.raw);
+      partials.push(res.data);
+      emit('result', `${chunk.label}: ${res.data.findings.length} candidate finding(s)`);
+    }
+  } catch (err) {
+    throw withUsage(err, { tokensIn, tokensOut, costUsd });
   }
 
   const merged = reduceReviews(partials);
@@ -313,6 +352,7 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
     tokensIn,
     tokensOut,
     costUsd,
+    reasoningTokens,
     raw: raws.join('\n---\n'),
   };
 }

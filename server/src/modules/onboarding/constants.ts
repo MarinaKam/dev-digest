@@ -1,4 +1,4 @@
-import type { OnboardingSectionKind, Provider } from '@devdigest/shared';
+import type { OnboardingSectionKind, Provider, ReasoningEffort } from '@devdigest/shared';
 
 /** Feature id of the model choice in Settings ("Onboarding Tour"). */
 export const ONBOARDING_FEATURE_ID = 'onboarding';
@@ -25,6 +25,8 @@ export const OUTPUT_MAX_TOKENS = 8000;
 /** The service enforces this limit itself (REC5). */
 export const LLM_TIMEOUT_MS = 120_000;
 export const LLM_TEMPERATURE = 0.2;
+/** The tour is assembled from the given facts: reasoning only adds cost (OpenRouter; others ignore it). */
+export const LLM_REASONING: { effort: ReasoningEffort } = { effort: 'none' };
 
 /** Secret that holds each provider's API key. */
 export const PROVIDER_KEY: Record<Provider, string> = {

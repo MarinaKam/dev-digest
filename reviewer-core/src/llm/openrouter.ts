@@ -121,6 +121,7 @@ export class OpenRouterProvider implements LLMProvider {
     let tokensIn = 0;
     let tokensOut = 0;
     let costFromApi: number | null = null;
+    let reasoningTokens: number | null = null;
     let lastRaw = '';
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
@@ -139,6 +140,8 @@ export class OpenRouterProvider implements LLMProvider {
         // OpenRouter usage accounting — ask it to return the REAL generation
         // cost (USD) in `usage.cost`, instead of estimating from a price book.
         ...(this.id === 'openrouter' ? { usage: { include: true } } : {}),
+        // OpenRouter reasoning control (e.g. effort 'none'); other providers never get it.
+        ...(this.id === 'openrouter' && req.reasoning ? { reasoning: req.reasoning } : {}),
       };
       // Transport retries (stall, network, 5xx) resend this same request; an
       // answer that fails the schema is the reprompt below, not a retry here.
@@ -166,6 +169,9 @@ export class OpenRouterProvider implements LLMProvider {
       // `usage.cost` is an OpenRouter extension (USD), absent from the OpenAI SDK type.
       const apiCost = (res.usage as { cost?: number } | null | undefined)?.cost;
       if (typeof apiCost === 'number') costFromApi = (costFromApi ?? 0) + apiCost;
+      // Reasoning tokens are already inside `completion_tokens`; null = never reported.
+      const reasoned = res.usage?.completion_tokens_details?.reasoning_tokens;
+      if (typeof reasoned === 'number') reasoningTokens = (reasoningTokens ?? 0) + reasoned;
 
       const parsed = parseWithRepair(req.schema, lastRaw);
       if (parsed.ok) {
@@ -175,6 +181,7 @@ export class OpenRouterProvider implements LLMProvider {
           tokensIn,
           tokensOut,
           costUsd: costFromApi ?? this.estimateCost?.(req.model, tokensIn, tokensOut) ?? null,
+          reasoningTokens,
           raw: lastRaw,
           attempts: attempt,
         };
