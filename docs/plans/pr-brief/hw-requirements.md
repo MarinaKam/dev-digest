@@ -210,12 +210,12 @@ Specs and plans
 
 | # | Question | Recommendation | Decision |
 |---|---|---|---|
-| D1 | Specs attach to an agent, not to a PR. Whose specs go into the brief input? | | _pending_ |
-| D2 | `linked_issue` exists only on the live GitHub path. Where does the brief get it? | | _pending_ |
-| D3 | One cross-module spec in `specs/`, or split server/client specs? | | _pending_ |
-| D4 | Input budget value, unit and trimming order | | _pending_ |
-| D5 | After a new commit: mark stale or regenerate automatically? | | _pending_ |
-| D6 | How "exactly one call" is made visible (trace/log) and retries | | _pending_ |
-| D7 | Risk `file_refs` format (the screenshot shows `file:line-range`) | | _pending_ |
-| D8 | Cross-model reviewer for plan.md | | _pending_ |
-| D9 | Test PR for the demo | | _pending_ |
+| D1 | Specs attach to an agent, not to a PR. Whose specs go into the brief input? | | Decided: the de-duplicated union of the context paths of the workspace's enabled agents and of their enabled skills, read from the clone. Recorded in spec AC-13 and Provenance ("Attached specs"), plan REC4 and D-plan-8 |
+| D2 | `linked_issue` exists only on the live GitHub path. Where does the brief get it? | | Decided: from the refreshed PR detail at generation; `linked_issue` goes into `missing` only when the PR body has a `#N` reference and no issue came back. Recorded in plan Q2, spec AC-12 and Provenance ("Linked issue") |
+| D3 | One cross-module spec in `specs/`, or split server/client specs? | | Decided: one spec in top-level `specs/`: `specs/2026-12-06-pr-brief.md` (SPEC-2026-12-06-pr-brief). Recorded in the plan header ("Spec:") |
+| D4 | Input budget value, unit and trimming order | | Decided: 8 000 tokens (server tokenizer), trimmed in order: specs largest first, linked issue body, PR description, blast caller list, per-file lines of boilerplate/docs/tests. Recorded in spec NFR-1 and AC-14, plan `brief/constants.ts` and `fitBriefToBudget` |
+| D5 | After a new commit: mark stale or regenerate automatically? | | Decided: mark stale, no automatic regeneration. Recorded in spec AC-25 and Non-goals, plan D-plan-2 |
+| D6 | How "exactly one call" is made visible (trace/log) and retries | | Decided: one `brief: generated` / `brief: failed` log record per generation (with `attempts`, `tokens_in`, `tokens_out`, `input_tokens`); `maxRetries: 0` and `transportRetries: 0`. Recorded in spec AC-16, AC-20 and NFR-5, plan T7 |
+| D7 | Risk `file_refs` format (the screenshot shows `file:line-range`) | | Decided: `path[:start[-end]]` (1-based, new-file lines). Recorded in spec Contracts ("Unchanged") and AC-32 |
+| D8 | Cross-model reviewer for plan.md | | Decided (2026-12-06): Codex reviews `docs/plans/pr-brief.md` after the PR is opened, run by the user in a separate session; its findings go as a 2–3 line note into the PR description |
+| D9 | Test PR for the demo | | Decided (2026-12-06): a new test PR with a small risky change and one spec attached through an enabled agent's context path, prepared by the session; the user approves it before the push and before the paid Generate |
