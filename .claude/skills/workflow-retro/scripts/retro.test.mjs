@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   analyseJournal,
   analyseSession,
+  cell,
   LEDGER_HEADER,
   ledgerLine,
   ledgerPathInside,
@@ -68,6 +69,37 @@ test('usage without message.id falls back to requestId', () => {
   assert.equal(s.tokens.output, 3);
 });
 
+test('usage without message.id, requestId or uuid is counted per line, not merged', () => {
+  const line = (input) => ({
+    type: 'assistant',
+    timestamp: '2026-12-01T10:00:00Z',
+    message: { model: 'm', usage: { input_tokens: input, output_tokens: 1 }, content: [] },
+  });
+  const s = analyseJournal([line(7), line(5)]);
+  assert.equal(s.responses, 2);
+  assert.equal(s.tokens.input, 12);
+  assert.equal(s.tokens.output, 2);
+});
+
+test('a model or a price key named __proto__ is data: no prototype pollution, correct totals', () => {
+  const entry = (id, model) => ({
+    type: 'assistant',
+    timestamp: '2026-12-01T10:00:00Z',
+    message: { id, model, usage: { input_tokens: 1_000_000, output_tokens: 0 }, content: [{ type: 'tool_use', id: `t-${id}`, name: '__proto__', input: {} }] },
+  });
+  const prices = parsePrices('{"__proto__":{"input":2,"output":0,"cache_write":0,"cache_read":0},"m":{"input":1,"output":0,"cache_write":0,"cache_read":0}}');
+  assert.equal(Object.getPrototypeOf(prices), null);
+  assert.deepEqual(Object.keys(prices).sort(), ['__proto__', 'm']);
+  const r = analyseSession({ main: [entry('r1', '__proto__'), entry('r2', 'm')] }, { prices });
+  assert.equal(({}).input, undefined, 'Object.prototype is not polluted');
+  assert.equal(Object.hasOwn(Object.prototype, 'input'), false);
+  assert.equal(r.totals.tokens.input, 2_000_000);
+  near(r.totals.cost_usd, 3);
+  assert.deepEqual(r.totals.unpriced_models, []);
+  assert.deepEqual(Object.entries(r.totals.tools), [['__proto__', 2]]);
+  assert.equal(r.totals.tool_calls, 2);
+});
+
 test('per-agent and total tokens, cache efficiency', () => {
   const r = analyseSession(session());
   assert.equal(byId(r, 'main').tokens.total, 1679);
@@ -114,7 +146,8 @@ test('resumes count messages sent to the agent id or to its launch name', () => 
 
 test('duplicated reads count every read of a path, per agent', () => {
   const r = analyseSession(session());
-  assert.deepEqual(r.duplicated_reads, [{ path: '/repo/src/x.ts', reads: 4, by: { main: 1, a1: 2, a2: 1 } }]);
+  const by = Object.assign(Object.create(null), { main: 1, a1: 2, a2: 1 });
+  assert.deepEqual(r.duplicated_reads, [{ path: '/repo/src/x.ts', reads: 4, by }]);
 });
 
 test('failures fall into the taxonomy', () => {
@@ -174,6 +207,19 @@ test('ledger line and header', () => {
   const line = ledgerLine(r, { date: '2026-12-01', label: 'run-plan a|b', recommendation: 'merge a1+a2\nnow' });
   assert.equal(line, '| 2026-12-01 | run-plan a b | 2 | 9,674 | n/a | 80.6% | 2 | merge a1+a2 now |\n');
   assert.match(LEDGER_HEADER, /\| Date \| Workflow \| Agents \| Total tokens \| Cost \| Cache % \| Resumes \| Top recommendation \|/);
+});
+
+test('a cell cannot carry a Markdown link or image, and the recommendation is cut at 200 characters', () => {
+  const evil = '![x](https://evil.example/p.png) [click](https://evil.example)';
+  const out = cell(evil);
+  assert.equal(out, '\\!\\[x\\]\\(https://evil.example/p.png\\) \\[click\\]\\(https://evil.example\\)');
+  assert.doesNotMatch(out, /(^|[^\\])[[\]()!]/, 'every bracket, parenthesis and ! is escaped');
+  assert.equal(cell('a\\b'), 'a\\\\b', 'a backslash is escaped too, so it cannot undo an escape');
+  assert.equal(cell(`${'x'.repeat(99)}[`, 100), `${'x'.repeat(99)}\\[`, 'cut first, then escape');
+  const r = analyseSession(session());
+  const line = ledgerLine(r, { date: '2026-12-01', label: 'l', recommendation: 'y'.repeat(300) });
+  assert.ok(line.includes(`| ${'y'.repeat(200)} |`));
+  assert.ok(!line.includes('y'.repeat(201)));
 });
 
 test('the ledger path must be a .md file inside the repository', () => {

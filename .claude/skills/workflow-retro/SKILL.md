@@ -129,16 +129,20 @@ node .claude/skills/workflow-retro/scripts/retro.mjs --session <id> [--prices '<
   --ledger docs/retros/ledger.md --label "<workflow name>" --recommendation "<top recommendation, one line>"
 ```
 
-The script creates the file with its header when it is absent and refuses a path outside the
-repository or one that is not a `.md` file. In in-context mode, run this command anyway: the ledger
+The script writes the header when the file is absent or empty, then the one line, and cuts the
+recommendation at 200 characters. It refuses, writing nothing, a path outside the git repository,
+a name that is not `.md`, a symlink anywhere on the path (the file or any folder above it, inside
+or outside the repository, dangling or not), a target that is not a regular file, and any run
+outside a git repository. In in-context mode, run this command anyway: the ledger
 numbers come from the journals, so the trend stays comparable.
 
 ## Rules
 
 - Never print prompt text, messages, tool inputs or tool output in the report: they can hold
-  secrets and they make the report long. The script already prints only file paths of
-  Read/Edit/Write calls; keep the analysis at that level and paraphrase a message instead of
-  quoting it.
+  secrets and they make the report long. From tool inputs and journals the script prints only the
+  file paths of Read/Edit/Write calls and each subagent's description, type and name (from the
+  Agent tool input and the subagent meta file), all passed through its cell escaping; keep the
+  analysis at that level and paraphrase a message instead of quoting it.
 - Never edit an agent, a skill, a hook or a settings file from this skill. Propose the change.
 - Insights about the product code (a gotcha in the server, a test quirk) are not part of the retro.
   Hand them to the `engineering-insights` skill, which owns the module `INSIGHTS.md` files.

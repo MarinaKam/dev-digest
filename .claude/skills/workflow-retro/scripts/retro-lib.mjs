@@ -11,7 +11,9 @@
 // - A failed API call is an assistant line with isApiErrorMessage (model "<synthetic>").
 //
 // The output never holds prompt text, messages or tool inputs, except the file paths of
-// Read / Edit / Write calls.
+// Read / Edit / Write calls and the subagent description, type and name (from the Agent tool
+// input and the subagent meta file); every one of those goes through cell() when rendered.
+// Maps keyed by journal or --prices data have no prototype, so a key like "__proto__" is data.
 
 const PATH_TOOLS = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -71,7 +73,7 @@ function denialKind(entry, item) {
 export function analyseJournal(entries, { skipSidechain = false } = {}) {
   const usageById = new Map();
   const toolIds = new Set();
-  const tools = {};
+  const tools = Object.create(null);
   const reads = [];
   const writes = [];
   const errors = Object.fromEntries(ERROR_KINDS.map((k) => [k, 0]));
@@ -101,7 +103,8 @@ export function analyseJournal(entries, { skipSidechain = false } = {}) {
       }
       const model = str(m.model);
       if (m.usage && typeof m.usage === 'object' && model !== '<synthetic>') {
-        const key = str(m.id) || str(e.requestId) || str(e.uuid);
+        // Without any id the line cannot be matched to another one: it gets a key of its own.
+        const key = str(m.id) || str(e.requestId) || str(e.uuid) || Symbol('line');
         const u = usageOf(m.usage);
         const prev = usageById.get(key);
         // Repeated lines of one response carry the same usage; keep the largest per field.
@@ -146,7 +149,7 @@ export function analyseJournal(entries, { skipSidechain = false } = {}) {
   if (idleStart !== null && last !== null) idleMs += Math.max(0, last - idleStart);
 
   const tokens = emptyTokens();
-  const tokensByModel = {};
+  const tokensByModel = Object.create(null);
   for (const { model, tokens: u } of usageById.values()) {
     if (!tokensByModel[model]) tokensByModel[model] = emptyTokens();
     const bucket = tokensByModel[model];
@@ -185,7 +188,7 @@ export function parsePrices(raw) {
     throw new Error('--prices is not valid JSON');
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('--prices must be an object keyed by model');
-  const out = {};
+  const out = Object.create(null);
   for (const [model, p] of Object.entries(obj)) {
     const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
     if (!p || !['input', 'output', 'cache_write', 'cache_read'].every((k) => ok(p[k]))) {
@@ -200,7 +203,7 @@ export function parsePrices(raw) {
 /** Exact model id first, else the longest price key the model id starts with. */
 export function priceFor(model, prices) {
   if (!prices) return null;
-  if (prices[model]) return prices[model];
+  if (Object.hasOwn(prices, model)) return prices[model];
   let best = null;
   for (const key of Object.keys(prices)) if (model.startsWith(key) && (!best || key.length > best.length)) best = key;
   return best ? prices[best] : null;
@@ -303,9 +306,9 @@ export function analyseSession({ sessionId = null, main = [], agents = [] }, { p
 
   // Totals.
   const tokens = emptyTokens();
-  const tools = {};
+  const tools = Object.create(null);
   const errors = Object.fromEntries(ERROR_KINDS.map((k) => [k, 0]));
-  const byModel = {};
+  const byModel = Object.create(null);
   for (const s of allStats) {
     addTokens(tokens, s.tokens);
     for (const [n, c] of Object.entries(s.tools)) tools[n] = (tools[n] ?? 0) + c;
@@ -329,7 +332,7 @@ export function analyseSession({ sessionId = null, main = [], agents = [] }, { p
   const readMap = new Map();
   const addReads = (id, list) => {
     for (const p of list) {
-      const entry = readMap.get(p) ?? { path: p, reads: 0, by: {} };
+      const entry = readMap.get(p) ?? { path: p, reads: 0, by: Object.create(null) };
       entry.reads++;
       entry.by[id] = (entry.by[id] ?? 0) + 1;
       readMap.set(p, entry);
@@ -383,7 +386,13 @@ export function fmtDuration(msValue) {
 }
 const fmtTime = (t) => (t === null || t === undefined ? 'n/a' : `${new Date(t).toISOString().slice(0, 19)}Z`);
 // Journal values (descriptions, labels) are typed by people: keep a cell on one line and inert.
-export const cell = (s, max = 100) => String(s ?? '').replace(/[\r\n|`<>]/g, ' ').slice(0, max);
+// Cut first, then escape, so a cut never leaves a lone backslash; [ ] ( ) ! are escaped (not
+// dropped, paths like app/(group)/[id] stay readable), so a cell cannot form a link or an image.
+export const cell = (s, max = 100) =>
+  String(s ?? '')
+    .slice(0, max)
+    .replace(/[\r\n|`<>]/g, ' ')
+    .replace(/[\\[\]()!]/g, '\\$&');
 const errText = (e) =>
   ERROR_KINDS.filter((k) => e[k] > 0)
     .map((k) => `${k} ${e[k]}`)
@@ -470,7 +479,7 @@ export const LEDGER_HEADER = [
 
 export function ledgerLine(report, { date, label, recommendation }) {
   const t = report.totals;
-  return `| ${cell(date)} | ${cell(label)} | ${report.agents_count} | ${fmtInt(t.tokens.total)} | ${fmtUsd(t.cost_usd)} | ${fmtPct(t.cache_ratio)} | ${t.resumes} | ${cell(recommendation || '-').slice(0, 200)} |\n`;
+  return `| ${cell(date)} | ${cell(label)} | ${report.agents_count} | ${fmtInt(t.tokens.total)} | ${fmtUsd(t.cost_usd)} | ${fmtPct(t.cache_ratio)} | ${t.resumes} | ${cell(recommendation || '-', 200)} |\n`;
 }
 
 /**
