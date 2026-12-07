@@ -96,6 +96,26 @@ describe('RepoIntel facade — degraded contract (flag off)', () => {
     await expect(svc.getCriticalPaths('r1')).resolves.toEqual([]);
   });
 
+  it('getRankedFiles → [] and getRepoFacts → empty lists when repoIntelEnabled=false', async () => {
+    const svc = buildDegradedService({ flag: false });
+    await expect(svc.getRankedFiles('r1', 5)).resolves.toEqual([]);
+    await expect(svc.getRepoFacts('r1')).resolves.toEqual({
+      languages: [],
+      manifests: [],
+      dependencies: [],
+      folders: [],
+      commands: [],
+      routes: [],
+    });
+  });
+
+  it('getIndexState fallback marks hasState false and filesBounded 0', async () => {
+    const svc = buildDegradedService({ flag: false, indexStateRow: null });
+    const state = await svc.getIndexState('r1');
+    expect(state.hasState).toBe(false);
+    expect(state.filesBounded).toBe(0);
+  });
+
   it('indexRepo / refreshIndex → degraded T1 skeleton (never throws)', async () => {
     const svc = buildDegradedService({ flag: false });
     const a = await svc.indexRepo('r1');

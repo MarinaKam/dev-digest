@@ -279,6 +279,8 @@ export async function runIncremental(
         referencesWritten: refsBuf.length,
         edgesWritten: graphFailed ? 0 : (graph?.edgeRows.length ?? 0),
         hotnessAvailable: false,
+        // The prior full index's cap overflow is still true after a slice refresh.
+        bounded: state.filesBounded ?? 0,
         ...(graphFailed ? { graphFailed } : {}),
         parseDegraded,
         durationMs: Date.now() - startedAt,

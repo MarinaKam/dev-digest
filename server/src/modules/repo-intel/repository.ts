@@ -17,6 +17,7 @@ import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/client.js';
 import * as t from '../../db/schema.js';
 import { clampIndexedName } from '../../db/schema/context.js';
+import { partialReasonFromStats } from './helpers.js';
 import type { DegradedReason, FileRankRow, IndexState, IndexStatus } from './types.js';
 
 /** Chunk size for batched inserts — same value blast already uses. */
@@ -239,6 +240,9 @@ export class RepoIntelRepository {
         degradedReason: isDegraded
           ? ((stats.degradedReason as DegradedReason | undefined) ?? 'index_failed')
           : undefined,
+        hasState: true,
+        filesBounded: typeof stats.bounded === 'number' ? stats.bounded : 0,
+        partialReason: partialReasonFromStats(stats),
       };
     } catch {
       // Table missing / schema drift / connection blip — degrade silently. The
@@ -469,6 +473,56 @@ export class RepoIntelRepository {
       .where(eq(t.fileRank.repoId, repoId))
       .orderBy(desc(t.fileRank.rank))
       .limit(limit);
+  }
+
+  /** Top `limit` `file_rank` rows: rank DESC, path ASC (a stable tie-break). */
+  async getRankedRows(repoId: string, limit: number): Promise<IndexerFileRankRow[]> {
+    return this.db
+      .select({
+        filePath: t.fileRank.filePath,
+        pagerank: t.fileRank.pagerank,
+        hotness: t.fileRank.hotness,
+        rank: t.fileRank.rank,
+        percentile: t.fileRank.percentile,
+      })
+      .from(t.fileRank)
+      .where(eq(t.fileRank.repoId, repoId))
+      .orderBy(desc(t.fileRank.rank), asc(t.fileRank.filePath))
+      .limit(limit);
+  }
+
+  /**
+   * Every indexed path: the ranked files, or the files with symbols when rank is
+   * empty (a soft-budget run writes no `file_rank`). Path order.
+   */
+  async getIndexedPaths(repoId: string): Promise<string[]> {
+    const ranked = await this.db
+      .selectDistinct({ path: t.fileRank.filePath })
+      .from(t.fileRank)
+      .where(eq(t.fileRank.repoId, repoId))
+      .orderBy(asc(t.fileRank.filePath));
+    if (ranked.length > 0) return ranked.map((r) => r.path);
+    const withSymbols = await this.db
+      .selectDistinct({ path: t.symbols.path })
+      .from(t.symbols)
+      .where(eq(t.symbols.repoId, repoId))
+      .orderBy(asc(t.symbols.path));
+    return withSymbols.map((r) => r.path);
+  }
+
+  /** `file_facts` rows with at least one endpoint, path order. */
+  async getAllEndpoints(repoId: string): Promise<Array<{ filePath: string; endpoints: string[] }>> {
+    const rows = await this.db
+      .select({ filePath: t.fileFacts.filePath, endpoints: t.fileFacts.endpoints })
+      .from(t.fileFacts)
+      .where(
+        and(eq(t.fileFacts.repoId, repoId), sql`jsonb_array_length(${t.fileFacts.endpoints}) > 0`),
+      )
+      .orderBy(asc(t.fileFacts.filePath));
+    return rows.map((r) => ({
+      filePath: r.filePath,
+      endpoints: Array.isArray(r.endpoints) ? (r.endpoints as string[]) : [],
+    }));
   }
 
   /** Repo-map candidates: symbols with a signature, joined to rank, ordered. */

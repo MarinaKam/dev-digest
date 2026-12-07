@@ -40,3 +40,33 @@ export const INDEX_SOFT_BUDGET_MS = 110_000;
 export const BFS_DEPTH = 2;
 export const HOTNESS_WINDOW_DAYS = 180;
 export const DEFAULT_REPO_MAP_TOKEN_BUDGET = 1500;
+
+// --- Onboarding reads (`getRankedFiles`, `getRepoFacts`) ---------------------
+/**
+ * Root manifests `getRepoFacts` reads, in this order, stopping after
+ * `REPO_FACTS_MAX_MANIFESTS` files that exist. Root only: no globbing.
+ */
+export const REPO_FACTS_MANIFESTS = [
+  'package.json',
+  'pyproject.toml',
+  'requirements.txt',
+  'go.mod',
+  'Cargo.toml',
+  'pom.xml',
+  'Dockerfile',
+  'docker-compose.yml',
+  'compose.yaml',
+  'Makefile',
+] as const;
+export const REPO_FACTS_MAX_MANIFESTS = 8;
+/** A manifest is read at most this far; a bigger one is cut. */
+export const REPO_FACTS_MANIFEST_MAX_BYTES = 64 * 1024;
+export const REPO_FACTS_MAX_DEPENDENCIES = 30;
+export const REPO_FACTS_MAX_FOLDERS = 30;
+export const REPO_FACTS_MAX_ROUTES = 40;
+export const REPO_FACTS_MAX_COMMANDS = 20;
+export const REPO_FACTS_MAX_STRING = 200;
+/** Folder depth of `foldersWithCounts` (`src/modules`). */
+export const REPO_FACTS_FOLDER_DEPTH = 2;
+/** `getRankedFiles` reads this many times `n` rows before the junk filter. */
+export const RANKED_FILES_OVERFETCH = 10;

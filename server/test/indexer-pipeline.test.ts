@@ -93,6 +93,7 @@ function makeRepoStub(opts: {
         lastIndexedSha: s.lastIndexedSha,
         indexerVersion: s.indexerVersion,
         updatedAt: new Date(),
+        filesBounded: typeof s.stats.bounded === 'number' ? (s.stats.bounded as number) : 0,
       };
     },
     touchIndexState: async () => {
@@ -411,6 +412,21 @@ describe('runIncremental', () => {
     // counter is prior (5) + this slice's filesIndexed (1).
     expect(stub.getState()!.filesIndexed).toBe(6);
     expect(stub.getState()!.lastIndexedSha).toBe('sha-new');
+  });
+
+  it('keeps stats.bounded of the prior index across a slice refresh', async () => {
+    await writeFileAt(root, 'src/changed.ts', 'export function fresh() {}\n');
+    const stub = makeRepoStub({
+      basics: { id: 'r1', owner: 'acme', name: 'app', clonePath: root },
+      initialState: makeInitialState({ filesBounded: 42 }),
+    });
+    const container = makeContainer({
+      currentHead: async () => 'sha-new',
+      diffNameOnly: async () => ['src/changed.ts'],
+    });
+
+    await runIncremental(container, stub.repo, { repoId: 'r1' });
+    expect(stub.getState()?.filesBounded).toBe(42);
   });
 
   it('large diff (> threshold) → delegates to runFullIndex', async () => {

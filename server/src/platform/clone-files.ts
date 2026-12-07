@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { open, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';
 
 /**
@@ -31,4 +31,25 @@ export async function resolveCloneFile(clonePath: string, relPath: string): Prom
 /** Read one file of a repository clone as text, through the guard of `resolveCloneFile`. */
 export async function readCloneFile(clonePath: string, relPath: string): Promise<string> {
   return readFile(await resolveCloneFile(clonePath, relPath), 'utf8');
+}
+
+/**
+ * Read at most `maxBytes` of the start of one file of a repository clone, through
+ * the guard of `resolveCloneFile`. A large manifest is never read whole. A cut in
+ * the middle of a multi-byte character yields a replacement character at the end.
+ */
+export async function readCloneFileHead(
+  clonePath: string,
+  relPath: string,
+  maxBytes: number,
+): Promise<string> {
+  const target = await resolveCloneFile(clonePath, relPath);
+  const handle = await open(target, 'r');
+  try {
+    const buf = Buffer.alloc(Math.max(0, maxBytes));
+    const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    await handle.close();
+  }
 }
