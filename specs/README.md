@@ -46,3 +46,4 @@ header line.
 ## Specs
 
 - [2026-12-06 — Project Context](2026-12-06-project-context.md)
+- [2026-12-06 — Onboarding Generator](2026-12-06-onboarding-generator.md)
