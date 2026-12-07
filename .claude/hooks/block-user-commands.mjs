@@ -232,7 +232,7 @@ function isRemovableUntracked(path) {
   }
   if (stat.isSymbolicLink()) return false;
   const real = realPath(target);
-  if (!real || !real.startsWith(root + sep)) return false;
+  if (!real?.startsWith(root + sep)) return false;
   const rel = relative(root, real);
   if (KEEP_PATHS.some((re) => re.test(rel))) return false;
   const tracked = git(['--literal-pathspecs', 'ls-files', '-z', '--', rel]);
@@ -255,7 +255,7 @@ function isRemovableUntracked(path) {
  */
 function isUntrackedRemoval(command) {
   const ws = plainWords(command);
-  if (!ws || ws[0] !== 'rm') return false;
+  if (ws?.[0] !== 'rm') return false;
   let i = 1;
   while (i < ws.length && RM_OPTIONS.has(ws[i])) i++;
   if (ws[i] === '--') i++;
