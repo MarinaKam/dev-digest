@@ -134,8 +134,8 @@ Before planning, read what the touched modules say about themselves:
 - `<package>/INSIGHTS.md` (and `server/src/modules/repo-intel/INSIGHTS.md` for
   the indexer) — gotchas; copy the relevant ones into each task's
   `Known gotchas`.
-- `<package>/specs/` — existing feature specs; a feature that spans packages is
-  specified in `server/specs/`.
+- `<package>/specs/` — existing feature specs; a feature that spans modules is
+  specified in the top-level `specs/`.
 - `<package>/docs/` — `server/docs/review-run-lifecycle.md`,
   `reviewer-core/docs/grounding-and-scoring.md`,
   `client/docs/pr-review-screens.md`, `e2e/docs/flow-conventions.md`.

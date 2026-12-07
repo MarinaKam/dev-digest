@@ -1,6 +1,13 @@
-import type { Agent, AgentVersion, CiFailOn, Provider, ReviewStrategy } from '@devdigest/shared';
+import type {
+  Agent,
+  AgentContextAttachments,
+  AgentVersion,
+  CiFailOn,
+  Provider,
+  ReviewStrategy,
+} from '@devdigest/shared';
 import { AgentVersionConfig } from '@devdigest/shared';
-import type { AgentRecord, AgentVersionRecord } from './types.js';
+import type { AgentContextPaths, AgentRecord, AgentVersionRecord } from './types.js';
 
 /**
  * Pure helpers for the agents module — domain value ⇄ DTO mapping and the
@@ -83,4 +90,12 @@ export function isConfigChange(
     (patch.repoIntel !== undefined && patch.repoIntel !== existing.repoIntel) ||
     patch.outputSchema !== undefined
   );
+}
+
+/** Map the stored lists to the API shape; `inherited` is each skill's paths in link order. */
+export function toContextAttachments(c: AgentContextPaths): AgentContextAttachments {
+  return {
+    paths: c.agent,
+    inherited: c.skills.flatMap((s) => s.paths.map((path) => ({ path, skill: s.skillName }))),
+  };
 }

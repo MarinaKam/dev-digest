@@ -4,7 +4,7 @@
  * (PageRank direction, percentile ties, token-budget binary search, dedup).
  */
 import { describe, it, expect } from 'vitest';
-import { computeFileRank } from '../src/modules/repo-intel/pipeline/rank.js';
+import { computeFileRank, rankOf } from '../src/modules/repo-intel/pipeline/rank.js';
 import { renderRepoMap, REPO_MAP_HEADER } from '../src/modules/repo-intel/pipeline/repo-map.js';
 import { approxTokens, TiktokenTokenizer } from '../src/adapters/tokenizer/index.js';
 import type { Tokenizer } from '../src/modules/repo-intel/ports.js';
@@ -12,6 +12,13 @@ import type { RepoMapCandidateRow } from '../src/modules/repo-intel/repository.j
 
 /** Deterministic char-count tokenizer so budgets are exact in tests. */
 const charTokenizer: Tokenizer = { count: (t) => t.length };
+
+describe('rankOf', () => {
+  it('is pagerank * (1 + hotness)', () => {
+    expect(rankOf(0.2, 0.5)).toBeCloseTo(0.3, 12);
+    expect(rankOf(0.2, 0)).toBe(0.2);
+  });
+});
 
 describe('computeFileRank (Option B: rank = pagerank, hotness = 0)', () => {
   it('returns [] for no files', () => {
@@ -33,6 +40,7 @@ describe('computeFileRank (Option B: rank = pagerank, hotness = 0)', () => {
     for (const r of rows) {
       expect(r.hotness).toBe(0);
       expect(r.rank).toBe(r.pagerank);
+      expect(r.rank).toBe(rankOf(r.pagerank, r.hotness));
     }
     // c is the most-depended-on → strictly highest rank.
     expect(byPath.get('c.ts')!.rank).toBeGreaterThan(byPath.get('b.ts')!.rank);

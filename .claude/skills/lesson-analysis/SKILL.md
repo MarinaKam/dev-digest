@@ -128,7 +128,7 @@ In chat (Russian), list each place where video, text, design and repo disagree,
 or where the repo cannot do what the text assumes, as a table
 `# | question | my recommendation`. One recommendation per row, no menus. Wait
 for her answers, write them into the decisions table, and only then start the
-planner. Every decision also goes into the PR description's "Decisions" section.
+`implementation-planner`. Every decision also goes into the PR description's "Decisions" section.
 
 ## Don't
 

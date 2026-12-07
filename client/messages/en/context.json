@@ -1,24 +1,92 @@
 {
-  "title": "Project Context",
-  "chunks": "{count} chunks",
-  "reindex": "Re-index",
-  "indexing": "Indexing…",
-  "resync": "Resync",
-  "resyncing": "Resyncing…",
-  "indexStatus": "Index status: {status}",
-  "loadError": "Couldn’t load specs",
-  "kb": "{kb}kb",
-  "empty": {
-    "title": "No spec files yet",
-    "body": "Drop your PRDs, tech specs, and acceptance criteria under .devdigest/specs/. Every agent and the PR brief read them as grounding context."
+  "kind": {
+    "specs": "specs",
+    "docs": "docs",
+    "insights": "insights"
   },
-  "mode": {
-    "preview": "preview",
-    "edit": "edit"
+  "page": {
+    "title": "Project Context",
+    "heading": "PROJECT CONTEXT",
+    "globs": "Matching {globs}",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing…",
+    "filterLabel": "Filter documents by path",
+    "filterPlaceholder": "Filter by path…",
+    "noMatch": "No document matches the filter.",
+    "footer": "{count, plural, one {# document} other {# documents}} · ≈ {tokens} tokens total · refreshed {age} ago",
+    "limited": "Showing first {count} documents.",
+    "cloneMissing": "The repository clone is not available yet. Analyze the repository, then Refresh.",
+    "loadError": "Couldn’t load project context",
+    "selectPrompt": "Select a document to read it.",
+    "tokens": "{tokens} tokens",
+    "usedBy": "Used by {count, plural, one {# agent} other {# agents}}",
+    "documents": "{count, plural, one {# document} other {# documents}}",
+    "empty": {
+      "title": "No spec files yet",
+      "body": "Add markdown files matching {globs} to the repository. Agents can attach them as grounding context."
+    }
   },
   "editor": {
-    "loadError": "Couldn’t load spec",
+    "modeLabel": "View mode",
+    "preview": "Preview",
+    "edit": "Edit",
+    "label": "Edit {path}",
+    "warning": "Edits are saved only in DevDigest’s local copy of the repository. They are not committed to GitHub and are replaced by the default-branch version when the repository is re-analyzed (Re-analyze / resync).",
     "save": "Save",
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "saved": "Saved",
+    "saveError": "Couldn’t save the document. Your text is kept.",
+    "loadError": "Couldn’t load the document"
+  },
+  "agentTab": {
+    "title": "Project context",
+    "attached": "{attached} of {total} attached",
+    "filterLabel": "Filter documents",
+    "filterPlaceholder": "Filter documents…",
+    "hint": "Order matters — earlier docs appear earlier in the assembled ## Project context block. Toggle to attach.",
+    "empty": {
+      "title": "No documents found",
+      "body": "Add markdown to specs/ · docs/ · insights/ in the repo, then Refresh."
+    },
+    "noMatch": "No document matches the filter.",
+    "refresh": "Refresh",
+    "perRun": "≈ {tokens} tokens per run",
+    "breakdown": "{agent} from this agent · {skills} from skills",
+    "overCap": "over 4K soft cap",
+    "note": "Injected as an untrusted block (## Project context) into every run.",
+    "loadError": "Couldn’t load project context",
+    "saveError": "Couldn’t save the attached documents. The previous list is kept."
+  },
+  "skillTab": {
+    "title": "Project context to use",
+    "attached": "{count} attached",
+    "filterLabel": "Filter documents",
+    "filterPlaceholder": "Filter documents…",
+    "note": "Any agent using this skill inherits these documents.",
+    "empty": "No project context attached to this skill.",
+    "noMatch": "No document matches the filter.",
+    "total": "≈ {tokens} tokens",
+    "serializesAs": "Serializes as",
+    "loadError": "Couldn’t load project context",
+    "saveError": "Couldn’t save the attached documents. The previous list is kept."
+  },
+  "drawer": {
+    "close": "Close",
+    "attach": "Attach",
+    "attached": "Attached",
+    "tokens": "{tokens} tokens",
+    "usedBy": "Used by {count, plural, one {# agent} other {# agents}}",
+    "empty": "This document is empty.",
+    "loadError": "Couldn’t load the document"
+  },
+  "rows": {
+    "list": "Project context documents",
+    "tokens": "{tokens} tokens",
+    "preview": "Preview",
+    "previewLabel": "Preview {path}",
+    "moveUp": "Move {path} up",
+    "moveDown": "Move {path} down",
+    "dragHandle": "Drag to reorder",
+    "notFound": "not found in this repository"
   }
 }

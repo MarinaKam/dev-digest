@@ -22,7 +22,7 @@ import type { Container } from '../../platform/container.js';
 import type { ParsedImport, ParsedInvocationHead, ParsedSymbol } from './ports.js';
 import { extname } from 'node:path';
 import { RepoIntelRepository, type FullSymbolRow } from './repository.js';
-import { readCloneFile } from '../../platform/clone-files.js';
+import { readCloneFile, readCloneFileHead } from '../../platform/clone-files.js';
 import type {
   BlastCallerRow,
   BlastChangedSymbol,
@@ -32,7 +32,9 @@ import type {
   FileRankRow,
   IndexResult,
   IndexState,
+  RankedFileRow,
   RefRow,
+  RepoFacts,
   RepoIntel,
   RepoMapResult,
   SignatureRow,
@@ -44,10 +46,32 @@ import {
   INDEX_JOB_KIND,
   INDEXER_VERSION,
   MAX_CALLERS_PER_SYMBOL,
+  RANKED_FILES_OVERFETCH,
   REFRESH_JOB_KIND,
+  REPO_FACTS_MANIFEST_MAX_BYTES,
+  REPO_FACTS_MANIFESTS,
+  REPO_FACTS_MAX_COMMANDS,
+  REPO_FACTS_MAX_DEPENDENCIES,
+  REPO_FACTS_MAX_FOLDERS,
+  REPO_FACTS_MAX_MANIFESTS,
+  REPO_FACTS_MAX_ROUTES,
+  REPO_FACTS_MAX_STRING,
   RESYNC_JOB_KIND,
   SUPPORTED_EXT,
 } from './constants.js';
+import {
+  foldersWithCounts,
+  languagesByExtension,
+  parseCargoToml,
+  parseCompose,
+  parseGoMod,
+  parseMakefile,
+  parsePackageJson,
+  parsePomXml,
+  parsePyproject,
+  parseRequirements,
+  type ManifestFacts,
+} from './helpers.js';
 import { runFullIndex, type IndexPayload } from './pipeline/full.js';
 import { runIncremental } from './pipeline/incremental.js';
 import { spreadAcrossFolders } from './pipeline/samples.js';
@@ -199,6 +223,8 @@ export class RepoIntelService implements RepoIntel {
       updatedAt: new Date(0),
       degraded: true,
       degradedReason: 'no_data',
+      hasState: false,
+      filesBounded: 0,
     };
   }
 
@@ -723,6 +749,100 @@ export class RepoIntelService implements RepoIntel {
   }
 
   /**
+   * Top-N `file_rank` rows, rank DESC then path ASC, dropping tests/configs/
+   * migrations. Over-fetches like `getTopFilesByRank`. `[]` when the flag is off
+   * or the repo has no rank (a soft-budget index writes none).
+   */
+  async getRankedFiles(repoId: string, n: number): Promise<RankedFileRow[]> {
+    if (!this.container.config.repoIntelEnabled) return [];
+    if (n <= 0) return [];
+    const rows = await this.repo.getRankedRows(repoId, Math.max(n * RANKED_FILES_OVERFETCH, 100));
+    const out: RankedFileRow[] = [];
+    for (const r of rows) {
+      if (isJunkPath(r.filePath)) continue;
+      out.push({
+        path: r.filePath,
+        pagerank: r.pagerank,
+        hotness: r.hotness,
+        rank: r.rank,
+        percentile: r.percentile,
+      });
+      if (out.length >= n) break;
+    }
+    return out;
+  }
+
+  /**
+   * Stack, structure, run commands and routes for the onboarding prompt. Reads
+   * a fixed list of root manifests (at most 8 existing files, 64 KB each,
+   * through the clone-path guard) and the index. Flag off, no clone or any
+   * failure gives empty lists; it never throws and never enqueues a job.
+   */
+  async getRepoFacts(repoId: string): Promise<RepoFacts> {
+    const facts: RepoFacts = {
+      languages: [],
+      manifests: [],
+      dependencies: [],
+      folders: [],
+      commands: [],
+      routes: [],
+    };
+    if (!this.container.config.repoIntelEnabled) return facts;
+    try {
+      const repo = await this.repo.getRepoBasics(repoId);
+      if (!repo?.clonePath) return facts;
+
+      const dependencies: string[] = [];
+      const commands: Array<{ command: string; source: string }> = [];
+      for (const name of REPO_FACTS_MANIFESTS) {
+        if (facts.manifests.length >= REPO_FACTS_MAX_MANIFESTS) break;
+        let text: string;
+        try {
+          text = await readCloneFileHead(repo.clonePath, name, REPO_FACTS_MANIFEST_MAX_BYTES);
+        } catch {
+          continue; // missing, a symlink out of the clone, or unreadable
+        }
+        facts.manifests.push(name);
+        const parsed = parseManifest(name, text);
+        dependencies.push(...parsed.dependencies);
+        for (const command of parsed.commands) commands.push({ command, source: name });
+      }
+      facts.dependencies = [...new Set(dependencies)]
+        .slice(0, REPO_FACTS_MAX_DEPENDENCIES)
+        .map(capString);
+      facts.commands = commands
+        .slice(0, REPO_FACTS_MAX_COMMANDS)
+        .map((c) => ({ command: capString(c.command), source: c.source }));
+
+      const paths = await this.repo.getIndexedPaths(repoId);
+      facts.languages = languagesByExtension(paths);
+      facts.folders = foldersWithCounts(paths)
+        .slice(0, REPO_FACTS_MAX_FOLDERS)
+        .map((f) => ({ path: capString(f.path), files: f.files }));
+
+      const routes: RepoFacts['routes'] = [];
+      for (const row of await this.repo.getAllEndpoints(repoId)) {
+        for (const route of row.endpoints) {
+          if (routes.length >= REPO_FACTS_MAX_ROUTES) break;
+          routes.push({ route: capString(route), file: capString(row.filePath) });
+        }
+        if (routes.length >= REPO_FACTS_MAX_ROUTES) break;
+      }
+      facts.routes = routes;
+      return facts;
+    } catch {
+      return {
+        languages: [],
+        manifests: [],
+        dependencies: [],
+        folders: [],
+        commands: [],
+        routes: [],
+      };
+    }
+  }
+
+  /**
    * Dependency chains from the highest-ranked files (onboarding reading-path).
    * For each of the top roots, greedily follow the highest-ranked import target
    * up to BFS_DEPTH hops. Pure read over `file_edges` + `file_rank`.
@@ -796,6 +916,36 @@ const JUNK_PATH_PATTERNS = [
   'eslint',
   'prettier',
 ] as const;
+
+/** Cut a string that came from a repository to the facts cap. */
+function capString(value: string): string {
+  return value.length > REPO_FACTS_MAX_STRING ? value.slice(0, REPO_FACTS_MAX_STRING) : value;
+}
+
+/** Route one root manifest to its parser. A Dockerfile adds no list entries. */
+function parseManifest(name: string, text: string): ManifestFacts {
+  switch (name) {
+    case 'package.json':
+      return parsePackageJson(text);
+    case 'pyproject.toml':
+      return parsePyproject(text);
+    case 'requirements.txt':
+      return parseRequirements(text);
+    case 'go.mod':
+      return parseGoMod(text);
+    case 'Cargo.toml':
+      return parseCargoToml(text);
+    case 'pom.xml':
+      return parsePomXml(text);
+    case 'docker-compose.yml':
+    case 'compose.yaml':
+      return parseCompose(text);
+    case 'Makefile':
+      return parseMakefile(text);
+    default:
+      return { dependencies: [], commands: [] };
+  }
+}
 
 function isJunkPath(path: string): boolean {
   const lower = path.toLowerCase();

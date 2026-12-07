@@ -9,10 +9,17 @@ import {
   SmartDiff,
   SmartDiffRole,
   Conformance,
-  Onboarding,
+  OnboardingTour,
   EvalRun,
   MemoryItem,
   RunTrace,
+  PromptAssembly,
+  ContextDoc,
+  ProjectContextList,
+  ContextDocContent,
+  SaveContextDocInput,
+  SetContextAttachmentsInput,
+  AgentContextAttachments,
   RunStats,
   RunSummary,
   PrMeta,
@@ -24,6 +31,45 @@ import {
   CreateSkill,
   UpdateSkill,
 } from '@devdigest/shared';
+
+const SECTION_KINDS = [
+  'architecture_overview',
+  'critical_paths',
+  'how_to_run',
+  'guided_reading',
+  'first_tasks',
+] as const;
+
+/** A valid 5-section tour; `over` replaces top-level fields. */
+function tour(over: Record<string, unknown> = {}) {
+  return {
+    repo_id: '8b0d8f2e-3c1a-4f4e-9a52-0d6f2f3a1b11',
+    index_sha: 'abc123',
+    generated_at: '2026-12-06T10:00:00.000Z',
+    outcome: 'skeleton',
+    degraded_reason: null,
+    index_status: 'full',
+    index_partial_reason: null,
+    files_indexed: 10,
+    files_total: 12,
+    model: null,
+    llm_calls: 0,
+    tokens_in: null,
+    tokens_out: null,
+    cost_usd: null,
+    sections: SECTION_KINDS.map((kind) => ({
+      kind,
+      title: kind,
+      body: '',
+      diagram: null,
+      files: [],
+      steps: [],
+      tasks: [] as { title: string; scope: string; complexity: string }[],
+      facts: [],
+    })),
+    ...over,
+  };
+}
 
 /**
  * Contract tests — parse/round-trip the fixtures from data.jsx/data2.jsx
@@ -165,11 +211,19 @@ describe('AI contracts parse fixtures', () => {
         completeness_pct: 80,
       }),
     ).not.toThrow();
-    expect(() =>
-      Onboarding.parse({
-        sections: [{ kind: 'architecture', title: 'T', body: 'b', links: [] }],
-      }),
-    ).not.toThrow();
+    expect(() => OnboardingTour.parse(tour())).not.toThrow();
+    expect(() => OnboardingTour.parse(tour({ sections: tour().sections.slice(0, 4) }))).toThrow();
+    const fourTasks = tour();
+    fourTasks.sections[4] = {
+      ...fourTasks.sections[4],
+      tasks: Array.from({ length: 4 }, (_, i) => ({
+        title: `t${i}`,
+        scope: 'src',
+        complexity: 'Low',
+      })),
+    };
+    expect(() => OnboardingTour.parse(fourTasks)).toThrow();
+    expect(() => OnboardingTour.parse(tour({ degraded_reason: 'bogus' }))).toThrow();
     expect(() =>
       EvalRun.parse({
         recall: 0.82,
@@ -205,6 +259,57 @@ describe('AI contracts parse fixtures', () => {
       log: [{ t: '00.00', kind: 'info', msg: 'started' }],
     });
     expect(trace.tool_calls).toHaveLength(1);
+    // Old traces carry neither new field.
+    expect(trace.specs_missing).toBeUndefined();
+    expect(trace.prompt_assembly.specs_tokens).toBeUndefined();
+  });
+
+  it('RunTrace accepts specs_tokens and specs_missing', () => {
+    const trace = RunTrace.parse({
+      config: { agent: 'Security Reviewer', version: 'v7', model: 'gpt-4.1', pr: 482, source: 'local' },
+      stats: { duration_ms: 1, tokens_in: 1, tokens_out: 1, findings: 0, grounding: '0/0 passed' },
+      prompt_assembly: { system: 's', user: 'u', specs: '## Project context', specs_tokens: 120 },
+      tool_calls: [],
+      raw_output: '{}',
+      memory_pulled: [],
+      specs_read: ['specs/a.md'],
+      specs_missing: ['specs/gone.md'],
+      log: [],
+    });
+    expect(trace.prompt_assembly.specs_tokens).toBe(120);
+    expect(trace.specs_missing).toEqual(['specs/gone.md']);
+    expect(PromptAssembly.safeParse({ system: 's', user: 'u', specs_tokens: null }).success).toBe(true);
+    expect(PromptAssembly.safeParse({ system: 's', user: 'u', specs_tokens: 1.5 }).success).toBe(false);
+  });
+});
+
+describe('project context contracts', () => {
+  const doc = { path: 'specs/a.md', kind: 'specs', size_bytes: 10, tokens: 3, used_by_agents: 0 };
+
+  it('parses a document, a list and a document with content', () => {
+    expect(ContextDoc.parse(doc)).toEqual(doc);
+    const list = { state: 'ok', globs: ['**/specs/**/*.md'], docs: [doc], limited: false, total_tokens: 3 };
+    expect(ProjectContextList.parse(list)).toEqual(list);
+    expect(ProjectContextList.safeParse({ ...list, state: 'broken' }).success).toBe(false);
+    expect(ContextDocContent.parse({ ...doc, content: '# a' }).content).toBe('# a');
+  });
+
+  it('rejects a bad kind and a negative count', () => {
+    expect(ContextDoc.safeParse({ ...doc, kind: 'notes' }).success).toBe(false);
+    expect(ContextDoc.safeParse({ ...doc, tokens: -1 }).success).toBe(false);
+  });
+
+  it('checks only the shape of the save and attachment inputs', () => {
+    expect(SaveContextDocInput.safeParse({ path: '../x', content: '' }).success).toBe(true);
+    expect(SaveContextDocInput.safeParse({ path: 'a.md' }).success).toBe(false);
+    expect(SetContextAttachmentsInput.safeParse({ paths: ['a', 'a'] }).success).toBe(true);
+    expect(SetContextAttachmentsInput.safeParse({ paths: 'a' }).success).toBe(false);
+  });
+
+  it('AgentContextAttachments carries the inherited paths', () => {
+    const value = { paths: ['specs/a.md'], inherited: [{ path: 'docs/b.md', skill: 'edge-case' }] };
+    expect(AgentContextAttachments.parse(value)).toEqual(value);
+    expect(AgentContextAttachments.safeParse({ paths: [] }).success).toBe(false);
   });
 });
 

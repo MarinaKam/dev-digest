@@ -93,6 +93,28 @@ export class SkillsRepository {
     }));
   }
 
+  /** The attached document paths of a skill, in stored order; `undefined` when the skill is not in the workspace. */
+  async contextPaths(workspaceId: string, skillId: string): Promise<string[] | undefined> {
+    const [row] = await this.db
+      .select({ paths: t.skills.contextPaths })
+      .from(t.skills)
+      .where(and(eq(t.skills.workspaceId, workspaceId), eq(t.skills.id, skillId)));
+    return row?.paths;
+  }
+
+  /**
+   * Replace the attached paths in one UPDATE. Never touches `version` or
+   * `skill_versions`: the list is outside versioning. `false` when no row.
+   */
+  async setContextPaths(workspaceId: string, skillId: string, paths: string[]): Promise<boolean> {
+    const rows = await this.db
+      .update(t.skills)
+      .set({ contextPaths: paths })
+      .where(and(eq(t.skills.workspaceId, workspaceId), eq(t.skills.id, skillId)))
+      .returning({ id: t.skills.id });
+    return rows.length > 0;
+  }
+
   /** Delete a skill; its versions and agent links go with it (cascade). */
   async delete(workspaceId: string, id: string): Promise<boolean> {
     const rows = await this.db

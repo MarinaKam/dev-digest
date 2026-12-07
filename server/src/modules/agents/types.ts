@@ -45,3 +45,12 @@ export interface PromptSkillRecord {
   description: string;
   body: string;
 }
+
+/**
+ * The document paths a review prompt attaches for one agent: its own list plus
+ * the list of each enabled linked skill, in link order.
+ */
+export interface AgentContextPaths {
+  agent: string[];
+  skills: { skillName: string; paths: string[] }[];
+}

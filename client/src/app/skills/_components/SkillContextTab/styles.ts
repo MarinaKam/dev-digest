@@ -1,0 +1,46 @@
+import type { CSSProperties } from "react";
+
+export const s = {
+  wrap: { maxWidth: 760, display: "flex", flexDirection: "column", gap: 14 } satisfies CSSProperties,
+  head: { display: "flex", alignItems: "center", gap: 10 } satisfies CSSProperties,
+  title: { fontSize: 14, fontWeight: 700 } satisfies CSSProperties,
+  note: { fontSize: 12, color: "var(--text-secondary)" } satisfies CSSProperties,
+  search: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "8px 12px",
+    borderRadius: 7,
+    border: "1px solid var(--border)",
+    background: "var(--bg-surface)",
+  } satisfies CSSProperties,
+  searchIcon: { color: "var(--text-muted)" } satisfies CSSProperties,
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 13,
+    background: "transparent",
+    border: "none",
+    outline: "none",
+    color: "var(--text-primary)",
+  } satisfies CSSProperties,
+  error: { fontSize: 12, color: "var(--crit)" } satisfies CSSProperties,
+  muted: { fontSize: 12, color: "var(--text-muted)" } satisfies CSSProperties,
+  footer: { fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" } satisfies CSSProperties,
+  box: {
+    padding: 12,
+    borderRadius: 8,
+    border: "1px solid var(--border)",
+    background: "var(--bg-elevated)",
+    fontSize: 12,
+  } satisfies CSSProperties,
+  boxLabel: {
+    fontSize: 11,
+    fontWeight: 600,
+    color: "var(--text-muted)",
+    textTransform: "uppercase",
+    marginBottom: 6,
+  } satisfies CSSProperties,
+  boxText: { margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-all" } satisfies CSSProperties,
+  skeletons: { display: "flex", flexDirection: "column", gap: 8 } satisfies CSSProperties,
+} as const;

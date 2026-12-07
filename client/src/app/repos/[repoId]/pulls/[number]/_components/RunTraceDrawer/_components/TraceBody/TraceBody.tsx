@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@devdigest/ui";
 import type { RunTrace, FindingRecord } from "@devdigest/shared";
 import { PROMPT_COLORS } from "../../constants";
-import { formatSeconds, formatTokens } from "../../helpers";
+import { formatCompactTokens, formatSeconds, formatTokens } from "../../helpers";
 import { formatCost } from "../../../../../helpers";
 import { s } from "../../styles";
 import { TraceSection } from "../TraceSection";
@@ -19,6 +19,38 @@ import { Stat } from "../Stat";
 interface TraceBodyProps {
   trace: RunTrace;
   findings: FindingRecord[];
+}
+
+/** Value of the "Specs read" row: sent paths, their token total, then skipped paths. */
+function SpecsRead({ trace }: { trace: RunTrace }) {
+  const t = useTranslations("runs");
+  const specsTokens = trace.prompt_assembly.specs_tokens;
+  const specsMissing = trace.specs_missing ?? [];
+  return (
+    <div style={s.specsWrap}>
+      {trace.specs_read.length === 0 && specsMissing.length === 0 ? (
+        <span style={s.specsNone}>{t("trace.config.none")}</span>
+      ) : (
+        <>
+          {trace.specs_read.map((sp, i) => (
+            <span key={i} className="mono" style={s.spec}>
+              {sp}
+            </span>
+          ))}
+          {specsTokens != null && (
+            <span style={s.specsNone}>
+              {`· ${t("trace.config.specsTokens", { count: formatCompactTokens(specsTokens) })}`}
+            </span>
+          )}
+          {specsMissing.map((sp) => (
+            <span key={sp} className="mono" style={s.spec}>
+              {`${sp} (${t("trace.config.skipped")})`}
+            </span>
+          ))}
+        </>
+      )}
+    </div>
+  );
 }
 
 export function TraceBody({ trace, findings }: TraceBodyProps) {
@@ -64,17 +96,7 @@ export function TraceBody({ trace, findings }: TraceBodyProps) {
             <span>{t("trace.config.items", { count: trace.memory_pulled.length })}</span>
           </Row>
           <Row label={t("trace.config.specsRead")}>
-            <div style={s.specsWrap}>
-              {trace.specs_read.length === 0 ? (
-                <span style={s.specsNone}>{t("trace.config.none")}</span>
-              ) : (
-                trace.specs_read.map((sp, i) => (
-                  <span key={i} className="mono" style={s.spec}>
-                    {sp}
-                  </span>
-                ))
-              )}
-            </div>
+            <SpecsRead trace={trace} />
           </Row>
         </div>
       </TraceSection>

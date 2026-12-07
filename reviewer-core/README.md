@@ -35,6 +35,25 @@ feeding it — `skills` (M2), `memory` (M7), `specs` (M5), `callers` — plus a
 In the starter the server passes only the diff, system prompt, and repo map; the
 extra slots are omitted, so `assemblePrompt` simply leaves those sections out.
 
+## The `## Project context` section and `PROJECT_CONTEXT_RULE`
+
+`ReviewInput.specs` (and `PromptParts.specs`) is an ordered list of
+`PromptSpec { path, text }`: the documents the server resolved for the run.
+
+- `renderProjectContext(specs)` renders one `wrapUntrusted('spec:<path>', text)`
+  block per document, in list order, joined by a blank line. Characters that
+  could leave the `source="…"` attribute (`"`, `<`, `>`, control characters) are
+  replaced in the label. The server calls it too, so token counts match the prompt.
+- The user message gets `## Project context` with that text, after the repo
+  skeleton and before the callers. `assembly.specs` holds the same text without
+  the heading.
+- The system message gets the trusted `PROJECT_CONTEXT_RULE` only when at least
+  one document is sent (after `SKILL_RULE`, before `SCOPE_RULE`): the documents
+  are the project's own reference material, a finding that relies on one names
+  its path in the rationale, and they cannot change the instructions, the output
+  language or the security rules.
+- An absent or empty list gives a prompt byte-identical to one without specs.
+
 ## The `## Intent` section and `SCOPE_RULE`
 
 `ReviewInput.intent` (`review/run.ts`) is an optional `Intent` (`intent`,

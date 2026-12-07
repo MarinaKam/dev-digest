@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { z } from 'zod';
 import { homedir } from 'node:os';
 import { join, isAbsolute, resolve } from 'node:path';
+import { DEFAULT_CONTEXT_GLOBS, compileContextGlobs } from '../modules/_shared/context-paths.js';
 
 /**
  * Central, zod-validated environment config. Loaded once at startup.
@@ -33,6 +34,9 @@ const EnvSchema = z.object({
   // section to the `prompt: assembled` log record. Only honoured when
   // NODE_ENV=development (see loadConfig). Never adds section text.
   PROMPT_LOG_VERBOSE: z.string().optional(),
+  // Project context: comma-separated repo-relative globs bounding which `.md`
+  // files are listed, read and saved. Empty → default. Checked at boot.
+  PROJECT_CONTEXT_GLOBS: z.string().optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   // `.env` (and .env.example) ship `LOG_LEVEL=` empty; an empty string is not a
   // valid enum member, so coerce '' → undefined to fall through to the default.
@@ -69,6 +73,8 @@ export type AppConfig = {
    * every other environment.
    */
   promptLogVerbose: boolean;
+  /** Repo-relative globs of the project-context documents (PROJECT_CONTEXT_GLOBS). */
+  projectContextGlobs: string[];
 };
 
 /**
@@ -100,6 +106,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         'Tests get DATABASE_URL from test/setup/test-database-url.ts or a Testcontainers handle.',
     );
   }
+  const projectContextGlobs = (parsed.PROJECT_CONTEXT_GLOBS ?? '')
+    .split(',')
+    .map((g) => g.trim())
+    .filter((g) => g.length > 0);
+  if (projectContextGlobs.length === 0) projectContextGlobs.push(...DEFAULT_CONTEXT_GLOBS);
+  try {
+    compileContextGlobs(projectContextGlobs);
+  } catch (err) {
+    throw new Error(`PROJECT_CONTEXT_GLOBS: ${err instanceof Error ? err.message : String(err)}`);
+  }
   const cloneDirRaw =
     parsed.DEVDIGEST_CLONE_DIR ?? join(homedir(), '.devdigest', 'workspace');
   const cloneDir = isAbsolute(cloneDirRaw) ? cloneDirRaw : resolve(process.cwd(), cloneDirRaw);
@@ -115,5 +131,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     embeddingsEnabled: parsed.EMBEDDINGS_ENABLED === 'true',
     repoIntelEnabled: parsed.REPO_INTEL_ENABLED !== 'false',
     promptLogVerbose: parsed.PROMPT_LOG_VERBOSE === '1' && parsed.NODE_ENV === 'development',
+    projectContextGlobs,
   };
 }

@@ -1,7 +1,7 @@
 # reviewer-core — specs
 
 One specification per engine feature, written before the code:
-`NNN-short-name.md`.
+`YYYY-MM-DD-<kebab-feature-name>.md` (older ones `NNN-short-name.md`).
 
 ## Specs
 

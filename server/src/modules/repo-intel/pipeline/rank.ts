@@ -1,10 +1,11 @@
 /**
  * repo-intel pipeline — file ranking (step 6, T3).
  *
- * DECISION (Option B): `rank = pagerank`,
- * `hotness = 0`. The clone is shallow (`CLONE_DEPTH = 1`) so there's no churn
- * window; rather than deepen the clone we drop hotness from v1. The `hotness`
- * column stays at 0 so it can be switched on later without a schema change.
+ * DECISION (Option B): `hotness = 0`, and `rank = pagerank * (1 + hotness)`,
+ * which equals `pagerank` while hotness is 0. The clone is shallow
+ * (`CLONE_DEPTH = 1`) so there's no churn window; rather than deepen the clone
+ * we drop hotness from v1. The formula is written out so switching hotness on
+ * later needs no schema change and no change to stored values today.
  *
  * Graph: nodes are indexed files; a directed edge `importer → imported` per
  * `file_edges` row. PageRank then accrues to depended-upon ("foundational")
@@ -16,6 +17,14 @@
 import Graph from 'graphology';
 import { centrality } from 'graphology-metrics';
 import type { IndexerEdgeRow, IndexerFileRankRow } from '../repository.js';
+
+/** The v1 hotness of every file: the clone is shallow, so there is no churn signal. */
+const HOTNESS_V1 = 0;
+
+/** `rank = pagerank * (1 + hotness)`. */
+export function rankOf(pagerank: number, hotness: number): number {
+  return pagerank * (1 + hotness);
+}
 
 /**
  * Compute `file_rank` rows for `files` over the import graph `edges`.
@@ -48,7 +57,7 @@ export function computeFileRank(
 
   const base = files.map((f) => {
     const score = pr[f] ?? 0;
-    return { filePath: f, pagerank: score, hotness: 0, rank: score };
+    return { filePath: f, pagerank: score, hotness: HOTNESS_V1, rank: rankOf(score, HOTNESS_V1) };
   });
 
   // Percentile via "share of files with rank ≤ this rank" so ties share a

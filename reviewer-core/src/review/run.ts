@@ -14,6 +14,7 @@ import {
   type PromptMeasure,
   type PromptSectionInfo,
   type PromptSkill,
+  type PromptSpec,
 } from '../prompt.js';
 import { groundFindings, groundingSummary } from '../grounding.js';
 import { reduceReviews, scoreFromFindings, sliceDiff } from './reduce.js';
@@ -86,8 +87,8 @@ export interface ReviewInput {
   skills?: PromptSkill[];
   /** Curated memory items. */
   memory?: string[];
-  /** Project-context spec chunks (untrusted; delimiter-wrapped downstream). */
-  specs?: string[];
+  /** Project-context documents in prompt order (untrusted; path-labelled blocks downstream). */
+  specs?: PromptSpec[];
   /**
    * Optional callers-of-changed-symbols digest (T1.3). Untrusted; rendered
    * before the diff section. Empty/undefined → section omitted.

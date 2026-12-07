@@ -7,3 +7,6 @@
 export const INDEX_JOB_KIND = 'repo-intel-index';
 /** Incremental reindex after a refresh. */
 export const REFRESH_JOB_KIND = 'repo-intel-refresh';
+
+/** The asynchronous `git clone` job (repos enqueues and handles it; others only reference the kind). */
+export const CLONE_JOB_KIND = 'clone';

@@ -3,7 +3,7 @@
 // the hook itself, blocks the call. Every test works in a throwaway folder under the temp dir.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -278,4 +278,72 @@ test('an agent may remove a sibling worktree only once its branch is merged into
   assert.equal(bash(project, 'git branch -D fix/done'), 'deny', 'force delete stays the user');
   assert.equal(bash(project, 'git branch -d main'), 'deny', 'main');
   assert.equal(bash(project, 'git branch -d fix/done && git push -f'), 'deny', 'chained');
+});
+
+test('an agent may delete only files git neither tracks nor ignores', (t) => {
+  const project = makeProject(t);
+  const run = (...args) => execFileSync('git', args, { cwd: project, env: ENV, encoding: 'utf8' });
+  writeFileSync(join(project, 'tracked.md'), 'x');
+  mkdirSync(join(project, 'mixed'));
+  writeFileSync(join(project, 'mixed', 'tracked.ts'), 'x');
+  run('add', 'tracked.md', 'mixed/tracked.ts');
+  run('-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-q', '-m', 'base');
+  writeFileSync(join(project, '.git', 'info', 'exclude'), 'ignored.log\nnode_modules/\n');
+  writeFileSync(join(project, 'stray.png'), 'x');
+  writeFileSync(join(project, 'stray2.md'), 'x');
+  mkdirSync(join(project, 'junk'));
+  writeFileSync(join(project, 'junk', 'a.md'), 'x');
+  writeFileSync(join(project, 'mixed', 'new.ts'), 'x');
+  writeFileSync(join(project, 'ignored.log'), 'x');
+  mkdirSync(join(project, 'withdeps'));
+  writeFileSync(join(project, 'withdeps', 'a.md'), 'x');
+  mkdirSync(join(project, 'withdeps', 'node_modules'));
+  writeFileSync(join(project, 'withdeps', 'node_modules', 'x.js'), 'x');
+  writeFileSync(join(project, '.env.local'), 'SECRET=x');
+  mkdirSync(join(project, 'empty'));
+  const outside = mkdtempSync(join(tmpdir(), 'rm-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'victim.md'), 'x');
+  symlinkSync(join(outside, 'victim.md'), join(project, 'link.md'));
+  symlinkSync(outside, join(project, 'linkdir'));
+
+  assert.equal(bash(project, 'rm stray.png'), 'allow', 'untracked file');
+  assert.equal(bash(project, 'rm stray.png stray2.md'), 'allow', 'several untracked files');
+  assert.equal(bash(project, 'rm -r junk'), 'allow', 'untracked folder');
+  assert.equal(bash(project, 'rm -rf junk/'), 'allow', 'untracked folder, trailing slash');
+  assert.equal(bash(project, 'rm mixed/new.ts'), 'allow', 'untracked file next to tracked ones');
+  assert.equal(bash(project, 'rm tracked.md'), 'deny', 'tracked file');
+  assert.equal(bash(project, 'rm stray.png tracked.md'), 'deny', 'one of them tracked');
+  assert.equal(bash(project, 'rm -r mixed'), 'deny', 'folder holding a tracked file');
+  assert.equal(bash(project, 'rm ignored.log'), 'deny', 'ignored file');
+  assert.equal(bash(project, 'rm -r withdeps'), 'deny', 'folder holding ignored files');
+  assert.equal(bash(project, 'rm .env.local'), 'deny', 'env file, even when not ignored');
+  assert.equal(bash(project, 'rm -r empty'), 'deny', 'empty folder: git cannot vouch for it');
+  mkdirSync(join(project, 'withenv'));
+  writeFileSync(join(project, 'withenv', 'a.md'), 'x');
+  writeFileSync(join(project, 'withenv', '.env.local'), 'SECRET=x');
+  assert.equal(bash(project, 'rm -r withenv'), 'deny', 'folder holding an env file, even when not ignored');
+  assert.equal(bash(project, 'rm missing.md'), 'deny', 'missing file');
+  assert.equal(bash(project, 'rm link.md'), 'deny', 'symlink');
+  assert.equal(bash(project, 'rm linkdir/victim.md'), 'deny', 'through a symlinked folder');
+  assert.equal(bash(project, `rm ${join(project, 'stray.png')}`), 'deny', 'absolute path');
+  assert.equal(bash(project, 'rm ../x/stray.png'), 'deny', 'parent segment');
+  assert.equal(bash(project, 'rm ./stray.png'), 'deny', 'dot segment');
+  assert.equal(bash(project, 'rm *.png'), 'deny', 'glob');
+  assert.equal(bash(project, 'rm "stray.png"'), 'deny', 'quoted');
+  assert.equal(bash(project, 'rm stray.png && git reset --hard'), 'deny', 'chained');
+  assert.equal(bash(project, 'rm -i stray.png'), 'deny', 'unknown option');
+  assert.equal(bash(project, 'rm'), 'deny', 'no path');
+  assert.equal(bash(project, 'rm .git/config'), 'deny', '.git');
+  // A nested repository or worktree shows up as one `?? folder/` entry; git does
+  // not look inside, so its tracked files and its .env would go with it.
+  mkdirSync(join(project, 'nest', 'inner'), { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: join(project, 'nest', 'inner'), env: ENV });
+  writeFileSync(join(project, 'nest', 'inner', '.env'), 'SECRET=x');
+  writeFileSync(join(project, 'nest', 'inner', 'code.ts'), 'x');
+  execFileSync('git', ['add', 'code.ts'], { cwd: join(project, 'nest', 'inner'), env: ENV });
+  assert.equal(bash(project, 'rm -r nest'), 'deny', 'folder holding a nested repository');
+  assert.equal(bash(project, 'rm -r nest/inner'), 'deny', 'a nested repository itself');
+  const inSubfolder = { ...JSON.parse(payload(project, 'Bash', { command: 'rm a.md' })), cwd: join(project, 'junk') };
+  assert.equal(decide(project, JSON.stringify(inSubfolder)), 'deny', 'shell not in the project root');
 });

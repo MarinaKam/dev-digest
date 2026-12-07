@@ -39,6 +39,9 @@ export interface IndexResult {
   reason?: string;
 }
 
+/** Why a `partial` index is partial. Same values as the shared `OnboardingPartialReason`. */
+export type IndexPartialReason = 'soft_budget' | 'graph_failed' | 'parse_errors' | 'no_files';
+
 export interface IndexState extends IndexResult {
   repoId: string;
   lastIndexedSha: string;
@@ -47,6 +50,11 @@ export interface IndexState extends IndexResult {
   /** True when the layer is running on the ripgrep fallback. */
   degraded?: boolean;
   degradedReason?: DegradedReason;
+  /** True for a persisted row, false for the synthesised "never indexed" fallback. */
+  hasState?: boolean;
+  /** Files the walk cut off at the indexing cap (`stats.bounded`). */
+  filesBounded?: number;
+  partialReason?: IndexPartialReason;
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +140,25 @@ export interface FileRankRow {
   percentile: number;
 }
 
+/** One `file_rank` row, for the onboarding reading path. */
+export interface RankedFileRow {
+  path: string;
+  pagerank: number;
+  hotness: number;
+  rank: number;
+  percentile: number;
+}
+
+/** Facts read from the root manifests and the index, for the onboarding prompt. */
+export interface RepoFacts {
+  languages: Array<{ name: string; files: number }>;
+  manifests: string[];
+  dependencies: string[];
+  folders: Array<{ path: string; files: number }>;
+  commands: Array<{ command: string; source: string }>;
+  routes: Array<{ route: string; file: string }>;
+}
+
 export interface RepoMapResult {
   text: string;
   tokens: number;
@@ -191,6 +218,12 @@ export interface RepoIntel {
     opts?: { exclude?: string[] },
   ): Promise<string[]>;
   getCriticalPaths(repoId: string): Promise<string[][]>;
+
+  // --- Onboarding generator ------------------------------------------------
+  /** Top `n` ranked files (rank DESC, path ASC), junk paths excluded. `[]` when degraded. */
+  getRankedFiles(repoId: string, n: number): Promise<RankedFileRow[]>;
+  /** Stack, structure, run commands and routes. Empty lists when degraded; never throws. */
+  getRepoFacts(repoId: string): Promise<RepoFacts>;
 }
 
 /** How `getConventionSamples` picks files. */

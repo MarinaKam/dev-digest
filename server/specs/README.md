@@ -1,7 +1,9 @@
 # server — specs
 
-One specification per feature, written before the code: `NNN-short-name.md`.
-Features that span packages (API plus web app) are specified here too.
+One specification per server feature, written before the code:
+`YYYY-MM-DD-<kebab-feature-name>.md` (older ones `NNN-short-name.md`). A feature that
+spans modules (API plus web app) is specified in the top-level
+[`../../specs/`](../../specs/); specs 001 and 002 below predate that rule.
 
 ## Specs
 

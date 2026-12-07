@@ -5,6 +5,7 @@ import { Badge, ErrorState, Icon, Skeleton, Tabs } from "@devdigest/ui";
 import { SkillTypeBadge } from "@/components/skill-type";
 import { useSkill } from "@/lib/hooks/skills";
 import { SkillConfigForm } from "../SkillConfigForm";
+import { SkillContextTab } from "../SkillContextTab";
 import { SkillPreview } from "../SkillPreview";
 import { SkillStats } from "../SkillStats";
 import { SkillVersions } from "../SkillVersions";
@@ -71,6 +72,7 @@ export function SkillEditor({ skillId, tab, onTab, onDeleted }: SkillEditorProps
       </div>
       <div style={s.body}>
         {tab === "config" && <SkillConfigForm key={skill.id} skill={skill} onDeleted={onDeleted} />}
+        {tab === "context" && <SkillContextTab key={skill.id} skillId={skill.id} />}
         {tab === "preview" && <SkillPreview skill={skill} />}
         {tab === "stats" && <SkillStats skill={skill} />}
         {tab === "versions" && <SkillVersions skill={skill} />}

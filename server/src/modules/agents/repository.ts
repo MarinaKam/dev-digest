@@ -11,7 +11,13 @@ import { isConfigChange } from './helpers.js';
  * agent side: link/reorder/list for an agent). Workspace-scoped throughout.
  */
 
-import type { AgentRecord, AgentVersionRecord, LinkedSkill, PromptSkillRecord } from './types.js';
+import type {
+  AgentContextPaths,
+  AgentRecord,
+  AgentVersionRecord,
+  LinkedSkill,
+  PromptSkillRecord,
+} from './types.js';
 
 export interface InsertAgent {
   workspaceId: string;
@@ -241,6 +247,51 @@ export class AgentsRepository {
         ),
       )
       .orderBy(asc(t.agentSkills.order));
+  }
+
+  /** The agent's own attached document paths in stored order; undefined when the agent is not in the workspace. */
+  async contextPaths(workspaceId: string, agentId: string): Promise<string[] | undefined> {
+    const [row] = await this.db
+      .select({ paths: t.agents.contextPaths })
+      .from(t.agents)
+      .where(and(eq(t.agents.id, agentId), eq(t.agents.workspaceId, workspaceId)));
+    return row?.paths;
+  }
+
+  /**
+   * Replace the agent's attached document paths. One statement, atomic by
+   * itself. Deliberately not a config change: it never touches `version` and
+   * writes no snapshot. False when the agent is not in the workspace.
+   */
+  async setContextPaths(workspaceId: string, agentId: string, paths: string[]): Promise<boolean> {
+    const rows = await this.db
+      .update(t.agents)
+      .set({ contextPaths: paths })
+      .where(and(eq(t.agents.id, agentId), eq(t.agents.workspaceId, workspaceId)))
+      .returning({ id: t.agents.id });
+    return rows.length > 0;
+  }
+
+  /**
+   * The document paths a review of this agent attaches: the agent's own list
+   * plus, for its linked AND enabled skills in link order (the filter of
+   * `promptSkills`), each skill's list. Read only; `skills` writes its column.
+   */
+  async promptContextPaths(workspaceId: string, agentId: string): Promise<AgentContextPaths> {
+    const own = (await this.contextPaths(workspaceId, agentId)) ?? [];
+    const rows = await this.db
+      .select({ skillName: t.skills.name, paths: t.skills.contextPaths })
+      .from(t.agentSkills)
+      .innerJoin(t.skills, eq(t.agentSkills.skillId, t.skills.id))
+      .where(
+        and(
+          eq(t.agentSkills.agentId, agentId),
+          eq(t.skills.workspaceId, workspaceId),
+          eq(t.skills.enabled, true),
+        ),
+      )
+      .orderBy(asc(t.agentSkills.order));
+    return { agent: own, skills: rows };
   }
 
   /** How many of the given skill ids exist in the workspace. */

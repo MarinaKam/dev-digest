@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Button, Card } from "@devdigest/ui";
 import type { SkillImportPreview } from "@devdigest/shared";
-import { MarkdownBody } from "../../../MarkdownBody";
+import { MarkdownBody } from "@/components/markdown-body";
 import { SkillFields } from "../../../SkillFields";
 import { s } from "../../styles";
 import { ImportReport } from "./_components/ImportReport";

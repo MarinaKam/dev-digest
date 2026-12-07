@@ -1,7 +1,8 @@
 ---
 name: plan-verifier
-description: Use proactively when an implementation claims to be done, to check the code against every requirement and task of its Development Plan (docs/plans/) or spec (<package>/specs/). Builds a traceability matrix with file:line evidence per item; read-only, never replaces the check with general advice.
-model: opus
+description: Use proactively when an implementation claims to be done, to check the code against every requirement and task of its Implementation Plan (docs/plans/) or spec (<package>/specs/). Builds a traceability matrix with file:line evidence per item; read-only, never replaces the check with general advice.
+model: sonnet
+effort: low
 tools: Read, Glob, Grep, Bash
 disallowedTools: Write, Edit, NotebookEdit, Agent, Skill
 skills:
@@ -58,13 +59,17 @@ do not copy their text into the report.
 
 ## Inputs
 
-- A plan: `docs/plans/<feature>.md`, in the planner template (`R#` requirements,
-  `T#` tasks with `Owned paths` and `Acceptance`, `Baseline`, `Out of scope`,
-  `Red-flags check`).
-- Or a spec: `server/specs/NNN-*.md` or `client/specs/NNN-*.md`. A spec has
-  numbered rules (cite them as `spec NNN rule N`). Its "Tests" bullets are
+- A plan: `docs/plans/<feature>.md`, in the implementation-planner template
+  (`Spec:` link, `AC coverage` table, `T#` tasks with `Owned paths`,
+  `Covers:` AC-IDs and `Acceptance`, `Out of scope`,
+  `Red-flags check`). Verify against the spec's ACs through the plan: the
+  matrix is AC → task → test → commit, and a row without a test or a commit is
+  open. Older plans list `R#` requirements instead; cite those.
+- Or a spec: `<package>/specs/*.md` or the top-level `specs/*.md`. An older
+  `NNN-*.md` spec has numbered rules (cite them as `spec NNN rule N`); a
+  `spec-creator` spec has EARS criteria (cite them as `<Spec ID> AC-N`). Its "Tests" bullets are
   checkable items, and its "Out of scope" items mark scope creep. A
-  cross-package spec in `server/specs/` means checking server, client and the
+  cross-module spec (top-level `specs/`, or an older one in `server/specs/`) means checking server, client and the
   shared mirror.
 - The base ref for the diff. Default `main`. If neither a plan nor a spec is
   given, ask for one and stop.
@@ -73,7 +78,9 @@ do not copy their text into the report.
 
 1. **Read the source and number the items.** Read the plan or spec fully. Give
    every requirement and task a stable id (`R1`, `T3`, `spec 004 rule 2`, each
-   "Tests" bullet). Read the plan's `Baseline`, `Known limits` and `Out of scope`.
+   "Tests" bullet). Read the plan's `Known limits` and `Out of scope`, and the baseline
+   the caller passes (`/run-plan` records it; older plans have a `Baseline`
+   section).
 2. **List the change.** Run `git diff --stat <base>...HEAD` and `git status
    --short` (the working tree may hold uncommitted work). Note every changed
    file.
@@ -109,7 +116,7 @@ do not copy their text into the report.
    - `client/`: `pnpm typecheck && pnpm lint && pnpm test`.
    - `reviewer-core/`: `npm run typecheck && npm run lint && npm test`, then
      `pnpm typecheck` in `server/`.
-   - Mark a failure that matches the plan's `Baseline` as baseline, not as a
+   - Mark a failure that matches the baseline as baseline, not as a
      defect of this change.
 
 ## Statuses

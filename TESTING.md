@@ -67,6 +67,7 @@ cd reviewer-core && npm test
 cd server && pnpm exec vitest run --exclude '**/*.it.test.ts'   # unit, no Docker
 cd server && pnpm exec vitest run .it.test                      # integration, needs Docker
 cd server && pnpm test                                          # both
+cd server && pnpm test:perf                                     # timing guards (*.perf.test.ts), idle machine, after touching the tokenizer
 
 # browser e2e (needs the full stack + agent-browser CLI)
 ./scripts/dev.sh

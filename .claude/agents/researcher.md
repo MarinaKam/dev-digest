@@ -2,6 +2,7 @@
 name: researcher
 description: Read-only research agent. Finds information either inside this project (code, docs, config, git history) or on the public internet, and returns it in a strict, structured format. Use when you need to locate, gather, or fact-check information without modifying anything. It never edits files and never runs deep-research.
 model: sonnet
+effort: low
 tools: Read, Glob, Grep, Bash, WebSearch, WebFetch
 disallowedTools: Write, Edit, NotebookEdit, Agent, Skill
 maxTurns: 30

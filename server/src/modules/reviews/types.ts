@@ -56,6 +56,18 @@ export interface ReviewedPull {
 export interface ReviewedRepo {
   owner: string;
   name: string;
+  /** Folder of the repository clone; null when it was never cloned. */
+  clonePath: string | null;
+}
+
+/**
+ * Project-context paths of an agent and of its enabled linked skills (link
+ * order). Declared here, structurally, so the run code does not import the
+ * agents module.
+ */
+export interface AgentContextPaths {
+  agent: string[];
+  skills: { skillName: string; paths: string[] }[];
 }
 
 /** The agent config a review run executes. */

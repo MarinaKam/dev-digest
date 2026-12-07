@@ -5,7 +5,9 @@
 //
 // Each shell segment (split on ; && || | newlines and $( / backticks) is
 // checked by its first word, so `grep "rm -rf"` or `echo cp` are not blocked.
-// The one exception is scripts/demo-reset-conventions.sh (agent may run it).
+// Exceptions the user allowed: scripts/demo-reset-conventions.sh, merging main
+// into a feature branch, sibling worktrees, deleting merged branches, and `rm`
+// of files git neither tracks nor ignores (files an agent created by mistake).
 // It fails closed: a tool call it cannot read, or a crash of the hook, blocks the call.
 //
 // Known gap (open, same as the pr-self-review gate): it does not parse shell,
@@ -15,9 +17,14 @@
 // `"$(…)"` on its own, so this is a real hole, not only deliberate hiding. To
 // be closed by porting the shell-aware command reader from the axiom-lab gate
 // once it is verified there (one reader for both hooks).
+//
+// Known gap of the `rm` exception: "not ignored" is read from the .gitignore
+// files on disk, and an agent can edit those with Write/Edit (a negation such as
+// `!*.local` turns ignored local data into untracked files). `.env*`,
+// `server/clones/` and `.git` stay refused whatever the ignore rules say.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, relative, resolve, sep } from 'node:path';
 
 const FS_WRITES = new Set(['cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'chown', 'ln', 'tar', 'zip', 'unzip']);
 const INSTALLERS = {
@@ -206,6 +213,68 @@ function isMergedBranchCleanup(command) {
   return names.every((n) => /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(n) && n !== 'main' && n !== current && merged.has(n));
 }
 
+const RM_OPTIONS = new Set(['-r', '-R', '-f', '-rf', '-fr', '-Rf', '-fR']);
+// Untracked but never the agent's to delete, even when not ignored.
+const KEEP_PATHS = [/(^|\/)\.env[^/]*$/, /^server\/clones(\/|$)/, /^\.git(\/|$)/];
+
+/**
+ * One path an agent may delete: inside the project (symlinks resolved, the
+ * path itself not a symlink), and every file under it untracked and not
+ * ignored. A tracked file, an ignored one (`.env`, `node_modules`, local data)
+ * or an empty folder keeps the deletion with the user.
+ */
+function isRemovableUntracked(path) {
+  if (path.startsWith('-') || path.startsWith('/') || path.startsWith(':')) return false;
+  if (path.split('/').some((seg) => seg === '..' || seg === '.')) return false;
+  const root = realPath(projectDir());
+  if (!root) return false;
+  const target = resolve(root, path);
+  let stat;
+  try {
+    stat = lstatSync(target);
+  } catch {
+    return false;
+  }
+  if (stat.isSymbolicLink()) return false;
+  const real = realPath(target);
+  if (!real?.startsWith(root + sep)) return false;
+  const rel = relative(root, real);
+  if (KEEP_PATHS.some((re) => re.test(rel))) return false;
+  const tracked = git(['--literal-pathspecs', 'ls-files', '-z', '--', rel]);
+  if (tracked === null || tracked !== '') return false;
+  // Options pinned on the command line, so a local config cannot hide entries.
+  const status = git([
+    '--literal-pathspecs', '-c', 'status.showUntrackedFiles=all', '-c', 'core.quotePath=false',
+    'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--', rel,
+  ]);
+  if (status === null) return false;
+  const entries = status.split('\0').filter(Boolean);
+  // With --untracked-files=all every untracked file is listed one by one; an
+  // entry ending in `/` is a nested repository or worktree git does not look
+  // into, so its tracked files and .env would be deleted unseen.
+  // KEEP_PATHS holds for every file under a folder too, not only for the path given.
+  return (
+    entries.length > 0 &&
+    entries.every((e) => e.startsWith('?? ') && !e.endsWith('/') && !KEEP_PATHS.some((re) => re.test(e.slice(3))))
+  );
+}
+
+/**
+ * Deleting files an agent created by mistake (allowed by the user on 2026-12-06):
+ * a lone plain `rm [-r|-f|-rf] <path>...`, only when every path is untracked
+ * and not ignored. Tracked files can be restored from git; untracked ones
+ * cannot, so the agent names every deleted file in its report.
+ */
+function isUntrackedRemoval(command) {
+  const ws = plainWords(command);
+  if (ws?.[0] !== 'rm') return false;
+  let i = 1;
+  while (i < ws.length && RM_OPTIONS.has(ws[i])) i++;
+  if (ws[i] === '--') i++;
+  const paths = ws.slice(i);
+  return paths.length > 0 && paths.every(isRemovableUntracked);
+}
+
 function shellInProject(cwd) {
   if (typeof cwd !== 'string') return false;
   const here = realPath(cwd);
@@ -219,6 +288,7 @@ export function blockedReason(command, cwd) {
     if (isSoleMergeOfMain(command)) return null;
     if (isAllowedSiblingWorktree(command)) return null;
     if (isMergedBranchCleanup(command)) return null;
+    if (isUntrackedRemoval(command)) return null;
   }
   const segments = command.split(/&&|\|\||;|\||\n|\$\(|`/);
   for (const segment of segments) {
