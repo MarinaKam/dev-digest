@@ -6,6 +6,7 @@ Fastify API over Postgres. Imports repos and PRs, indexes them, runs reviews.
 - `pnpm dev` · `pnpm typecheck` · `pnpm lint` · `pnpm db:generate` · `pnpm db:migrate` · `pnpm db:seed`
 - Unit (no Docker): `pnpm exec vitest run --exclude '**/*.it.test.ts'`
 - Integration (needs Docker): `pnpm exec vitest run .it.test`
+- Timing guards: `pnpm test:perf` (idle machine; run after touching the tokenizer)
 
 ## Verify a change
 - `pnpm typecheck` and `pnpm lint` after every change.
