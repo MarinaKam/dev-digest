@@ -1,8 +1,9 @@
 # client — specs
 
 One specification per web-only feature, written before the code:
-`NNN-short-name.md`. A feature that also changes the API is specified in
-`../../server/specs/`; link to it from here.
+`YYYY-MM-DD-<kebab-feature-name>.md` (older ones `NNN-short-name.md`). A feature that
+also changes the API is specified in the top-level `../../specs/`; link to it
+from here.
 
 ## Specs
 

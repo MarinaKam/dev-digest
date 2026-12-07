@@ -28,7 +28,7 @@ Fastify API over Postgres. Imports repos and PRs, indexes them, runs reviews.
 - Database columns are `snake_case`; Drizzle fields are `camelCase`
   (`cost_usd` ↔ `costUsd`). API JSON is `snake_case`.
 - Migrations are generated; never name or write one by hand.
-- A spec is `specs/NNN-short-name.md`.
+- A spec is `specs/YYYY-MM-DD-<kebab-feature-name>.md` (older ones `NNN-short-name.md`).
 
 ## Conventions
 - Layers are `routes.ts` -> service -> repository. Routes declare Zod `params`

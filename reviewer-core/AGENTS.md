@@ -15,7 +15,7 @@ The pure review engine: diff -> prompt -> LLM -> structured findings -> groundin
 ## Naming
 - One pipeline stage per file in `src/` (`prompt.ts`, `grounding.ts`); the
   orchestration is `src/review/`, providers are `src/llm/`.
-- Tests are `<name>.test.ts`. A spec is `specs/NNN-short-name.md`.
+- Tests are `<name>.test.ts`. A spec is `specs/YYYY-MM-DD-<kebab-feature-name>.md` (older ones `NNN-short-name.md`).
 - Severity and verdict values are the exact strings of the shared contract
   (`CRITICAL`, `WARNING`, `SUGGESTION`; `request_changes`, `comment`,
   `approve`). Do not add a level.

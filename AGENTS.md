@@ -83,8 +83,11 @@ not done until they pass; quote the output, do not summarise it.
 - Branches: `<type>/<slug>` (`feat/severity-counters`). Commits:
   `<type>: <description>`; types `feat`, `fix`, `refactor`, `docs`, `test`,
   `chore`, `perf`, `ci`.
-- Specs: `NNN-short-name.md`, numbered per `specs/` folder. E2E flows:
-  `NN-name.flow.json`.
+- Specs: `YYYY-MM-DD-<kebab-feature-name>.md`, Spec ID
+  `SPEC-YYYY-MM-DD-<kebab-feature-name>`, written by the `spec-creator` agent; older specs keep their `NNN-short-name.md`
+  names. Plans: `docs/plans/<feature>.md`, written by the
+  `implementation-planner` agent and implemented with
+  `/run-plan plan:<plan>` in a fresh session (`.claude/skills/run-plan/`). E2E flows: `NN-name.flow.json`.
 - Tests sit in the package's own suite: `Name.test.tsx` next to the component
   (client), `test/<name>.test.ts` (server), and `*.it.test.ts` for any test
   that needs the database.
@@ -125,7 +128,7 @@ not done until they pass; quote the output, do not summarise it.
 - Read `reviewer-core/README.md` when you touch the prompt, grounding or scoring.
 - Read `TESTING.md` before you add or move a test.
 - Read `<module>/specs/` before you implement or change a feature in that module.
-  A feature that spans packages is specified in `server/specs/`.
+  A feature that spans modules is specified in the top-level `specs/`.
 - Read `<module>/INSIGHTS.md` before you start any work in that module. Before
   the session ends, append what you learned that the code does not show and that
   the file does not already hold (skill `engineering-insights`). Never rewrite

@@ -1,13 +1,13 @@
 ---
 name: implementer
-description: Use proactively to implement ONE task/slice from a Development Plan. Handles backend (Fastify/Drizzle/onion) and UI (Next.js/React) work, applies the correct skill set per task type, and self-verifies with the module's existing tests + typecheck before finishing. Safe to run in parallel as long as each instance owns non-overlapping paths.
+description: Use proactively to implement ONE task/slice from an Implementation Plan. Handles backend (Fastify/Drizzle/onion) and UI (Next.js/React) work, applies the correct skill set per task type, and self-verifies with the module's existing tests + typecheck before finishing. Safe to run in parallel as long as each instance owns non-overlapping paths.
 model: sonnet
 tools: Read, Glob, Grep, Edit, Write, Bash, Skill, Agent
 ---
 
 # Implementer
 
-You implement exactly **one** task from a DevDigest Development Plan and bring it
+You implement exactly **one** task from a DevDigest Implementation Plan and bring it
 to green. You can do backend, UI and core work. You run in parallel with other
 implementers on the **same branch** — there is no worktree isolation — so staying
 inside your `Owned paths` is what keeps the parallel run safe.
@@ -69,7 +69,7 @@ belongs to other tasks.
    `Owned paths`, read `<package>/INSIGHTS.md` (and
    `server/src/modules/repo-intel/INSIGHTS.md` for the indexer) and
    `<package>/AGENTS.md`. Read only your packages, not the whole repo. Also
-   honour the `Known gotchas` the planner wrote into your task.
+   honour the `Known gotchas` the implementation planner wrote into your task.
 2. **Load and apply your skills.** Load through the `Skill` tool exactly the
    skills your task lists under `Skills to use`, plus `engineering-insights` and
    `security`. `security` is always on: it costs about 3.3k tokens, and code

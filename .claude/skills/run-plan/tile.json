@@ -1,0 +1,11 @@
+{
+  "name": "devdigest/run-plan",
+  "version": "2.0.0",
+  "private": true,
+  "summary": "Implements an approved Implementation Plan: implementers along the plan's Depends-on DAG (parallel by Owned paths in multi-agent mode), architecture-reviewer and plan-verifier in parallel, a bounded fix loop, and a report with the hand-off to pr-self-review. Spec-creator and the implementation planner run separately.",
+  "skills": {
+    "run-plan": {
+      "path": "SKILL.md"
+    }
+  }
+}

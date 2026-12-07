@@ -14,32 +14,38 @@ not copy them here.
 | Agent | Model | Role | Tools | Writes? | Input | Output |
 |---|---|---|---|---|---|---|
 | [`researcher`](researcher.md) | sonnet | Read-only research in the repo (code, docs, git history) and on the web | Read, Grep, Glob, Bash (read-only by rule), WebSearch, WebFetch | No | One concrete question with a scope | Structured report (Project / Internet) with evidence and a "Not found / gaps" list, or a clarification block |
-| [`brainstorm`](brainstorm.md) | opus | Read-only comparison of 2-4 approaches (always including "defer") before a plan is written | Read, Glob, Grep, Bash (read-only, guarded), WebSearch, WebFetch | No | A problem or change with more than one reasonable approach | "Brainstorm result": options table with implementation, rollback and maintenance cost, recommendation, open questions with defaults, hand-off for the planner |
-| [`planner`](planner.md) | opus | Read-only architect; turns a request into a Development Plan | Read, Glob, Grep, Bash (reading and checks), Agent, Write (plan file only) | Only `docs/plans/<feature>.md` | Feature request, research reports | Plan file path + summary; plan with requirements, baseline, phased tasks (Type · Skills · Owned paths · Depends-on · Acceptance), red-flags check |
+| [`brainstorm`](brainstorm.md) | opus | Read-only comparison of 2-4 approaches (always including "defer") before a plan is written | Read, Glob, Grep, Bash (read-only, guarded), WebSearch, WebFetch | No | A problem or change with more than one reasonable approach | "Brainstorm result": options table with implementation, rollback and maintenance cost, recommendation, open questions with defaults, hand-off for the implementation planner |
+| [`spec-creator`](spec-creator.md) | opus | Writes ONE feature spec (what and why, EARS acceptance criteria) from the sources the user gives; analyses designs for missing states, corner cases, module communication and UX. Never plans or codes | Read, Glob, Grep, Bash (read-only by rule), Write | Only `specs/` (cross-module) and `<module>/specs/` (prompt rule, no hook) | A brief plus design sources (Figma exports, screenshots, design HTML, `docs/plans/`, code) | Round 1: "Spec-creator: questions" (blocking questions, proposals, inline questions); round 2: the spec file `YYYY-MM-DD-<slug>.md` with `Status: draft` + "Spec-creator result" |
+| [`implementation-planner`](implementation-planner.md) | opus | Read-only architect; answers HOW and in WHAT ORDER for an approved spec. Checks the spec is ready (no open `[NEEDS CLARIFICATION]`, AC-IDs), recommends the technical approach, asks single- vs multi-agent execution. Never clarifies requirements or writes specs | Read, Glob, Grep, Bash (read-only, guarded), Agent, Skill, Write (plan file only) | Only `docs/plans/<feature>.md` | A spec from `spec-creator` (`specs/` or `<module>/specs/`) | Round 1: "Plan readiness" block (verdict, blockers back to spec-creator, AC coverage preview, technical questions, recommendations, execution-mode question). Round 2: plan file path + summary; plan with execution mode, decisions, AC coverage table, phased tasks (Type · Skills · Owned paths · Depends-on · Covers AC-IDs · Acceptance), red-flags check |
 | [`implementer`](implementer.md) | sonnet | Implements ONE task of a plan (backend, UI or core), self-verifies | Read, Glob, Grep, Edit, Write, Bash, Skill, Agent | Yes, only the task's Owned paths | An excerpt brief: one task T# plus the plan sections it cites (decisions, gotchas, other tasks' owned paths) | "Implementer result": changed files, skills applied, quoted check output, not verified, out of scope, commands for the user |
 | [`test-writer`](test-writer.md) | sonnet | Adds unit/integration tests for `server/`, `reviewer-core/` and `client/` components; never changes production code | Read, Glob, Grep, Edit, Write, Bash, Skill, Agent | Yes, only test files, fixtures and `INSIGHTS.md` (hook-enforced) | A target (feature, files or gap) to cover | "Test-writer result": test files added, quoted checks, old-code failure evidence, production defects found (not fixed), missing doubles (not added), not verified |
-| [`architecture-reviewer`](architecture-reviewer.md) | opus | Read-only structure review of the changed files: inward-only dependencies, DI, table ownership, reviewer-core isolation, shared contracts | Read, Glob, Grep | No | The changed file set (asks for it when missing; no `git diff`) | "Architecture review": docs read, file set, findings table (severity, rule, file:line, evidence, rule source), accepted deviations seen, not run |
+| [`architecture-reviewer`](architecture-reviewer.md) | sonnet | Read-only structure review of the changed files against the written project rules: inward-only dependencies, DI, table ownership, reviewer-core isolation, shared contracts | Read, Glob, Grep | No | The changed file set from `/run-plan` (asks for it and stops when missing; no `git diff`) | "Architecture review": docs read, file set, findings table (severity, rule, file:line, evidence, rule source), accepted deviations seen, not run |
 | [`security-reviewer`](security-reviewer.md) | opus | Read-only review of the changed code for exploitable problems, including prompts and model calls | Read, Glob, Grep, Bash (read-only, guarded) | No | The changed files, or named files to audit in full | "Security review": file set, findings table (severity, category, file:line, source -> sink trace, exploit, fix, confidence), needs manual verification, pre-existing (not rated), verdict |
-| [`plan-verifier`](plan-verifier.md) | opus | Read-only check of finished code against every requirement and task of a plan or spec | Read, Glob, Grep, Bash | No | A plan in `docs/plans/` or a spec in `<package>/specs/`, plus a base ref | "Plan verification": traceability matrix with `path:line` evidence, implicit requirements, integrity findings, scope creep, checks run |
+| [`plan-verifier`](plan-verifier.md) | sonnet | Read-only check of finished code against every requirement and task of a plan or spec | Read, Glob, Grep, Bash | No | A plan in `docs/plans/` or a spec in `<package>/specs/`, plus a base ref | "Plan verification": traceability matrix with `path:line` evidence, implicit requirements, integrity findings, scope creep, checks run |
 | [`doc-writer`](doc-writer.md) | sonnet | Writes or updates Markdown docs with Mermaid diagrams where a reader would look for them | Read, Glob, Grep, Write, Edit, Bash, Skill, Agent | Yes, only `*.md` (hook-enforced) | A feature, plan, spec or notes to document | "Doc-writer result": files written, claims needing human input, diagram checks, index updated, not done |
 
 ## Intended workflow
 
 ```
-you / main session
-   ├─ researcher (sonnet, read-only)  — answers concrete questions, at any stage
-   ├─ brainstorm (opus, read-only)    — compares options before a plan
-   └─ planner (opus) → docs/plans/<feature>.md
-        (baseline + phased tasks with Type · Skills · Owned paths · Depends-on · Acceptance)
-        ├─ N× implementer (sonnet, parallel) — one task each, inside its Owned paths
-        ├─ review, fresh context, in parallel:
-        │    ├─ architecture-reviewer (opus, read-only) — structure findings, each citing a written rule
-        │    ├─ security-reviewer (opus, read-only)     — exploitable problems, traced from input to sink
-        │    └─ test-writer (sonnet)                    — tests for the new code, test files only
-        ├─ plan-verifier (opus) — traceability matrix against the plan
-        ├─ doc-writer (sonnet) — docs for what now exists, *.md only
-        └─ /pr-self-review (the user runs it) before push
-             bucket reviewers on sonnet; security reviewer and refutation verifier on the session model
+you / main session — researcher (sonnet) and brainstorm (opus) answer questions at any stage
+   ├─ spec-creator (opus), run by hand → round 1: blocking questions + proposals ⇄ user
+   │    round 2: → specs/ or <module>/specs/<YYYY-MM-DD-slug>.md (draft) → the user approves it
+   ├─ implementation-planner (opus), run by hand → round 1: readiness + approach + execution mode ⇄ user
+   │    (not ready → back to spec-creator)
+   │    round 2: → docs/plans/<feature>.md (mode + AC coverage + phased tasks with Owned paths · Depends-on · Covers · Acceptance)
+   │    → the user reviews the plan (DAG, Owned paths, Acceptance)
+   └─ /run-plan plan:docs/plans/<feature>.md [mode:] [max-fix:], in a fresh session (main session orchestrates):
+        ├─ plan check → baseline
+        ├─ single-agent: 1× implementer per phase, tasks in DAG order
+        │  multi-agent:  N× implementer (sonnet, parallel) per wave, one task each, inside its Owned paths
+        │  each writes the tests its AC coverage rows name (RTL for UI tasks) — test-writer is off for now
+        ├─ one full check run, compared with the baseline
+        ├─ in parallel, fresh context, read-only, on the diff:
+        │    ├─ architecture-reviewer (sonnet) — written project rules only, each finding cites one
+        │    └─ plan-verifier (sonnet)          — traceability matrix against the plan
+        ├─ fix loop: implementer per owning task → checks → re-review of the changed files only
+        │    at most max-fix rounds (default 3), stops early without progress, then the user decides
+        └─ report → doc-writer / demo video if needed → /pr-self-review (the user runs it) before push
 ```
 
 The pipeline follows Claude Code's recommended **Explore → Plan → Implement**
@@ -70,11 +76,11 @@ redirects, expansions and other programs. `maxTurns: 30`.
 ## `brainstorm`
 
 **What it does.** Takes a change that has more than one reasonable approach and
-compares two to four options before the planner starts. Each option gets an
+compares two to four options before the implementation planner starts. Each option gets an
 implementation, rollback and maintenance cost and a main risk, with `path:line`
 or URL evidence. "Defer / leave as is" is always one of the options. It ends
 with a recommendation, open questions that each have a default, and what the
-planner should take over.
+implementation planner should take over.
 
 **Skill routing.** Preloads `onion-architecture`, `frontend-architecture`,
 `typescript-expert` and `security`, so an option is checked against the rings,
@@ -90,24 +96,41 @@ goes through the `agent-bash-guard.mjs` allowlist (profile `read`). `maxTurns: 3
 - [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — Explore → Plan → Implement; decide the approach before code
 - [Claude prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices) — give the reason behind a rule, keep the role to a sentence, avoid capitalised emphasis that over-triggers
 
-## `planner`
+## `implementation-planner`
 
-**What it does.** Clarifies the request if needed, reads the touched packages
-(`AGENTS.md`, `INSIGHTS.md`, `specs/`, `docs/`), records the **baseline** (checks
-that already fail on the branch), decides contracts first, and writes a phased
-plan to `docs/plans/<feature>.md` in English. Heavy searching can be delegated
-to `researcher`.
+**What it does.** Turns an approved spec from `spec-creator` into an
+Implementation Plan: **how** to build it and **in what order**; the what and
+why stay in the spec. Every run has two rounds. **Round 1, always:** it checks
+the spec is ready to plan (no open `[NEEDS CLARIFICATION]`, every AC has an ID
+and is checkable, no contradiction with the code); a spec that is not ready
+goes back to `spec-creator` with the blockers, and no plan is written. For a
+ready spec it previews which module covers each AC, gives up to five technical
+recommendations and 0-4 technical questions with defaults, and asks whether
+the plan runs **multi-agent** (parallel implementers) or **single-agent** (one
+pass). A subagent cannot talk to the user, so it returns that "Plan readiness"
+block and stops; the main session asks the user and resumes it with the
+answers. **Round 2:** it reads the touched packages (`AGENTS.md`,
+`INSIGHTS.md`, `docs/`), decides contracts first, and writes a phased plan to
+`docs/plans/<feature>.md` in English. Every task has a `Covers:` line with its
+AC-IDs, and an AC coverage table maps AC → tasks → test, which is the matrix
+`plan-verifier` checks at the end. Heavy searching can be delegated to
+`researcher`.
 
-**Skill routing.** Preloads the 12 project skills an implementer may load (the
-implementer itself loads them on demand) plus `mermaid-diagram`, so every
-task's `Skills to use` and `Acceptance` match the rules the implementer will
-follow.
+**Not its job.** Clarifying requirements or writing and editing specs. A
+requirement-level idea goes to `spec-creator` as a note.
+
+**Skill routing.** Preloads only the architecture skills
+(`onion-architecture`, `frontend-architecture`, `typescript-expert`) plus
+`mermaid-diagram`. A task's `Skills to use` names the practice skills by name;
+the implementer loads them. The planner loads one through `Skill` only when a
+plan decision depends on its content.
 
 **Permissions.** Write only for the plan file — enforced by a `PreToolUse` hook
 in its frontmatter (`.claude/hooks/agent-path-guard.mjs`, allowed pattern
 `^docs/plans/[^/]+\.md$`; it also refuses symlinked targets and fails closed).
-Bash for reading and running the existing checks (the **baseline**); never dev
-servers, migrations, seeds or the dev database. Hotspot files (`container.ts`,
+Bash for reading only, through `agent-bash-guard.mjs` (profile `read`); it does
+not run checks or tests — `/run-plan` records the baseline right before the
+implementers start. Never dev servers, migrations, seeds or the dev database. Hotspot files (`container.ts`,
 `modules/index.ts`, `mocks.ts`, shared contracts + mirror, i18n) get one owner
 task, never two parallel ones.
 
@@ -202,19 +225,24 @@ and use of the shared contracts, on the server and in the client. Every finding
 cites a written rule (a file plus section heading, or a dependency-cruiser rule
 by name); with no rule broken there is no finding. Accepted deviations listed in
 `server/AGENTS.md` "Dependency direction" are not flagged. Severity scale:
-`CRITICAL / WARNING / SUGGESTION`, plus `info`. Without Bash it cannot run
+`CRITICAL / WARNING`, plus `info`. Without Bash it cannot run
 `git diff`, so it asks the caller for the file set.
 
-**Skill routing.** Preloads `onion-architecture` (server rings),
-`frontend-architecture`, `react-best-practices` and `next-best-practices`
-(client boundaries), `fastify-best-practices`, `drizzle-orm-patterns` and
-`typescript-expert`. It does not preload `security`: exploitability, injection,
+**Skill routing.** Preloads `onion-architecture` (server rings) and
+`frontend-architecture` (client placement) only. It does not preload `security`: exploitability, injection,
 auth and secret leaks belong to `security-reviewer`. The structural rule
 `secrets-via-provider` stays here. A written project rule beats a skill.
 
 **Permissions.** Strictly read-only: tools are `Read, Glob, Grep`; `Write`,
 `Edit`, `NotebookEdit`, `Bash`, `Agent` and `Skill` are denied. It cannot run
 `pnpm lint:arch`, so it lists that as "Not run" for the caller.
+
+**Scope and boundary.** It checks only the changed files it is given and reads
+only the `AGENTS.md` of their packages (plus `.dependency-cruiser.cjs` for
+server and reviewer-core files); no specs, plans, `docs/` or `INSIGHTS.md`. It
+checks written project rules only. The practice skills (Fastify, Drizzle,
+React, Next, TypeScript) belong to the bucket reviewers of `/pr-self-review`,
+so the same review is not paid for twice.
 
 **Based on:**
 - [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — tool allowlist / denylist, `skills:` preload
@@ -259,7 +287,7 @@ writes. It does not run tests or builds.
 
 ## `plan-verifier`
 
-**What it does.** Takes a Development Plan or a spec and builds a traceability
+**What it does.** Takes an Implementation Plan or a spec and builds a traceability
 matrix: one row per requirement and per task, with `path:line` evidence and a
 test `path:line` when the item names a test. It adds implicit requirements, an
 integrity pass (weakened or skipped tests, edits outside Owned paths, orphan
@@ -280,7 +308,7 @@ project code, so a strictly read-only agent would need no Bash (see
 **Based on:**
 - [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — tool allowlist / denylist
 - [Best practices for Claude Code](https://code.claude.com/docs/en/best-practices) — a written spec as the definition of done; review in a fresh context
-- Project rules: the plan template in [`planner.md`](planner.md), [`server/specs/README.md`](../../server/specs/README.md)
+- Project rules: the plan template in [`implementation-planner.md`](implementation-planner.md), [`server/specs/README.md`](../../server/specs/README.md)
 - [Keeping specs, tests and code in sync](https://dev.to/rosgluk/keeping-specs-tests-and-code-in-sync-in-ai-development-jm4) — stable requirement ids, each criterion maps to at least one test (community)
 - [arXiv 2605.21384](https://arxiv.org/html/2605.21384v1) — passing visible tests is weak evidence that the spec is met (preprint)
 - [arXiv 2609.19101](https://arxiv.org/pdf/2609.19101) — verbatim evidence for every verdict; re-run the original tests to catch weakened ones (preprint)
@@ -321,12 +349,12 @@ rule only. `Agent` is limited by rule to `researcher`.
 |---|---|
 | Giving an automated reviewer `Write` or `Edit` without separate control and confirmation | `architecture-reviewer` has only `Read, Glob, Grep`; `brainstorm`, `security-reviewer` and `plan-verifier` have no `Write`/`Edit`. Fixes are made by `implementer` after the user decides. |
 | Creating an agent for a role without its own responsibility, permissions and result | Each agent has a distinct `tools` list and a fixed `## Output format`; "Adding a new agent" below requires both. |
-| Running many agents on dependent stages that will wait for each other anyway | `planner` orders tasks as a DAG; only tasks without dependencies run in parallel. Reviewers run in parallel only after implementation. |
+| Running many agents on dependent stages that will wait for each other anyway | `implementation-planner` orders tasks as a DAG and asks single- vs multi-agent execution; only tasks without dependencies run in parallel. Reviewers run in parallel only after implementation. |
 | Using an Agent Team for a one-file edit or a linear plan | The pipeline uses plain subagents from the main session (hub and spoke), no Agent Teams. |
-| Letting several agents change the same file at once without a worktree or other isolation | Non-overlapping `Owned paths` per task; hotspot files (`container.ts`, `modules/index.ts`, `mocks.ts`, shared contracts + mirror, i18n) have one owner task (`planner` Hard rules). |
+| Letting several agents change the same file at once without a worktree or other isolation | Non-overlapping `Owned paths` per task; hotspot files (`container.ts`, `modules/index.ts`, `mocks.ts`, shared contracts + mirror, i18n) have one owner task (`implementation-planner` Hard rules). |
 | Sending the full diff to the intent classifier and again to the main review | Intent Layer: the classifier gets file paths and hunk headers only, never change bodies (`docs/plans/intent-layer.md`). |
 | Hiding a critical finding only because it is outside the PR scope | The reviewer prompt keeps one signal for a serious out-of-scope problem; `reviewer-core` `INJECTION_GUARD` says intent never turns a real defect into zero findings. |
-| Relying on a text rule where a deterministic hook, schema or permission boundary is needed | Read-only is a tool allowlist, not a prompt line. `Write`/`Edit` of `planner`, `test-writer` and `doc-writer` are limited by the `agent-path-guard.mjs` hook. Bash of `researcher`, `brainstorm`, `security-reviewer` and `doc-writer` (profile `read`) and of `planner`, `plan-verifier` and `test-writer` (profile `checks`) goes through the `agent-bash-guard.mjs` allowlist hook: no `$`, backticks, redirection, `;`, subshells; no unquoted brace, glob or tilde expansion; only listed commands (no `uniq`, `rg`, `sed`, `awk`, `xargs`, interpreters); write-capable options of listed commands (`git --output`, `find -delete`, `sort -o`, abbreviations and clustered short flags included) are refused; test-runner arguments are an allowlist after `--` (`--exclude`, `-t`, `--reporter=default|verbose|dot`), so package-manager config flags (`--node-options`, `--script-shell`, `--config.*`) never pass; 258 tests in `agent-bash-guard.test.mjs`. Remaining gap: a test runner executes project code with full rights (test-writer's own tests could write files); only an OS sandbox closes that. |
+| Relying on a text rule where a deterministic hook, schema or permission boundary is needed | Read-only is a tool allowlist, not a prompt line. `Write`/`Edit` of `implementation-planner`, `test-writer` and `doc-writer` are limited by the `agent-path-guard.mjs` hook. Bash of `researcher`, `brainstorm`, `security-reviewer`, `doc-writer` and `implementation-planner` (profile `read`) and of `plan-verifier` and `test-writer` (profile `checks`) goes through the `agent-bash-guard.mjs` allowlist hook: no `$`, backticks, redirection, `;`, subshells; no unquoted brace, glob or tilde expansion; only listed commands (no `uniq`, `rg`, `sed`, `awk`, `xargs`, interpreters); write-capable options of listed commands (`git --output`, `find -delete`, `sort -o`, abbreviations and clustered short flags included) are refused; test-runner arguments are an allowlist after `--` (`--exclude`, `-t`, `--reporter=default|verbose|dot`), so package-manager config flags (`--node-options`, `--script-shell`, `--config.*`) never pass; 258 tests in `agent-bash-guard.test.mjs`. Remaining gap: a test runner executes project code with full rights (test-writer's own tests could write files); only an OS sandbox closes that. |
 
 ## Adding a new agent
 
