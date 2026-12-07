@@ -1,6 +1,6 @@
 # Spec: Project Context
 Spec ID: SPEC-2026-12-06-project-context
-Status: draft
+Status: approved
 Supersedes: none
 
 Design source: the course design bundle `Dev Digest L05/` (JSX sources
