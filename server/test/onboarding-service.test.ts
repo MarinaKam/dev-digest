@@ -4,7 +4,7 @@
  * `onboarding.it.test.ts`).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LLMProvider, OnboardingTour } from '@devdigest/shared';
+import { StructuredOutputError, type LLMProvider, type OnboardingTour } from '@devdigest/shared';
 import { MockLLMProvider } from '../src/adapters/mocks.js';
 import { OnboardingService } from '../src/modules/onboarding/service.js';
 import type { StoredTourRow } from '../src/modules/onboarding/types.js';
@@ -112,6 +112,7 @@ describe('onboarding generation', () => {
     const req = mock.calls[0]?.req as Record<string, unknown>;
     expect(req.model).toBe('deepseek/deepseek-v4-flash');
     expect(req.maxRetries).toBe(0);
+    expect(req.maxTokens).toBe(8000);
     expect(req.transportRetries).toBe(0);
     expect(req.timeoutMs).toBe(120_000);
     expect(req.signal).toBeInstanceOf(AbortSignal);
@@ -199,6 +200,29 @@ describe('model errors (AC-20)', () => {
     expect(row?.tour.llm_calls).toBe(calls);
     expect(llm.calls).toBe(1);
     expect(JSON.stringify(t.info.mock.calls)).not.toContain('sk-secret');
+  });
+
+  it('a paid call that failed the schema keeps its usage in the tour and the log record', async () => {
+    const llm = failing(new StructuredOutputError('failed schema validation', { tokensIn: 1177, tokensOut: 3000, costUsd: 0.000593, attempts: 1 }));
+    const t = setup({ llm });
+    const row = await t.run();
+    expect(row?.tour.degraded_reason).toBe('llm_invalid_output');
+    expect(row?.tour.llm_calls).toBe(1);
+    expect(row?.tour.tokens_in).toBe(1177);
+    expect(row?.tour.tokens_out).toBe(3000);
+    expect(row?.tour.cost_usd).toBe(0.000593);
+    const record = t.info.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(record.tokens_in).toBe(1177);
+    expect(record.tokens_out).toBe(3000);
+    expect(record.cost_usd).toBe(0.000593);
+    expect(record.llm_calls).toBe(1);
+  });
+
+  it('other errors keep null usage', async () => {
+    const t = setup({ llm: failing(new Error('boom')) });
+    const row = await t.run();
+    expect(row?.tour.tokens_in).toBeNull();
+    expect(row?.tour.cost_usd).toBeNull();
   });
 
   it('a missing key is llm_unavailable with no call', async () => {

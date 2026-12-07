@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { OnboardingNarrative } from '@devdigest/shared';
+import { StructuredOutputError, type OnboardingNarrative } from '@devdigest/shared';
 import {
   buildSkeleton,
   classifyLlmError,
@@ -268,6 +268,11 @@ describe('classifyLlmError (REC5)', () => {
       'llm_invalid_output',
     );
     expect(classifyLlmError(Object.assign(new Error('z'), { name: 'ZodError' }))).toBe('llm_invalid_output');
+  });
+  it('maps a StructuredOutputError to llm_invalid_output', () => {
+    const err = new StructuredOutputError('x', { tokensIn: 1, tokensOut: 2, costUsd: null, attempts: 1 });
+    expect(classifyLlmError(err)).toBe('llm_invalid_output');
+    expect(classifyLlmError({ code: 'structured_output_invalid' })).toBe('llm_invalid_output');
   });
   it('maps anything else to llm_failed', () => {
     expect(classifyLlmError(new Error('502 bad gateway'), new AbortController().signal)).toBe('llm_failed');

@@ -20,7 +20,8 @@ export const MIN_KEPT = 5;
 
 /** Approximate input budget of the one model call, in tokens (AC-18). */
 export const INPUT_TOKEN_BUDGET = 5000;
-export const OUTPUT_MAX_TOKENS = 3000;
+/** Reasoning tokens count against max_tokens: a reasoning model can spend 3000 before the JSON starts. */
+export const OUTPUT_MAX_TOKENS = 8000;
 /** The service enforces this limit itself (REC5). */
 export const LLM_TIMEOUT_MS = 120_000;
 export const LLM_TEMPERATURE = 0.2;

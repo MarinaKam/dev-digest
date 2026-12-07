@@ -223,7 +223,7 @@ Route notes:
     gives `llm_failed`, `llm_timeout` (the service's own 120 s
     `AbortSignal.timeout`) or `llm_invalid_output` (the answer did not match
     `OnboardingNarrative`). The call is one request: `maxRetries: 0` and
-    `transportRetries: 0`, `temperature` 0.2, at most 3,000 output tokens, and
+    `transportRetries: 0`, `temperature` 0.2, at most 8,000 output tokens, and
     an input of about 5,000 tokens (routes, dependency names, folders and
     commands are trimmed first, then the reading path and chains, never below 5
     each).

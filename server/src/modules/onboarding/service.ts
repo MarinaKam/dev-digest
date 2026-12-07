@@ -205,7 +205,13 @@ export class OnboardingService {
         costUsd: answer.costUsd ?? null,
       };
     } catch (err) {
-      return { ...base, outcome: 'skeleton', reason: classifyLlmError(err, signal), llmCalls: 1 };
+      return {
+        ...base,
+        outcome: 'skeleton',
+        reason: classifyLlmError(err, signal),
+        llmCalls: 1,
+        ...usageOf(err),
+      };
     }
   }
 
@@ -223,6 +229,14 @@ export class OnboardingService {
     if (!repo) throw new NotFoundError('Repository not found');
     return repo;
   }
+}
+
+/** The usage of a paid call that failed the schema; nothing for any other error. */
+function usageOf(err: unknown): Pick<GenerationOutcome, 'tokensIn' | 'tokensOut' | 'costUsd'> | null {
+  const e = err as { code?: unknown; tokensIn?: unknown; tokensOut?: unknown; costUsd?: unknown } | null;
+  if (e?.code !== 'structured_output_invalid') return null;
+  if (typeof e.tokensIn !== 'number' || typeof e.tokensOut !== 'number') return null;
+  return { tokensIn: e.tokensIn, tokensOut: e.tokensOut, costUsd: typeof e.costUsd === 'number' ? e.costUsd : null };
 }
 
 /** A tour made from the facts alone. */

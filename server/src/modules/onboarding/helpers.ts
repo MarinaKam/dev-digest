@@ -326,7 +326,7 @@ export function classifyLlmError(err: unknown, signal?: { aborted: boolean }): D
   const message = typeof e?.message === 'string' ? e.message : '';
   if (e?.code === 'config_error' || name === 'ConfigError') return 'llm_unavailable';
   if (signal?.aborted || name === 'TimeoutError' || name === 'AbortError') return 'llm_timeout';
-  if (name === 'ZodError' || /schema validation/i.test(message)) return 'llm_invalid_output';
+  if (e?.code === 'structured_output_invalid' || name === 'ZodError' || /schema validation/i.test(message)) return 'llm_invalid_output';
   return 'llm_failed';
 }
 

@@ -381,8 +381,10 @@ skeleton chose, except as AC-14 and AC-15 allow.
 - NFR-1 (calls): a generation makes at most 1 model call; a skeleton caused by
   the index makes 0 (AC-14, AC-19, AC-27).
 - NFR-2 (input budget): the prompt is at most 5,000 input tokens, estimated
-  with the server's tokenizer (AC-18). The model's output is capped at 3,000
-  tokens.
+  with the server's tokenizer (AC-18). The model's output is capped at 8,000
+  tokens, reasoning included: a reasoning model (the default
+  `deepseek/deepseek-v4-flash`) spent a 3,000 cap on reasoning alone and returned
+  no answer (`finish_reason: length`, 2026-12-07).
 - NFR-3 (time): the model call times out at 120 s, the value conventions
   extraction uses (`server/src/modules/conventions/constants.ts:52`). Building
   the skeleton reads at most 8 manifest files of at most 64 KB each.
