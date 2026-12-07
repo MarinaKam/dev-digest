@@ -73,7 +73,7 @@ inward only, `import type` included.
 - A table has one writer, the repository of the module that owns it:
   `pull_requests`, `pr_files`, `pr_commits` belong to `pulls`; `repos` to
   `repos`; `reviews`, `findings`, `pr_intent`, `agent_runs`, `run_traces` to
-  `reviews`; `agents`, `agent_versions`, `agent_skills` to `agents`; `settings`
+  `reviews`; `pr_brief` to `brief`; `agents`, `agent_versions`, `agent_skills` to `agents`; `settings`
   to `settings`; the index tables to `repo-intel`; `jobs` to
   `src/platform/repository/jobs.ts`. Another module writes through the owner
   (`container.pullsRepo`, `container.reposRepo`). A grouped read for one screen

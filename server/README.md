@@ -1,5 +1,5 @@
 # `@devdigest/api` — the engine (Fastify + Postgres)
-<!-- updated from: server/src/modules/onboarding/{routes,service,helpers,constants}.ts, server/src/vendor/shared/contracts/{knowledge,platform}.ts -->
+<!-- updated from: server/src/modules/brief/{routes,service,helpers,constants}.ts, server/src/vendor/shared/contracts/{brief,platform}.ts, server/src/modules/onboarding/{routes,service,helpers,constants}.ts, server/src/vendor/shared/contracts/knowledge.ts -->
 <!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts, server/src/modules/smart-diff/routes.ts, server/src/modules/smart-diff/service.ts, server/src/modules/smart-diff/helpers.ts, server/src/modules/smart-diff/constants.ts, server/src/modules/smart-diff/repository.ts, server/src/modules/blast/routes.ts, server/src/modules/blast/service.ts, server/src/modules/blast/helpers.ts, server/src/modules/blast/repository.ts, server/src/modules/blast/constants.ts, server/src/modules/repo-intel/service.ts, server/src/vendor/shared/contracts/brief.ts -->
 
 The DevDigest backend: imports repos and pull requests, indexes a repo with
@@ -75,6 +75,7 @@ flowchart TB
     intent["intent<br/>/pulls/:id/intent · /pulls/:id/intent/recompute"]
     smartDiff["smart-diff<br/>/pulls/:id/smart-diff"]
     blast["blast<br/>/pulls/:id/blast"]
+    brief["brief<br/>/pulls/:id/brief (GET, POST)"]
   end
   subgraph Agents["Agents & skills"]
     agents["agents<br/>/agents · /agents/:id · /agents/:id/skills<br/>/agents/:id/context (GET, PUT)"]
@@ -193,6 +194,74 @@ Route notes:
   - **Clients.** The web app's Overview tab (`useBlastRadius`) and the MCP tool
     `devdigest_get_blast_radius` call this route; the tool returns the body
     unchanged.
+
+- PR Brief (two routes, module `modules/brief/`). One structured model call
+  turns the facts of a PR into a summary, up to 6 risks and up to 6 review-focus
+  items (`PrBrief`, `src/vendor/shared/contracts/brief.ts`).
+  - `GET /pulls/:id/brief` answers a `BriefView`: `status` (`none`,
+    `generating` or `ready`), `brief` (the stored `PrBrief` or `null`), `stale`,
+    `current_head_sha` and `last_error` (`{ code, message }` or `null`). It
+    reads only the stored row, the in-memory run state and the PR row: no model
+    call and no GitHub call. `generating` is true while a generation of that PR
+    runs in this process.
+  - `POST /pulls/:id/brief` generates and answers the `BriefView` when the call
+    ends (synchronous, no `202`). Rate limit: 10 per minute
+    (`BRIEF_RATE_LIMIT`). A second POST for a PR whose generation is running
+    joins it and gets the same answer, so it makes no second call. A PR id from
+    another workspace is a `404` on both routes.
+  - **What it reads.** The PR detail is refreshed from GitHub first
+    (`container.pulls.refreshDetail`); then the stored intent (the brief never
+    computes one), the blast radius (`container.blast.get`; a thrown error
+    counts as no blast), the linked issue, and the documents attached to enabled
+    agents and skills in the clone. `missing` on the brief lists what was absent:
+    `intent`, `blast`, `specs`, `linked_issue`. The model gets file paths,
+    counts and roles, never a patch.
+  - **Model.** Feature model `risk_brief` ("Risk Brief" in Settings → Feature
+    Models; default `openai` `gpt-4.1`); a workspace override wins. The key is
+    read through `SecretsProvider`. One request: `maxRetries: 0`,
+    `transportRetries: 0`, `temperature` 0.2, a 60 s limit, reasoning off
+    (`effort: 'none'`). The input budget is 8,000 tokens, trimmed in order:
+    attached documents, linked issue body, PR description, blast callers,
+    secondary files (tests, docs, boilerplate), then the smallest files, and
+    last the never-trimmed texts are cut (`over_budget_cut`: Intent, blast
+    summary, title, each ending in `…`). The final messages are counted again
+    right before the call; if they are still over the budget the model is not
+    called (`llm_failed`, no usage). The 60 s limit starts right before the call.
+    The stored brief keeps the full Intent and blast summary.
+    After the answer a file ref or review-focus item outside the PR's files and
+    the blast map is dropped, a risk with no ref left is dropped, risks are
+    ordered high → medium → low, and the summary is cut to 600 characters. A
+    kept path is stored exactly as the PR file or blast map spells it (`./`,
+    backslashes, spaces, `//` are normalized; case is not; an ambiguous match
+    is dropped).
+  - **Errors.** The body is the usual `{ error: { code, message } }`.
+
+    | Status | `code` | When | Model called |
+    |---|---|---|---|
+    | `422` | `pr_files_unavailable` | the refreshed PR has no changed files | no |
+    | `503` | `llm_unavailable` | no API key for the provider, or `ConfigError` | no |
+    | `502` | `llm_failed` | transport error, timeout or any other model failure | yes or attempted |
+    | `502` | `brief_invalid_output` | the answer did not match `BriefModelOutput` | yes (paid) |
+    | `404` | — | PR outside the workspace | no |
+
+    A failed generation keeps the stored brief and records the error in memory;
+    `GET` shows it as `last_error` until the next POST starts (which clears it).
+    A restart drops it.
+  - **Storage.** Table `pr_brief` (`pr_id`, `json`), written only by the `brief`
+    module. The head SHA is inside the JSON (`brief.head_sha`). `stale` is
+    `brief.head_sha` ≠ `pull_requests.head_sha`, read when the answer is built
+    (also for the POST answer, after the brief is stored). A stored JSON that no longer
+    matches `PrBrief` reads as no brief. Run state is in memory, so the design
+    assumes one API instance, as intent and onboarding do.
+  - **Log record.** Exactly one record per generation: `brief: generated`
+    (`info`) or `brief: failed` (`error`). Fields (`toBriefLogRecord`): `pr_id`,
+    `provider`, `model`, `attempts`, `tokens_in`, `tokens_out`,
+    `reasoning_tokens`, `cost_usd`, `input_tokens`, `trimmed`, `dropped_refs`,
+    `missing`, `head_sha`, `duration_ms`. Never prompt text. A usage figure the
+    provider did not report is `null`, never `0`; a `brief_invalid_output`
+    failure, or a failure after the answer arrived (the store failed), logs the usage of the paid call; any other failure logs `null`.
+  - **Clients.** The Overview tab of the PR page (`useBrief`,
+    `useGenerateBrief`). Screen: `../client/docs/pr-review-screens.md`.
 
 - Onboarding Tour (two routes, module `modules/onboarding/`). Code builds the
   five sections of a tour (`architecture_overview`, `critical_paths`,
