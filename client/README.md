@@ -1,4 +1,5 @@
 # `@devdigest/web` — the studio (Next.js 15)
+<!-- updated from: client/src/app/repos/[repoId]/onboarding/, client/src/lib/hooks/onboarding.ts, client/src/vendor/ui/nav.ts, client/src/components/app-shell/AppShell/helpers.ts -->
 
 The DevDigest UI: import repos, browse pull requests, run and read AI reviews,
 and author agents. App Router + React Server/Client components, data via
@@ -14,7 +15,7 @@ dashboard screens.)
 - **API base:** `NEXT_PUBLIC_API_BASE` (default `http://localhost:3001`), used by
   `src/lib/api.ts`. Every data hook lives in `src/lib/hooks/<domain>.ts`
   (`repos`, `pulls`, `reviews`, `agents`, `skills`, `conventions`, `settings`,
-  `trace`, `context`, `repo-intel`), next to the query keys of that domain.
+  `trace`, `context`, `repo-intel`, `onboarding`), next to the query keys of that domain.
 - **Run:** `pnpm dev` (`:3000`). **Test:** `pnpm test` (vitest + jsdom, fetch
   mocked — no API needed). **Typecheck:** `pnpm typecheck`. **Lint:** `pnpm lint`.
 
@@ -30,6 +31,7 @@ flowchart TD
   PULLS --> PR["/pulls/:number<br/>review detail<br/>(overview · diff · findings)"]
 
   CTX["/repos/:repoId/context<br/>Project Context<br/>(documents · preview · edit)"]
+  TOUR["/repos/:repoId/onboarding<br/>Onboarding Tour"]
   AGENTS["/agents"] --> AGENT["/agents/:id<br/>editor (config)"]
   SKILLS["/skills<br/>skill list + editor"]
   CONV["/conventions<br/>extractor (active repo)"]
@@ -38,12 +40,21 @@ flowchart TD
   PULLS -->|"GET /repos/:id/pulls · /repos/:id/index-state"| API
   PR -->|"GET /pulls/:id · /reviews · /pulls/:id/comments<br/>POST /pulls/:id/review · /findings/:id/(accept|dismiss)"| API
   CTX -->|"GET /repos/:id/context · /context/file<br/>PUT /repos/:id/context/file"| API
+  TOUR -->|"GET /repos/:id/onboarding (polled while generating)<br/>POST /repos/:id/onboarding/generate"| API
   AGENTS -->|"/agents · /agents/:id"| API
   SKILLS -->|"/skills · /skills/import/preview · /skills/import/url/preview"| API
   CONV -->|"/repos/:id/conventions · /extract · /skill"| API
   CONV -->|"Create skill"| SKILLS
   SETTINGS -->|"/settings · /providers"| API
 ```
+
+`/repos/:repoId/onboarding` is the Onboarding Tour of a repo (`useOnboarding`,
+`useGenerateOnboarding` in `src/lib/hooks/onboarding.ts`); it is not the add-repo
+page `/onboarding`. The view is polled every 2 s while the server says
+`generating`. Its texts are in `messages/en/onboardingTour.json`;
+`messages/en/onboarding.json` belongs to the add-repo page. The sidebar item
+`onboarding-tour` is active only on `/repos/<id>/onboarding`
+(`activeKeyFor` in `AppShell/helpers.ts`).
 
 `/conventions` has no repo id in its URL (as in the design): it works on the
 active repo of `src/lib/repo-context.tsx` (the repo last opened by URL or picked

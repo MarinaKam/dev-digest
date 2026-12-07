@@ -1,4 +1,5 @@
 # `@devdigest/api` — the engine (Fastify + Postgres)
+<!-- updated from: server/src/modules/onboarding/{routes,service,helpers,constants}.ts, server/src/vendor/shared/contracts/{knowledge,platform}.ts -->
 <!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts, server/src/modules/smart-diff/routes.ts, server/src/modules/smart-diff/service.ts, server/src/modules/smart-diff/helpers.ts, server/src/modules/smart-diff/constants.ts, server/src/modules/smart-diff/repository.ts, server/src/modules/blast/routes.ts, server/src/modules/blast/service.ts, server/src/modules/blast/helpers.ts, server/src/modules/blast/repository.ts, server/src/modules/blast/constants.ts, server/src/modules/repo-intel/service.ts, server/src/vendor/shared/contracts/brief.ts -->
 
 The DevDigest backend: imports repos and pull requests, indexes a repo with
@@ -83,6 +84,7 @@ flowchart TB
   end
   subgraph Intel["Repo intelligence"]
     repoIntel["repo-intel<br/>/repos/:id/index-state · /resync"]
+    onboarding["onboarding<br/>/repos/:id/onboarding · /onboarding/generate"]
   end
   subgraph Platform["Platform"]
     settings["settings<br/>/settings · /providers"]
@@ -191,6 +193,57 @@ Route notes:
   - **Clients.** The web app's Overview tab (`useBlastRadius`) and the MCP tool
     `devdigest_get_blast_radius` call this route; the tool returns the body
     unchanged.
+
+- Onboarding Tour (two routes, module `modules/onboarding/`). Code builds the
+  five sections of a tour (`architecture_overview`, `critical_paths`,
+  `how_to_run`, `guided_reading`, `first_tasks`, always in that order) from the
+  repo-intel index; the model is called at most once per generation and only
+  adds text.
+  - `GET /repos/:id/onboarding` answers an `OnboardingView`
+    (`{ state, tour, stale, error }`). `state` is `unavailable` (no clone or no
+    index state), `generating`, `failed` (the last run ended in a server error;
+    `error` holds a fixed message, never the error text), `ready` or `none`.
+    `tour` is the stored tour, also while `generating` or `failed`; `stale` is
+    true when the stored tour's `index_sha` differs from the current
+    `last_indexed_sha`. It reads only the stored row and the index state, and
+    checks the in-memory run state before the row, so a run that ends in
+    between is not shown as `none`.
+  - `POST /repos/:id/onboarding/generate` answers `202 { state: "generating" }`
+    and builds the tour in the background, in this process: the run is
+    in-memory fire-and-forget, not a `container.jobs` job, so it assumes a
+    single API instance and a restart drops a run in flight. `409
+    onboarding_unavailable` when the repo has no clone or index state yet;
+    `409 onboarding_running` when a generation for that repo is already
+    running. A repo of another workspace is a `404`.
+  - **When the model is called.** Only for an index of status `full` or
+    `partial` that has rank rows. Otherwise the tour is a skeleton with
+    `degraded_reason` `index_not_full` or `no_rank` and `llm_calls: 0`. A
+    missing provider key (no secret, or a `ConfigError` from `container.llm()`)
+    gives the skeleton with `llm_unavailable` and no request. A failed call
+    gives `llm_failed`, `llm_timeout` (the service's own 120 s
+    `AbortSignal.timeout`) or `llm_invalid_output` (the answer did not match
+    `OnboardingNarrative`). The call is one request: `maxRetries: 0` and
+    `transportRetries: 0`, `temperature` 0.2, at most 3,000 output tokens, and
+    an input of about 5,000 tokens (routes, dependency names, folders and
+    commands are trimmed first, then the reading path and chains, never below 5
+    each).
+  - **Grounding.** The model's text is merged into the skeleton: a path or a
+    command counts only if it is in the skeleton lists, a `first_tasks` scope
+    must be an indexed file, a facts folder or a folder prefix of indexed
+    files, and at most 3 tasks are kept. Dropped items are counted in the log.
+  - **Model setting.** The feature model `onboarding` ("Onboarding Tour" in
+    Settings → Feature Models, `FEATURE_MODELS` in
+    `src/vendor/shared/contracts/platform.ts`) picks the provider and model;
+    the default is `openrouter` `deepseek/deepseek-v4-flash`. The service uses
+    only the provider of the choice and reads that provider's key through
+    `SecretsProvider` (`OPENROUTER_API_KEY`, `OPENAI_API_KEY` or
+    `ANTHROPIC_API_KEY`).
+  - **Log line.** A finished generation logs one `info` line, message
+    `onboarding generation`, with `repo` (full name), `model`, `llm_calls`,
+    `tokens_in`, `tokens_out`, `cost_usd`, `duration_ms`, `items_dropped`,
+    `outcome` (`ok` or `skeleton:<reason>`) and `tokens_estimate`. Never prompt
+    or file text. A run that throws logs `onboarding generation failed` at
+    `error` with `repo` and the error's `name` only.
 
 ## Environment
 
