@@ -21,6 +21,9 @@ import type {
 } from './types.js';
 import { REVIEW_STRATEGY } from './constants.js';
 import { supersededRunEnd, taskLine } from './helpers.js';
+import { stat } from 'node:fs/promises';
+import { readCloneDocStrict } from '../../platform/clone-docs.js';
+import { loadProjectContext } from './project-context.js';
 import { loadDiff } from '../_shared/diff-loader.js';
 import type { Logger } from '../_shared/logger.js';
 
@@ -65,6 +68,15 @@ export type { Logger } from '../_shared/logger.js';
 /** Short sha256 prefix of a prompt section: enough to compare two assemblies, not to read one. */
 function sectionFingerprint(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 12);
+}
+
+/** True when the path is a folder on disk. */
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /** 950 → "950", 12_400 → "12.4k". */
@@ -263,6 +275,17 @@ export class ReviewRunExecutor {
       const skills = await this.agents.promptSkills(workspaceId, agent.id);
       const skillsTokens = this.logSkills(skills, runLog);
 
+      // Project context: documents attached to the agent and its skills, read
+      // from the clone. No attachment → no section, no rule, no log line.
+      const projectContext = await loadProjectContext({
+        clonePath: repo.clonePath,
+        paths: await this.agents.promptContextPaths(workspaceId, agent.id),
+        read: readCloneDocStrict,
+        cloneExists: isDirectory,
+        countTokens: (text) => this.container.tokenizer.count(text),
+        runLog,
+      });
+
       // ---- Engine: assemble → single-pass → grounding -----------------------
       // The pure review pipeline lives in @devdigest/reviewer-core (shared with
       // the CI runner). The service owns only I/O: repo-intel context resolution
@@ -285,6 +308,7 @@ export class ReviewRunExecutor {
         ...(pull.body ? { prDescription: pull.body } : {}),
         ...(intent ? { intent } : {}),
         ...(skills.length > 0 ? { skills } : {}),
+        ...(projectContext.specs.length > 0 ? { specs: projectContext.specs } : {}),
         task,
         sessionId: `${repo.owner}/${repo.name}#${pull.number}:${agent.name}`,
         onEvent: (e) => runLog.event(e.kind, e.msg, e.data),
@@ -300,7 +324,10 @@ export class ReviewRunExecutor {
         },
       });
       const { tokensIn, tokensOut, grounding } = outcome;
-      const promptAssembly = this.withSkillTokens(outcome.assembly, skillsTokens);
+      const promptAssembly = this.withSpecsTokens(
+        this.withSkillTokens(outcome.assembly, skillsTokens),
+        projectContext.tokens,
+      );
       // null = the price is unknown; 0 = a free model. Keep them apart (`??`).
       const costUsd = outcome.costUsd ?? null;
       runLog.info(
@@ -386,7 +413,8 @@ export class ReviewRunExecutor {
         })),
         raw_output: outcome.raw,
         memory_pulled: [],
-        specs_read: [],
+        specs_read: projectContext.specsRead,
+        ...(projectContext.missing.length > 0 ? { specs_missing: projectContext.missing } : {}),
         // Persisted log = the run's FULL event buffer (incl. shared pre-work:
         // diff load + intent), not just events recorded inside this method.
         log: runLog.logFor(runId),
@@ -610,6 +638,12 @@ export class ReviewRunExecutor {
   private withSkillTokens(assembly: PromptAssembly, skillsTokens: number | null): PromptAssembly {
     if (skillsTokens === null || !assembly.skills) return assembly;
     return { ...assembly, skills_tokens: skillsTokens };
+  }
+
+  /** Put the project-context section's token count, counted before the call, on the trace. */
+  private withSpecsTokens(assembly: PromptAssembly, specsTokens: number | null): PromptAssembly {
+    if (specsTokens === null || !assembly.specs) return assembly;
+    return { ...assembly, specs_tokens: specsTokens };
   }
 
   /**

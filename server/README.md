@@ -76,8 +76,9 @@ flowchart TB
     blast["blast<br/>/pulls/:id/blast"]
   end
   subgraph Agents["Agents & skills"]
-    agents["agents<br/>/agents · /agents/:id · /agents/:id/skills"]
-    skills["skills<br/>/skills · /skills/:id · /skills/:id/versions<br/>/skills/import/preview (1.5 MiB body limit)<br/>/skills/import/url/preview"]
+    agents["agents<br/>/agents · /agents/:id · /agents/:id/skills<br/>/agents/:id/context (GET, PUT)"]
+    skills["skills<br/>/skills · /skills/:id · /skills/:id/versions<br/>/skills/import/preview (1.5 MiB body limit)<br/>/skills/import/url/preview<br/>/skills/:id/context (GET, PUT)"]
+    projectContext["project-context<br/>/repos/:id/context · /repos/:id/context/file (GET, PUT)"]
     conventions["conventions<br/>/repos/:id/conventions · /extract<br/>/repos/:id/conventions/:conventionId · /skill"]
   end
   subgraph Intel["Repo intelligence"]
@@ -91,6 +92,18 @@ flowchart TB
 ```
 
 Route notes:
+
+- Project Context (seven routes: `GET /repos/:id/context`,
+  `GET` and `PUT /repos/:id/context/file`, `GET` and `PUT /agents/:id/context`,
+  `GET` and `PUT /skills/:id/context`). The list answers `{ state, globs, docs,
+  limited, total_tokens }`; `state: "clone_missing"` (empty list) while the
+  latest clone job is not `done`. At most 2,000 documents per list; tokens are
+  cached by clone path, path, size and mtime. A `context/file` path must be a
+  listed document: unsafe or non-matching path `400`, not listed `404`. `PUT`
+  rewrites the file in the clone's working tree only (no git, no job, no
+  model): text with a NUL `400`, over 204,800 bytes `413`. No route creates,
+  renames or deletes a document. A save logs `repo_id`, `path`, `size_bytes`,
+  never the text.
 
 - `GET /repos/:id/pulls` syncs the list from GitHub, then answers the stored
   PRs (`PrMeta[]`). When GitHub refuses the repository to the token (sync
@@ -192,6 +205,7 @@ Route notes:
 | `EMBEDDINGS_ENABLED` | `false` | memory/RAG embeddings (OpenAI); off → **zero** OpenAI calls |
 | `REPO_INTEL_ENABLED` | `true` | repo skeleton + callers in the prompt; `false` → ripgrep-only |
 | `DEVDIGEST_CLONE_DIR` | `./clones` | imported-repo checkouts (git-ignored) |
+| `PROJECT_CONTEXT_GLOBS` | `**/{specs,docs,insights}/**/*.md` | comma-separated repo-relative globs that bound which documents Project Context lists, reads and saves; a glob that does not end in `.md` is refused at boot |
 | `LOG_LEVEL` | `info` (`silent` in test) | pino level |
 | `PROMPT_LOG_VERBOSE` | unset | `1` adds a per-file diff breakdown and a short sha256 per section to the `prompt: assembled` log record. Honoured **only** when `NODE_ENV=development`; ignored otherwise. Never adds prompt text |
 | `NODE_ENV` | `development` | `test` → silent logs + global rate-limit disabled |

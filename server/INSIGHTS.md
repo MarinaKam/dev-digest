@@ -22,6 +22,7 @@ only if it is not obvious from reading the code.
 
 ## What Doesn't Work
 <!-- Failed approaches, dead ends and antipatterns, each with the reason it failed. -->
+- **2026-12-06** — Never pass repository- or user-sized text straight to js-tiktoken `encode`: its BPE merge is quadratic in one pre-tokenizer piece, and a run of letters, spaces, newlines, `=`, CJK or emoji is one piece (measured: `'a'.repeat(20_000)` 15.6 s, `'中'`×8,000 23 s; digits are safe, cl100k caps them at 3). One 200 KB minified/base64 run froze the single API process for ~27 min and hung an integration test with the event loop blocked, so vitest timeouts never fired (symptom: a worker at 100% CPU, no output). `TiktokenTokenizer.count` now slices runs over 64 code points / 64 UTF-8 bytes; keep every new token count behind that method. Evidence: `server/src/adapters/tokenizer/index.ts:48`, `server/test/tokenizer.test.ts`.
 - **2026-11-21** — Do not estimate an OpenRouter run's cost as tokens × the model's list price. OpenRouter routes the same model to different upstream providers at different prices: in one batch on `deepseek/deepseek-v4-flash`, ~3K-token runs cost $0.00005 via Baidu Qianfan and $0.00043 via DeepInfra (about 8×). Only `usage.cost` is right; the price book is a fallback for when it is absent. Evidence: `server/src/platform/price-book.ts:35`.
 - **2026-11-21** — A test that proves "a failed run is not counted in the PR cost" by actually failing a run proves nothing about the `status = 'done'` filter: a failed run already has `cost_usd = NULL`, so the `IS NOT NULL` clause alone passes it. To pin the status filter, insert `agent_runs` rows directly with a non-done status AND a cost. Evidence: `server/test/reviews.it.test.ts:407`.
 - **2026-11-27** — Do not switch a service from `new XRepository(container.db)` to a `container.xRepo` getter without reading its tests: `agents-versions.it.test.ts` builds the service over `{ db } as unknown as Container`, and the indexer tests build a container literal with only `git`, `depgraph`, `tokenizer`, `sourceParser`. A getter that the literal lacks is `undefined` at run time while the type check stays green. A new container dependency of the indexer must be added to both literals. Evidence: `server/test/agents-versions.it.test.ts:167`, `server/test/indexer-pipeline.test.ts:132`.
@@ -36,6 +37,7 @@ only if it is not obvious from reading the code.
 
 ## Codebase Patterns
 <!-- Conventions and architecture decisions specific to this module. -->
+- **2026-12-06** — `writeCloneDocAtomic` throws a plain `Error` (no errno `code`) for a refusal and the raw Node error for an I/O failure. The project-context service maps no `code` → 400, `ENOENT` (file gone since the listing) → 404, any other errno → rethrow (500). Reuse that split for any new caller of the writer rather than turning every throw into 400. Evidence: `server/src/modules/project-context/service.ts:81`.
 - **2026-11-21** — In `agent_runs.cost_usd`, NULL and 0 mean different things and must never be merged: NULL = no cost data (failed/cancelled run, unknown model price, run made before migration 0010), 0 = a free model. Write with `?? null`, never `||`. The PR list sums only `status='done'` rows with a non-null cost, and a PR with no such row returns `cost_usd: null`, not 0. Evidence: `server/src/modules/pulls/routes.ts:144`.
 
 - **2026-11-21** — Anything the PR list shows per PR is computed in the list route with one grouped query over all listed PR ids and joined in JS (score, cost, active runs, findings per severity). Do not add a per-PR query or a per-row client request: the demo PR `demo/repo-activity-summary` is exactly that N+1 and the Performance Reviewer flags it. Evidence: `server/src/modules/pulls/routes.ts:114`.
@@ -71,6 +73,8 @@ only if it is not obvious from reading the code.
 
 ## Tool & Library Notes
 <!-- Quirks and gotchas of dependencies and tooling. -->
+- **2026-12-06** — `pnpm typecheck` does not type-check `test/`: `server/tsconfig.json` has `"include": ["src/**/*.ts"]`, and vitest strips types without checking them. A report that an integration test "typechecks" because `pnpm typecheck` is green proves nothing about the test file; the same scope is why the IDE shows `TS2307 @devdigest/shared` in `test/*.ts` (noise, vitest resolves the alias). Evidence: `server/tsconfig.json:28`.
+- **2026-12-06** — Biome prints only a capped number of diagnostics, so a per-file diff of `pnpm lint` output against a baseline misses warnings. To find which files added warnings, run `pnpm lint --max-diagnostics=1000` and compare file:rule counts; the `Found N warnings` total is always complete. Evidence: `/run-plan` project-context, server baseline 169 vs 175.
 - **2026-11-21** — Integration tests build their database from the SQL files in `src/db/migrations/`, not from the Drizzle schema. After a change in `src/db/schema/`, `*.it.test.ts` keeps running against the old tables until `pnpm db:generate` has produced the new migration file. Typecheck and unit tests stay green in that state, so run generate before trusting the integration lane. Evidence: `server/test/helpers/pg.ts:42`.
 
 - **2026-11-22** — `pnpm lint` (Biome 2.6.8, config in the repo root `biome.json`) passes with about 180 warnings, 154 of them `noNonNullAssertion` in `test/`. That is the baseline, not a regression; the command fails only on errors. Four starter files with real errors (`noImplicitAnyLet`, `noAssignInExpressions`) are downgraded by path in the `overrides` block; code outside that list gets the full rule set. Evidence: `biome.json:33`.
@@ -95,6 +99,9 @@ only if it is not obvious from reading the code.
 
 ## Session Notes
 <!-- What a session accomplished or decided, one line per point, under a `### YYYY-MM-DD` subheading. -->
+
+### 2026-12-06
+- `/run-plan` project-context: 14 tasks in 3 waves; new `project-context` module, `context_paths` columns on `agents`/`skills` (written only by their owner modules), run-time loading in `reviews/project-context.ts`. One fix round: a domain `types.ts` imported a type from `platform/` — `lint:arch` does not catch it, the architecture reviewer did.
 
 ### 2026-11-28
 - L02 homework: `conventions` module (spec 004), skill import from a URL with an SSRF guard (`src/adapters/http/`), injection flags on skills, the API Contract Reviewer removed from the seed.
