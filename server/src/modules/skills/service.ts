@@ -1,5 +1,6 @@
 import {
   SKILL_IMPORT_URL_MAX_BYTES,
+  type ContextAttachments,
   type CreateSkill,
   type Skill,
   type SkillImportPreview,
@@ -9,14 +10,15 @@ import {
   type UpdateSkill,
 } from '@devdigest/shared';
 import type { Container } from '../../platform/container.js';
-import { ConflictError, NotFoundError, PayloadTooLargeError } from '../../platform/errors.js';
+import { compileContextGlobs, validateAttachmentPaths } from '../_shared/context-paths.js';
+import { BadRequestError, ConflictError, NotFoundError, PayloadTooLargeError } from '../../platform/errors.js';
 import {
   CREATED_VERSION_NOTE,
   MAX_UPLOAD_BYTES,
   URL_IMPORT_MAX_REDIRECTS,
   URL_IMPORT_TIMEOUT_MS,
 } from './constants.js';
-import { bodyChanged, toSkillDto, toSkillVersionDto } from './helpers.js';
+import { bodyChanged, toContextAttachments, toSkillDto, toSkillVersionDto } from './helpers.js';
 import { buildImportPreview, buildTextPreview } from './import/preview.js';
 import { type NameTaken, SkillsRepository } from './repository.js';
 import type { ExtractedSkillInput, SkillRecord } from './types.js';
@@ -115,6 +117,26 @@ export class SkillsService {
     await this.requireSkill(workspaceId, id);
     const rows = await this.repo.versions(workspaceId, id);
     return rows.map(toSkillVersionDto);
+  }
+
+  async getContext(workspaceId: string, id: string): Promise<ContextAttachments> {
+    const paths = await this.repo.contextPaths(workspaceId, id);
+    if (!paths) throw new NotFoundError('Skill not found');
+    return toContextAttachments(paths);
+  }
+
+  /**
+   * Replace the skill's attached document paths. 404 first, then the path
+   * rules (400 with the problems). Not a skill edit: no version bump, no
+   * `skill_versions` row.
+   */
+  async setContext(workspaceId: string, id: string, paths: string[]): Promise<ContextAttachments> {
+    await this.requireSkill(workspaceId, id);
+    const problems = validateAttachmentPaths(paths, compileContextGlobs(this.container.config.projectContextGlobs));
+    if (problems.length > 0) throw new BadRequestError('Invalid context paths', problems);
+    const ok = await this.repo.setContextPaths(workspaceId, id, paths);
+    if (!ok) throw new NotFoundError('Skill not found');
+    return toContextAttachments(paths);
   }
 
   /** Parse an upload into a draft. Writes nothing. */

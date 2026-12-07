@@ -120,6 +120,13 @@
       "when": 1795997978946,
       "tag": "0016_plain_iron_fist",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796611018101,
+      "tag": "0017_bent_betty_brant",
+      "breakpoints": true
     }
   ]
 }

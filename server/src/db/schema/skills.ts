@@ -1,4 +1,5 @@
 import { pgTable, uuid, text, integer, boolean, jsonb, primaryKey, uniqueIndex } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { now } from './_shared';
 import { workspaces } from './core';
 
@@ -14,6 +15,9 @@ export const skills = pgTable('skills', {
     enum: ['manual', 'imported_url', 'imported_file', 'extracted', 'community'],
   }).notNull(),
   body: text('body').notNull(),
+  // Ordered repo-relative paths of attached project-context files. Replaced as a
+  // whole by the attachment route; never part of a version snapshot.
+  contextPaths: text('context_paths').array().notNull().default(sql`'{}'::text[]`),
   enabled: boolean('enabled').notNull().default(true),
   version: integer('version').notNull().default(1),
   evidenceFiles: jsonb('evidence_files').$type<string[]>(),

@@ -1,6 +1,7 @@
 import type { Container } from '../../platform/container.js';
 import type {
   Agent,
+  AgentContextAttachments,
   AgentSkillLink,
   AgentVersion,
   CiFailOn,
@@ -8,9 +9,10 @@ import type {
   Provider,
   ReviewStrategy,
 } from '@devdigest/shared';
-import { NotFoundError } from '../../platform/errors.js';
+import { BadRequestError, NotFoundError } from '../../platform/errors.js';
+import { compileContextGlobs, validateAttachmentPaths } from '../_shared/context-paths.js';
 import { AgentsRepository } from './repository.js';
-import { toAgentDto, toAgentVersionDto } from './helpers.js';
+import { toAgentDto, toAgentVersionDto, toContextAttachments } from './helpers.js';
 
 /**
  * A2 — agents service. Business logic for the Agents tab + Agent Editor.
@@ -173,6 +175,37 @@ export class AgentsService {
     const resolvedOrder = order ?? existing.length;
     await this.repo.linkSkill(agentId, skillId, resolvedOrder);
     return this.skillLinks(agentId);
+  }
+
+  /** The agent's attached document paths plus those inherited from enabled linked skills. */
+  async getContext(workspaceId: string, agentId: string): Promise<AgentContextAttachments> {
+    if ((await this.repo.contextPaths(workspaceId, agentId)) === undefined) {
+      throw new NotFoundError('Agent not found');
+    }
+    return toContextAttachments(await this.repo.promptContextPaths(workspaceId, agentId));
+  }
+
+  /**
+   * Replace the agent's attached document paths. 404 first (another workspace's
+   * agent is absent), then every path rule; a bad list stores nothing.
+   */
+  async setContext(
+    workspaceId: string,
+    agentId: string,
+    paths: string[],
+  ): Promise<AgentContextAttachments> {
+    if ((await this.repo.contextPaths(workspaceId, agentId)) === undefined) {
+      throw new NotFoundError('Agent not found');
+    }
+    const problems = validateAttachmentPaths(
+      paths,
+      compileContextGlobs(this.container.config.projectContextGlobs),
+    );
+    if (problems.length > 0) throw new BadRequestError('Invalid context paths', { problems });
+    if (!(await this.repo.setContextPaths(workspaceId, agentId, paths))) {
+      throw new NotFoundError('Agent not found');
+    }
+    return toContextAttachments(await this.repo.promptContextPaths(workspaceId, agentId));
   }
 
   /** Throws NotFound unless every skill id is a skill of the workspace. */

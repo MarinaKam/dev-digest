@@ -1,4 +1,4 @@
-import type { Skill, SkillVersion } from '@devdigest/shared';
+import type { ContextAttachments, Skill, SkillVersion } from '@devdigest/shared';
 import { findInjectionFlags } from './injection.js';
 import type { SkillPatch, SkillRecord, SkillUserRecord, SkillVersionRecord } from './types.js';
 
@@ -33,4 +33,9 @@ export function toSkillVersionDto(row: SkillVersionRecord): SkillVersion {
 /** A save makes a new version only when it changes the body (rule 5). */
 export function bodyChanged(current: SkillRecord, patch: SkillPatch): boolean {
   return patch.body !== undefined && patch.body !== current.body;
+}
+
+/** Map the stored attachment list to the public `ContextAttachments` DTO. */
+export function toContextAttachments(paths: string[]): ContextAttachments {
+  return { paths: [...paths] };
 }
