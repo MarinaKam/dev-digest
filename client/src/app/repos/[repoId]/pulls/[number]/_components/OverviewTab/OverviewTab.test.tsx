@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -9,7 +10,13 @@ import { OverviewTab } from "./OverviewTab";
 
 const h = vi.hoisted(() => ({ card: vi.fn(), view: undefined as unknown }));
 
-vi.mock("../IntentCard", () => ({ IntentCard: () => <div data-testid="intent" /> }));
+vi.mock("../IntentCard", () => ({
+  IntentCard: ({ footer }: { footer?: ReactNode }) => (
+    <div data-testid="intent">
+      {footer && <div data-testid="intent-footer">{footer}</div>}
+    </div>
+  ),
+}));
 vi.mock("../BlastRadiusCard", () => ({
   BlastRadiusCard: (props: unknown) => {
     h.card(props);
@@ -60,16 +67,30 @@ describe("OverviewTab", () => {
     const description = screen.getByText("Body text");
 
     expect(screen.getByText("Limiter blocks bursts")).toBeInTheDocument();
-    expect(screen.getByText("1 item")).toBeInTheDocument();
+    expect(screen.getByLabelText("1 item")).toBeInTheDocument();
+    expect(screen.getByText("PR Brief")).toBeInTheDocument();
+    expect(follows(screen.getByText("PR Brief"), summary)).toBe(true);
     expect(screen.getAllByText(brief.missing.blast)).toHaveLength(1);
 
-    // Intent and Risk areas share the left column; Blast radius is its sibling in the grid row.
-    expect(intent.parentElement).toBe(risks.closest("section")?.parentElement);
-    expect(intent.parentElement?.parentElement).toBe(blast.parentElement);
-    expect(blast.parentElement).toHaveStyle({ display: "grid" });
+    // The grid row has exactly two columns: Intent (Risk areas in its footer) and Blast radius.
+    expect(screen.getByTestId("intent-footer")).toContainElement(risks);
+    const row = intent.parentElement?.parentElement as HTMLElement;
+    expect(row).toHaveStyle({ display: "grid" });
+    expect(row.children).toHaveLength(2);
+    expect(row.children[0]).toContainElement(intent);
+    expect(row.children[1]).toContainElement(blast);
+    // The right cell is the scroll container, focusable by keyboard.
+    const cell = screen.getByRole("region", { name: brief.block.blast });
+    expect(cell).toBe(row.children[1]);
+    expect(cell).toHaveStyle({ overflowY: "auto" });
+    expect(cell).toHaveAttribute("tabindex", "0");
+    expect(cell).toContainElement(blast);
+    // Review focus is a sibling after the row, not inside a column.
+    expect(row.nextElementSibling).toBe(focus.closest("section"));
+    expect(row).not.toContainElement(focus);
     expect(follows(summary, intent)).toBe(true);
     expect(follows(intent, risks)).toBe(true);
-    expect(follows(intent.parentElement as Element, blast)).toBe(true);
+    expect(follows(intent, blast)).toBe(true);
     expect(follows(blast, focus)).toBe(true);
     expect(follows(focus, missing)).toBe(true);
     expect(follows(missing, description)).toBe(true);
@@ -91,6 +112,6 @@ describe("OverviewTab", () => {
     expect(screen.getByText("Adds a rate limiter to the pulls routes.")).toBeInTheDocument();
     expect(screen.getByText("No risk areas flagged.")).toBeInTheDocument();
     expect(screen.getByText("No focus items.")).toBeInTheDocument();
-    expect(screen.getByText("0 items")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 items")).toBeInTheDocument();
   });
 });

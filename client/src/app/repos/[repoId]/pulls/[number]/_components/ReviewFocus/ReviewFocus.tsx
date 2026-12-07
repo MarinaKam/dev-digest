@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Badge, SectionLabel, Skeleton } from "@devdigest/ui";
+import { Badge, Icon, Skeleton } from "@devdigest/ui";
 import type { ReviewFocusItem } from "@devdigest/shared";
 import { s } from "./styles";
 
@@ -23,34 +23,38 @@ export function ReviewFocus({ items, loading = false, onOpenFile }: ReviewFocusP
 
   return (
     <section style={s.section} aria-busy={loading}>
-      <SectionLabel
-        icon="Target"
-        right={!loading && <Badge>{t("focus.count", { count: items.length })}</Badge>}
-      >
-        {t("focus.title")}
-      </SectionLabel>
+      <div style={s.header}>
+        <Icon.ListChecks size={14} style={s.headerIcon} aria-hidden />
+        <span style={s.title}>{t("focus.title")}</span>
+        {!loading && (
+          <span role="img" aria-label={t("focus.count", { count: items.length })}>
+            <Badge color="var(--accent-text)" bg="var(--accent-bg)">
+              {items.length}
+            </Badge>
+          </span>
+        )}
+      </div>
       {loading ? (
         <div style={s.skeletons}>
-          <Skeleton height={34} />
-          <Skeleton height={34} />
+          <Skeleton height={20} />
+          <Skeleton height={20} />
         </div>
       ) : items.length === 0 ? (
         <p style={s.empty}>{t("focus.empty")}</p>
       ) : (
         <ul style={s.list}>
           {items.map((item, index) => (
-            <li key={`${item.file}:${item.line}:${item.reason}`}>
+            <li key={`${item.file}:${item.line}:${item.reason}`} style={s.item}>
               <button
                 type="button"
-                style={s.item}
+                className="mono"
+                style={s.where}
                 title={t("focus.open", { file: item.file, line: item.line })}
                 onClick={() => open(item, index)}
               >
-                <span className="mono" style={s.where}>
-                  {item.file}:{item.line}
-                </span>
-                {` — ${item.reason}`}
+                {item.file}:{item.line}
               </button>
+              {` — ${item.reason}`}
               {missingIndex === index && <div style={s.notInDiff}>{t("fileNotInDiff")}</div>}
             </li>
           ))}

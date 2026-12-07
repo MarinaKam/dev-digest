@@ -36,14 +36,17 @@ beforeEach(() => h.setMany.mockClear());
 afterEach(cleanup);
 
 describe("ReviewFocus", () => {
-  it("items in stored order as file:line — reason, with a count badge", () => {
+  it("items in stored order as a bulleted file:line — reason list, with the count badge after the title", () => {
     show(ITEMS);
-    expect(screen.getByText("2 items")).toBeInTheDocument();
-    const texts = screen.getAllByRole("button").map((button) => button.textContent);
-    expect(texts).toEqual([
+    const badge = screen.getByLabelText("2 items");
+    expect(badge).toHaveTextContent("2");
+    expect(screen.getByText(brief.focus.title).compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rows = screen.getAllByRole("listitem").map((row) => row.textContent);
+    expect(rows).toEqual([
       "src/a.ts:12 — The limit is applied here.",
       "src/blast-only.ts:3 — Caller of the changed symbol.",
     ]);
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["src/a.ts:12", "src/blast-only.ts:3"]);
   });
 
   it("click changed file → one setMany with tab=diff, file, line", () => {
@@ -63,7 +66,7 @@ describe("ReviewFocus", () => {
   it("empty → 'No focus items.'; loading → aria-busy placeholders", () => {
     show([]);
     expect(screen.getByText("No focus items.")).toBeInTheDocument();
-    expect(screen.getByText("0 items")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 items")).toHaveTextContent("0");
     cleanup();
     show(ITEMS, true);
     expect(screen.getByText(brief.focus.title).closest("section")).toHaveAttribute("aria-busy", "true");

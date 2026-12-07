@@ -2,7 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import type { BlastDegradedReason } from "@devdigest/shared";
-import { Badge, Button } from "@devdigest/ui";
+import { Badge } from "@devdigest/ui";
+import { RefreshIconButton } from "../../RefreshIconButton";
 import { s } from "./styles";
 
 interface BlastIndexNoticeProps {
@@ -19,9 +20,11 @@ export function BlastIndexNotice({ reason, onResync, resyncing }: BlastIndexNoti
         {t("index.badge")}
       </Badge>
       <span style={s.reason}>{t(`index.reason.${reason}`)}</span>
-      <Button kind="secondary" size="sm" icon="RefreshCw" loading={resyncing} onClick={onResync}>
-        {resyncing ? t("index.resyncing") : t("index.resync")}
-      </Button>
+      <RefreshIconButton
+        label={resyncing ? t("index.resyncing") : t("index.resync")}
+        loading={resyncing}
+        onClick={onResync}
+      />
     </div>
   );
 }

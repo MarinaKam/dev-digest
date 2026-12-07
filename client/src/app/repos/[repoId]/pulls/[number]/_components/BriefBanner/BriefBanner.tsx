@@ -55,8 +55,7 @@ export function BriefBanner({ prId }: BriefBannerProps) {
     return (
       <div style={s.stack}>
         {view && <BriefError view={view} requestError={generate.error} />}
-        <div style={{ ...s.wrap, ...s.titleRow }}>
-          <span style={s.label}>{t("block.label")}</span>
+        <div style={s.wrap}>
           <Button kind="primary" size="sm" icon="Sparkles" onClick={onGenerate}>
             {t("generate")}
           </Button>
@@ -71,24 +70,18 @@ export function BriefBanner({ prId }: BriefBannerProps) {
     <div style={s.stack}>
       <BriefError view={view} requestError={generate.error} />
       {latest ? (
-        <>
-          <span style={s.label}>{t("block.label")}</span>
-          <VerdictBanner
-            {...latest}
-            summary={brief.summary}
-            costUsd={brief.cost_usd}
-            tokensIn={brief.tokens_in}
-            tokensOut={brief.tokens_out}
-            actions={actions}
-          />
-        </>
+        <VerdictBanner
+          {...latest}
+          summary={brief.summary}
+          costUsd={brief.cost_usd}
+          tokensIn={brief.tokens_in}
+          tokensOut={brief.tokens_out}
+          actions={actions}
+        />
       ) : (
         <div style={s.wrap}>
-          <div style={s.titleRow}>
-            <span style={s.label}>{t("block.label")}</span>
-            {actions}
-          </div>
-          <p style={s.summary}>{brief.summary}</p>
+          <div style={s.corner}>{actions}</div>
+          <p style={s.summary(view.stale)}>{brief.summary}</p>
           <div style={s.costLine}>
             <RunCostBadge variant="full" costUsd={brief.cost_usd} tokensIn={brief.tokens_in} tokensOut={brief.tokens_out} />
           </div>

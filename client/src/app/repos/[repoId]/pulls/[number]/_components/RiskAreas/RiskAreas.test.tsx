@@ -24,6 +24,7 @@ const RISKS: Risk[] = [
     file_refs: ["src/a.ts:10-14", "src/b.ts", "src/blast-only.ts:3"],
   },
   { kind: "weird", title: "Odd one", explanation: "Because.", severity: "low", file_refs: [] },
+  { kind: "bug", title: "Mid one", explanation: "Maybe.", severity: "medium", file_refs: [] },
 ];
 
 function Harness({ risks, loading }: { risks: Risk[]; loading?: boolean }) {
@@ -43,16 +44,18 @@ beforeEach(() => h.setMany.mockClear());
 afterEach(cleanup);
 
 describe("RiskAreas", () => {
-  it("each risk: severity-coloured icon, title, refs as path[:start[-end]]", () => {
+  it("each risk: severity-coloured icon (high red, medium orange, low muted), title, refs as path[:start[-end]]", () => {
     const { container } = show(RISKS);
     expect(screen.getByText("Risk areas")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Secret in config" })).toBeInTheDocument();
     expect(container.querySelector('[data-severity="high"]')).toHaveStyle({ color: "var(--crit)" });
-    expect(container.querySelector('[data-severity="low"]')).toHaveStyle({ color: "var(--sugg)" });
+    expect(container.querySelector('[data-severity="medium"]')).toHaveStyle({ color: "var(--warn)" });
+    expect(container.querySelector('[data-severity="low"]')).toHaveStyle({ color: "var(--text-muted)" });
+    expect(screen.getByText("Secret in config")).toBeInTheDocument();
     for (const ref of RISKS.flatMap((risk) => risk.file_refs)) expect(screen.getByRole("button", { name: ref })).toBeInTheDocument();
   });
 
-  it("expand toggles aria-expanded and the explanation", () => {
+  it("the chevron button toggles aria-expanded and the explanation", () => {
     show(RISKS);
     const toggle = screen.getByRole("button", { name: "Secret in config" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -62,6 +65,45 @@ describe("RiskAreas", () => {
     expect(screen.getByText("A live key is committed.")).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(screen.queryByText("A live key is committed.")).not.toBeInTheDocument();
+  });
+
+  it("clicking the title text toggles the chevron; clicking a ref navigates without toggling", () => {
+    show(RISKS);
+    const chevron = screen.getByRole("button", { name: "Secret in config" });
+    fireEvent.click(screen.getByText("Secret in config"));
+    expect(chevron).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByText("Secret in config"));
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "src/a.ts:10-14" }));
+    expect(h.setMany).toHaveBeenLastCalledWith({ tab: "diff", file: "src/a.ts", line: "10" });
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("a click with selected text does not toggle", () => {
+    show(RISKS);
+    const spy = vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "picked" } as Selection);
+    fireEvent.click(screen.getByText("Secret in config"));
+    expect(screen.getByRole("button", { name: "Secret in config" })).toHaveAttribute("aria-expanded", "false");
+    spy.mockRestore();
+  });
+
+  it("four risks all expanded: every explanation is present, no clipping ancestor", () => {
+    const four: Risk[] = ["a", "b", "c", "d"].map((k) => ({
+      kind: "bug",
+      title: `Risk ${k}`,
+      explanation: `Explanation ${k}`,
+      severity: "high",
+      file_refs: [],
+    }));
+    const { container } = show(four);
+    for (const k of ["a", "b", "c", "d"]) fireEvent.click(screen.getByRole("button", { name: `Risk ${k}` }));
+    for (const k of ["a", "b", "c", "d"]) expect(screen.getByText(`Explanation ${k}`)).toBeInTheDocument();
+    for (let el: HTMLElement | null = container.querySelector("ul"); el && el !== document.body; el = el.parentElement) {
+      expect(el.style.height).toBe("");
+      expect(el.style.maxHeight).toBe("");
+      expect(["", "visible"]).toContain(el.style.overflow);
+      expect(["", "visible"]).toContain(el.style.overflowY);
+    }
   });
 
   it("ref with start line → navigates to start; ref without line → file only", () => {

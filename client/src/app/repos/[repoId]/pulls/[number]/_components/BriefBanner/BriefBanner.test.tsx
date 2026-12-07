@@ -41,9 +41,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("BriefBanner", () => {
-  it("none: label and a Generate brief button that generates", () => {
+  it("none: a Generate brief button that generates; the PR Brief label lives in OverviewTab", () => {
     show(makeBriefView({ status: "none", brief: null }));
-    expect(screen.getByText("PR Brief")).toBeInTheDocument();
+    expect(screen.queryByText("PR Brief")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Generate brief" }));
     expect(h.mutate).toHaveBeenCalledTimes(1);
   });
@@ -120,7 +120,7 @@ describe("BriefBanner", () => {
     show(makeBriefView({ brief: makePrBrief({ cost_usd: 0.014 }) }), [
       makeReview({ verdict: "request_changes", score: 42, findings: [makeFinding()] }),
     ]);
-    expect(screen.getByText("PR Brief")).toBeInTheDocument();
+    expect(screen.queryByText("PR Brief")).not.toBeInTheDocument();
     expect(screen.getByText("Request changes")).toBeInTheDocument();
     expect(screen.getByText("42")).toBeInTheDocument();
     expect(screen.getByText(/1 findings · 1 blockers/)).toBeInTheDocument();
@@ -137,6 +137,18 @@ describe("BriefBanner", () => {
     expect(screen.getByText(`Stale — generated for ${BRIEF_HEAD_SHA.slice(0, 7)}`)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh brief" }));
     expect(h.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh is an icon-only button named Refresh brief (no visible text), with and without a review", () => {
+    show(makeBriefView());
+    const refresh = screen.getByRole("button", { name: "Refresh brief" });
+    expect(refresh).toHaveAttribute("title", "Refresh brief");
+    expect(refresh).toHaveTextContent("");
+    fireEvent.click(refresh);
+    expect(h.mutate).toHaveBeenCalledTimes(1);
+    cleanup();
+    show(makeBriefView(), [makeReview()]);
+    expect(screen.getByRole("button", { name: "Refresh brief" })).toHaveTextContent("");
   });
 
   it("not stale: no stale marker", () => {

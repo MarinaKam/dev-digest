@@ -23,7 +23,7 @@ export function parseRef(ref: string): FileRef {
 export const SEVERITY_COLOR: Record<RiskSeverity, string> = {
   high: "var(--crit)",
   medium: "var(--warn)",
-  low: "var(--sugg)",
+  low: "var(--text-muted)",
 };
 
 const KIND_ICON: Record<string, IconName> = {

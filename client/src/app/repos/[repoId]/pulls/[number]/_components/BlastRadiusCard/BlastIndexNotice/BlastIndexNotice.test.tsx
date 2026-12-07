@@ -22,7 +22,10 @@ describe("BlastIndexNotice", () => {
     wrap(<BlastIndexNotice reason="index_partial" onResync={onResync} resyncing={false} />);
     expect(screen.getByText("Incomplete index")).toBeInTheDocument();
     expect(screen.getByText("The index is partial, so some callers may be missing.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Resync" }));
+    const resync = screen.getByRole("button", { name: "Resync" });
+    expect(resync).toHaveAttribute("title", "Resync");
+    expect(resync).toHaveTextContent("");
+    fireEvent.click(resync);
     expect(onResync).toHaveBeenCalledTimes(1);
   });
 

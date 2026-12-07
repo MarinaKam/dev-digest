@@ -22,20 +22,27 @@ interface OverviewTabProps {
 
 export function OverviewTab({ prId, repoId, repoFullName, headSha, prBody }: OverviewTabProps) {
   const t = useTranslations("prReview");
+  const tb = useTranslations("brief");
   const { data: view } = useBrief(prId);
   const openFile = useBriefNavigation(prId);
   const brief = view?.brief ?? null;
   const generating = view?.status === "generating";
   const showBrief = generating || brief != null;
   return (
-    <>
+    <div style={s.root}>
+      <SectionLabel icon="FileText">{tb("block.label")}</SectionLabel>
       <BriefBanner prId={prId} />
-      <div style={{ ...s.row, marginTop: 18 }}>
-        <div style={s.left}>
-          <IntentCard prId={prId} />
-          {showBrief && <RiskAreas risks={brief?.risks ?? []} loading={generating} onOpenFile={openFile} />}
+      <div style={s.row}>
+        <div style={s.column}>
+          <IntentCard
+            prId={prId}
+            footer={showBrief ? <RiskAreas risks={brief?.risks ?? []} loading={generating} onOpenFile={openFile} /> : undefined}
+          />
         </div>
-        <BlastRadiusCard prId={prId} repoId={repoId} repoFullName={repoFullName} headSha={headSha} />
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll the card */}
+        <section style={s.scrollCell} tabIndex={0} aria-label={tb("block.blast")}>
+          <BlastRadiusCard prId={prId} repoId={repoId} repoFullName={repoFullName} headSha={headSha} />
+        </section>
       </div>
       {showBrief && <ReviewFocus items={brief?.review_focus ?? []} loading={generating} onOpenFile={openFile} />}
       {!generating && brief && <BriefMissingInputs missing={brief.missing} />}
@@ -45,6 +52,6 @@ export function OverviewTab({ prId, repoId, repoFullName, headSha, prBody }: Ove
           <div style={s.descriptionBox}>{prBody}</div>
         </section>
       )}
-    </>
+    </div>
   );
 }

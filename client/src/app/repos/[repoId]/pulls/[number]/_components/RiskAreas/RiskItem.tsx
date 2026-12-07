@@ -13,11 +13,12 @@ interface RiskItemProps {
   onOpenFile: (file: string, line: number | null) => boolean;
 }
 
-/** One risk: severity-coloured icon, title that expands the explanation, file refs. */
+/** One compact risk row: severity-coloured icon, title, file refs, chevron that expands the explanation. */
 export function RiskItem({ risk, onOpenFile }: RiskItemProps) {
   const t = useTranslations("brief");
   const [open, setOpen] = useState(false);
   const [missingRef, setMissingRef] = useState<string | null>(null);
+  const [hover, setHover] = useState(false);
   const panelId = useId();
   const KindIcon = Icon[kindIcon(risk.kind)];
   const Chevron = open ? Icon.ChevronDown : Icon.ChevronRight;
@@ -27,30 +28,53 @@ export function RiskItem({ risk, onOpenFile }: RiskItemProps) {
     setMissingRef(onOpenFile(path, start) ? null : ref);
   };
 
+  // Mouse convenience only: the chevron button stays the keyboard/AT control, so the row gets no role.
+  const toggleRow = () => {
+    if (window.getSelection()?.toString()) return;
+    setOpen(!open);
+  };
+
   return (
-    <li style={s.item}>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the chevron button is the keyboard and AT control
+    <li style={s.item(hover)} onClick={toggleRow} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <div style={s.head}>
         <span style={s.icon(SEVERITY_COLOR[risk.severity])} data-severity={risk.severity}>
           <KindIcon size={16} aria-hidden />
         </span>
-        <button type="button" style={s.toggle} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
-          <Chevron size={14} aria-hidden />
-          {risk.title}
+        <div style={s.body}>
+          <span style={s.title}>{risk.title}</span>
+          {risk.file_refs.length > 0 && (
+            <div style={s.refs}>
+              {risk.file_refs.map((ref) => (
+                <button key={ref} type="button" className="mono" style={s.ref} onClick={(e) => {
+                    e.stopPropagation();
+                    openRef(ref);
+                  }}
+                >
+                  {ref}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          style={s.chevron}
+          aria-label={risk.title}
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(!open);
+          }}
+        >
+          <Chevron size={16} aria-hidden />
         </button>
       </div>
       {open && (
         <p id={panelId} style={s.explanation}>
           {risk.explanation}
         </p>
-      )}
-      {risk.file_refs.length > 0 && (
-        <div style={s.refs}>
-          {risk.file_refs.map((ref) => (
-            <button key={ref} type="button" className="mono" style={s.ref} onClick={() => openRef(ref)}>
-              {ref}
-            </button>
-          ))}
-        </div>
       )}
       {missingRef && <div style={s.notInDiff}>{t("fileNotInDiff")}</div>}
     </li>
