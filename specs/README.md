@@ -45,4 +45,4 @@ header line.
 
 ## Specs
 
-None yet.
+- [2026-12-06 — Project Context](2026-12-06-project-context.md)
