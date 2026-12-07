@@ -9,7 +9,7 @@ import {
   SmartDiff,
   SmartDiffRole,
   Conformance,
-  Onboarding,
+  OnboardingTour,
   EvalRun,
   MemoryItem,
   RunTrace,
@@ -31,6 +31,45 @@ import {
   CreateSkill,
   UpdateSkill,
 } from '@devdigest/shared';
+
+const SECTION_KINDS = [
+  'architecture_overview',
+  'critical_paths',
+  'how_to_run',
+  'guided_reading',
+  'first_tasks',
+] as const;
+
+/** A valid 5-section tour; `over` replaces top-level fields. */
+function tour(over: Record<string, unknown> = {}) {
+  return {
+    repo_id: '8b0d8f2e-3c1a-4f4e-9a52-0d6f2f3a1b11',
+    index_sha: 'abc123',
+    generated_at: '2026-12-06T10:00:00.000Z',
+    outcome: 'skeleton',
+    degraded_reason: null,
+    index_status: 'full',
+    index_partial_reason: null,
+    files_indexed: 10,
+    files_total: 12,
+    model: null,
+    llm_calls: 0,
+    tokens_in: null,
+    tokens_out: null,
+    cost_usd: null,
+    sections: SECTION_KINDS.map((kind) => ({
+      kind,
+      title: kind,
+      body: '',
+      diagram: null,
+      files: [],
+      steps: [],
+      tasks: [] as { title: string; scope: string; complexity: string }[],
+      facts: [],
+    })),
+    ...over,
+  };
+}
 
 /**
  * Contract tests — parse/round-trip the fixtures from data.jsx/data2.jsx
@@ -172,11 +211,19 @@ describe('AI contracts parse fixtures', () => {
         completeness_pct: 80,
       }),
     ).not.toThrow();
-    expect(() =>
-      Onboarding.parse({
-        sections: [{ kind: 'architecture', title: 'T', body: 'b', links: [] }],
-      }),
-    ).not.toThrow();
+    expect(() => OnboardingTour.parse(tour())).not.toThrow();
+    expect(() => OnboardingTour.parse(tour({ sections: tour().sections.slice(0, 4) }))).toThrow();
+    const fourTasks = tour();
+    fourTasks.sections[4] = {
+      ...fourTasks.sections[4],
+      tasks: Array.from({ length: 4 }, (_, i) => ({
+        title: `t${i}`,
+        scope: 'src',
+        complexity: 'Low',
+      })),
+    };
+    expect(() => OnboardingTour.parse(fourTasks)).toThrow();
+    expect(() => OnboardingTour.parse(tour({ degraded_reason: 'bogus' }))).toThrow();
     expect(() =>
       EvalRun.parse({
         recall: 0.82,

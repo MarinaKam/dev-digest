@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Conformance, Onboarding, Eval, Memory, Conventions, Skills,
+ * Conformance, OnboardingTour, Eval, Memory, Conventions, Skills,
  * Agents and their DTOs.
  */
 
@@ -26,25 +26,149 @@ export const Conformance = z.object({
 export type Conformance = z.infer<typeof Conformance>;
 
 // ---- Onboarding ----
-export const OnboardingLink = z.object({
-  label: z.string(),
+/** Index status of a repo (`IndexStatus` in platform.ts names another object). */
+export const RepoIndexStatus = z.enum(['full', 'partial', 'degraded', 'failed']);
+export type RepoIndexStatus = z.infer<typeof RepoIndexStatus>;
+
+export const OnboardingSectionKind = z.enum([
+  'architecture_overview',
+  'critical_paths',
+  'how_to_run',
+  'guided_reading',
+  'first_tasks',
+]);
+export type OnboardingSectionKind = z.infer<typeof OnboardingSectionKind>;
+
+/** The fixed order of the five sections of a tour. */
+export const ONBOARDING_SECTION_ORDER = OnboardingSectionKind.options;
+
+export const OnboardingDegradedReason = z.enum([
+  'index_not_full',
+  'no_rank',
+  'llm_failed',
+  'llm_timeout',
+  'llm_invalid_output',
+  'llm_unavailable',
+]);
+export type OnboardingDegradedReason = z.infer<typeof OnboardingDegradedReason>;
+
+export const OnboardingPartialReason = z.enum([
+  'soft_budget',
+  'graph_failed',
+  'parse_errors',
+  'no_files',
+]);
+export type OnboardingPartialReason = z.infer<typeof OnboardingPartialReason>;
+
+export const ONBOARDING_BODY_MAX = 4000;
+export const ONBOARDING_REASON_MAX = 300;
+export const ONBOARDING_TASK_TITLE_MAX = 200;
+export const ONBOARDING_FIRST_TASKS_MAX = 3;
+
+export const OnboardingTourFile = z.object({
   path: z.string(),
+  /** Null in a skeleton (no model call). */
+  why: z.string().nullable(),
+  rank: z.number(),
+  percentile: z.number(),
+  hotness: z.number(),
 });
-export type OnboardingLink = z.infer<typeof OnboardingLink>;
+export type OnboardingTourFile = z.infer<typeof OnboardingTourFile>;
 
-export const OnboardingSection = z.object({
-  kind: z.string(),
+export const OnboardingRunStep = z.object({
+  command: z.string(),
+  note: z.string().nullable(),
+});
+export type OnboardingRunStep = z.infer<typeof OnboardingRunStep>;
+
+export const OnboardingFirstTask = z.object({
   title: z.string(),
-  body: z.string(), // markdown
-  diagram: z.string().nullish(), // mermaid
-  links: z.array(OnboardingLink),
+  scope: z.string(),
+  complexity: z.enum(['Low', 'Medium', 'High']),
 });
-export type OnboardingSection = z.infer<typeof OnboardingSection>;
+export type OnboardingFirstTask = z.infer<typeof OnboardingFirstTask>;
 
-export const Onboarding = z.object({
-  sections: z.array(OnboardingSection),
+export const OnboardingFact = z.object({
+  label: z.string(),
+  value: z.string(),
 });
-export type Onboarding = z.infer<typeof Onboarding>;
+export type OnboardingFact = z.infer<typeof OnboardingFact>;
+
+/** One shape for all five kinds; the fields used depend on `kind`. */
+export const OnboardingTourSection = z.object({
+  kind: OnboardingSectionKind,
+  title: z.string(),
+  /** Markdown; may be empty. */
+  body: z.string(),
+  /** Mermaid; `architecture_overview` only. */
+  diagram: z.string().nullable(),
+  files: z.array(OnboardingTourFile).default([]),
+  steps: z.array(OnboardingRunStep).default([]),
+  tasks: z.array(OnboardingFirstTask).max(ONBOARDING_FIRST_TASKS_MAX).default([]),
+  facts: z.array(OnboardingFact).default([]),
+});
+export type OnboardingTourSection = z.infer<typeof OnboardingTourSection>;
+
+export const OnboardingTour = z.object({
+  repo_id: z.string().uuid(),
+  index_sha: z.string(),
+  generated_at: z.string().datetime(),
+  outcome: z.enum(['narrative', 'skeleton']),
+  degraded_reason: OnboardingDegradedReason.nullable(),
+  index_status: RepoIndexStatus,
+  index_partial_reason: OnboardingPartialReason.nullable(),
+  files_indexed: z.number().int(),
+  /** Indexed + skipped + over the cap. */
+  files_total: z.number().int(),
+  /** `provider/model`. */
+  model: z.string().nullable(),
+  llm_calls: z.union([z.literal(0), z.literal(1)]),
+  tokens_in: z.number().int().nullable(),
+  tokens_out: z.number().int().nullable(),
+  cost_usd: z.number().nullable(),
+  sections: z.array(OnboardingTourSection).length(5),
+});
+export type OnboardingTour = z.infer<typeof OnboardingTour>;
+
+export const OnboardingViewState = z.enum([
+  'unavailable',
+  'none',
+  'generating',
+  'ready',
+  'failed',
+]);
+export type OnboardingViewState = z.infer<typeof OnboardingViewState>;
+
+export const OnboardingView = z.object({
+  state: OnboardingViewState,
+  tour: OnboardingTour.nullable(),
+  /** The index moved since the tour was generated. */
+  stale: z.boolean(),
+  error: z.string().nullable(),
+});
+export type OnboardingView = z.infer<typeof OnboardingView>;
+
+export const OnboardingGenerateAccepted = z.object({ state: z.literal('generating') });
+export type OnboardingGenerateAccepted = z.infer<typeof OnboardingGenerateAccepted>;
+
+/**
+ * The model's answer (structured output). No length or count limits: strict
+ * JSON-schema mode handles them poorly; a grounding helper caps them later.
+ */
+export const OnboardingNarrative = z.object({
+  architecture: z.object({ body: z.string(), diagram: z.string().nullable() }),
+  critical_paths: z.array(z.object({ path: z.string(), why: z.string() })),
+  how_to_run: z.array(z.object({ command: z.string(), note: z.string().nullable() })),
+  guided_reading: z.array(z.object({ path: z.string(), why: z.string() })),
+  first_tasks: z.array(
+    z.object({
+      title: z.string(),
+      scope: z.string(),
+      complexity: z.enum(['Low', 'Medium', 'High']),
+    }),
+  ),
+});
+export type OnboardingNarrative = z.infer<typeof OnboardingNarrative>;
 
 // ---- Eval ----
 export const EvalPerTrace = z.object({
