@@ -230,7 +230,8 @@ describe("DiffTab opens at ?file and ?line", () => {
     expect(groupButton("Core logic")).toHaveAttribute("aria-expanded", "true");
     const row = container.querySelector("[data-target-line]");
     expect(row).toHaveTextContent("const retries = 3;");
-    expect(scrollIntoView.mock.contexts).toContain(row);
+    // An early line scrolls its card (header stays visible), not the row.
+    expect(scrollIntoView.mock.contexts).toContain(row?.closest("[data-target]"));
   });
 
   it("opens a collapsed Docs group for a file inside it", () => {

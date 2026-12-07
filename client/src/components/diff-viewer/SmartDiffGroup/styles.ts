@@ -1,14 +1,19 @@
 import type { CSSProperties } from "react";
 
+/** Fixed height of the sticky group header; published as `--diff-group-h` so scroll targets can clear it. */
+export const GROUP_HEADER_H = 32;
+
 /** Co-located styles for SmartDiffGroup (values from the course design). */
 export const sg = {
-  block: { marginBottom: 18 } satisfies CSSProperties,
+  block: { marginBottom: 18, "--diff-group-h": `${GROUP_HEADER_H}px` } as CSSProperties,
   header: {
     display: "flex",
     alignItems: "center",
     gap: 9,
     width: "100%",
-    padding: "6px 0",
+    height: GROUP_HEADER_H,
+    boxSizing: "border-box",
+    padding: "0",
     marginBottom: 8,
     border: "none",
     background: "var(--bg-primary)",

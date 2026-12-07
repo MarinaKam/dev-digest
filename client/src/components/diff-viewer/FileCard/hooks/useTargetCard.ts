@@ -15,13 +15,14 @@ export function useTargetCard(file: PrFile, lines: readonly Line[], target: Diff
   const targetLine = isTarget ? (target?.line ?? null) : null;
   const [open, setOpen] = useState(isTarget || (file.additions ?? 0) + (file.deletions ?? 0) <= AUTO_EXPAND_MAX_LINES);
   const cardRef = useRef<HTMLDivElement>(null);
-  const lineShown = targetLine !== null && lines.some((ln) => isTargetLine(ln, targetLine));
+  const lineIndex = targetLine === null ? -1 : lines.findIndex((ln) => isTargetLine(ln, targetLine));
+  const lineShown = lineIndex >= 0;
 
   // A link that points here after mount opens the card; a later manual collapse stays.
   useEffect(() => {
     if (isTarget) setOpen(true);
   }, [isTarget]);
-  useScrollToTarget(cardRef, isTarget && open, targetLine);
+  useScrollToTarget(cardRef, isTarget && open, targetLine, lineIndex);
 
   return { isTarget, targetLine, lineShown, open, setOpen, cardRef };
 }

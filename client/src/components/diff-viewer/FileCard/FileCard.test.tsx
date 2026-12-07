@@ -9,6 +9,11 @@ import { FileCard } from "./FileCard";
 const PATCH = ["@@ -8,3 +10,5 @@", " export function retry() {", "+const retries = 3;", "+const key = 1;", " }"].join("\n");
 const FILE = makePrFile({ path: "src/retry.ts", patch: PATCH });
 const BIG = makePrFile({ path: "src/big.ts", patch: PATCH, additions: 500, deletions: 0 });
+const LONG_PATCH = [
+  "@@ -1,0 +1,40 @@",
+  ...Array.from({ length: 40 }, (_, i) => `+const v${i + 1} = ${i + 1};`),
+].join("\n");
+const LONG = makePrFile({ path: "src/long.ts", patch: LONG_PATCH });
 const scrollIntoView = vi.fn();
 
 function renderCard(props: Partial<React.ComponentProps<typeof FileCard>> & { file?: typeof FILE }) {
@@ -32,9 +37,31 @@ describe("FileCard target", () => {
     const row = container.querySelector("[data-target-line]");
     expect(row).toHaveTextContent("const retries = 3;");
     expect(container.querySelectorAll("[data-target-line]")).toHaveLength(1);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(row).toHaveStyle({
+      boxShadow: "inset 3px 0 0 var(--accent)",
+      backgroundImage: "linear-gradient(var(--accent-bg), var(--accent-bg))",
+    });
+    expect(row).toHaveStyle({ backgroundColor: "var(--code-add)" });
+    expect(container.firstElementChild).toHaveStyle({ boxShadow: "0 0 0 1px var(--accent), 0 0 0 4px var(--accent-bg)" });
+  });
+
+  it("an early target line scrolls the card itself (header stays visible)", () => {
+    const { container } = renderCard({ target: { path: "src/retry.ts", line: 11 } });
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(container.firstElementChild);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+  });
+
+  it("a later target line is centred, not scrolled under the sticky bars", () => {
+    const { container } = renderCard({ file: LONG, target: { path: "src/long.ts", line: 30 } });
+
+    const row = container.querySelector("[data-target-line]");
+    expect(row).toHaveTextContent("const v30 = 30;");
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView.mock.contexts[0]).toBe(row);
-    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
   });
 
   it("opens a large file that is the target", () => {
@@ -63,6 +90,8 @@ describe("FileCard target", () => {
     expect(container.querySelector("[data-target-line]")).toBeNull();
     expect(container.firstElementChild).not.toHaveAttribute("data-target");
     expect(container.firstElementChild).not.toHaveStyle({ borderColor: "var(--accent)" });
+    expect(container.firstElementChild).not.toHaveStyle({ boxShadow: "0 0 0 1px var(--accent), 0 0 0 4px var(--accent-bg)" });
+    expect(container.querySelector("[style*='inset 3px']")).toBeNull();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
