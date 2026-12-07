@@ -57,23 +57,22 @@ repository is `MarinaKam/image-parser-lab` (set by opening Video 1's page first)
 
 ## Video 3 — Review run: the attached documents reach the model and the trace
 
-**Status:** ❌ failed 2026-12-06 — step 5: the dev API restarted mid-run (a parallel session edits server files in the same tree)
+**Status:** ✅ recorded 2026-12-06 · [03-review-run-trace.mp4](../../demo/feat-l05-lab/03-review-run-trace.mp4) · 12 s
 
-**Preconditions:** Video 2 recorded (General Reviewer has both documents attached); pull
-request #9 of `MarinaKam/image-parser-lab` synced.
-**Changes data:** one review run of `General Reviewer` on PR #9 (a paid model call, about
-$0.04, with its findings stored).
+**Preconditions:** Video 2 recorded (General Reviewer has both documents attached); a
+finished `General Reviewer` run on pull request #9 of `MarinaKam/image-parser-lab`, started
+with both documents attached (Run Review ▾ → General Reviewer, done off camera on
+2026-12-06: one paid call, $0.00283, 3 findings).
+**Changes data:** nothing (the run was made before recording; the video opens its trace).
 
-1. Open `/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/pulls/9`.
-   Caption: A pull request; the General Reviewer has two documents attached
-2. Click **Run review** with `General Reviewer` **(changes data)**.
-   Caption: Run the review: the documents are read fresh from the clone
-3. *(off camera)* Wait until the run is done (up to 3 min).
-4. Open the run's trace drawer.
-   Caption: The run trace shows what was sent to the model
-5. Hover the row **Specs read**: `docs/ARCHITECTURE.md docs/INVARIANTS.md · 3.1k tokens`.
+1. Open `/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/pulls/9`, tab **Agent runs**.
+   Caption: General Reviewer reviewed PR #9 with two documents attached
+2. Hover the finished run (**reviewed**).
+   Caption: The documents were read fresh from the clone for this run
+3. Click **Open run trace & logs** on that run.
+4. Hover the row **Specs read**: `docs/ARCHITECTURE.md docs/INVARIANTS.md · 3.1k tokens`.
    Caption: Specs read lists the documents sent and their token total
-6. Expand **Project context — attached specs (untrusted)** in Prompt assembly.
+5. Expand **Prompt assembly**, then **Project context — attached specs (untrusted)**.
    Caption: Each document is sent as an untrusted block labelled with its path
 
 **Not filmed:** whether a finding cites a document path (AC-28): the model's answer varies per
