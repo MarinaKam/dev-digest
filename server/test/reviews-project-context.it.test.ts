@@ -29,6 +29,10 @@ interface Message {
   content: string;
 }
 
+const userMessageOf = (c: { req: unknown }): string => (c.req as { messages?: Message[] }).messages?.[1]?.content ?? '';
+
+const TERMINAL = new Set(['done', 'failed', 'cancelled']);
+
 interface Trace {
   prompt_assembly: { specs: string | null; specs_tokens?: number | null };
   specs_read: string[];
@@ -131,7 +135,7 @@ d('review runs with project context', () => {
     return { repoId: repo.id, clonePath };
   }
 
-  async function newPr(repoId: string): Promise<string> {
+  async function newPr(repoId: string): Promise<{ id: string; number: number }> {
     const n = ++seq;
     const [pr] = await pg.handle.db
       .insert(t.pullRequests)
@@ -158,18 +162,24 @@ d('review runs with project context', () => {
       deletions: 0,
       patch: '@@ -1,1 +1,2 @@\n const a = 1;\n+const b = 2;',
     });
-    return pr.id;
+    return { id: pr.id, number: pr.number };
   }
 
   /** Run the agent on a fresh PR of `repoId`; return the prompt it sent, the trace and the call count. */
   async function run(agentId: string, repoId: string) {
-    const prId = await newPr(repoId);
+    const { id: prId, number: prNumber } = await newPr(repoId);
     const before = llm.calls.length;
     const res = await app.inject({ method: 'POST', url: `/pulls/${prId}/review`, payload: { agentId } });
     expect(res.statusCode).toBe(200);
     const runId = (res.json() as { runs: { run_id: string }[] }).runs[0]?.run_id ?? '';
-    const runs = await waitForPrRuns(pg.handle.db, prId, { expected: 1 });
-    const calls = llm.calls.slice(before);
+    // A loaded machine can take far longer than the helper's 10 s default; the helper
+    // returns silently on timeout, so a run that never finished is an error here.
+    const runs = await waitForPrRuns(pg.handle.db, prId, { expected: 1, timeoutMs: 90_000 });
+    if (!runs.some((r) => TERMINAL.has(r.status ?? ''))) {
+      throw new Error(`review of PR #${prNumber} did not finish: ${JSON.stringify(runs.map((r) => r.status))}`);
+    }
+    // Only the calls of THIS run: a still-running review of an earlier test can add late calls.
+    const calls = llm.calls.slice(before).filter((c) => userMessageOf(c).startsWith(`Review pull request #${prNumber}.`));
     const call = calls.find((c) => c.method === 'completeStructured');
     if (!call) throw new Error('the model was not called');
     const messages = (call.req as { messages: Message[] }).messages;
