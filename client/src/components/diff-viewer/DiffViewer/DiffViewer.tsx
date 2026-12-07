@@ -10,7 +10,7 @@ import type { PrFile } from "@devdigest/shared";
 import { type DiffCommentApi } from "../comments";
 import type { DiffFindingApi } from "../findings";
 import { s } from "../styles";
-import { FileCard } from "../FileCard";
+import { FileCard, type DiffTarget } from "../FileCard";
 import { SmartDiffGroup, type DiffGroup } from "../SmartDiffGroup";
 
 interface DiffViewerProps {
@@ -18,9 +18,13 @@ interface DiffViewerProps {
   commenting?: DiffCommentApi;
   findingApi?: DiffFindingApi;
   groups?: DiffGroup[];
+  /** Open at this file and line (the viewer never reads the URL itself). */
+  target?: DiffTarget;
+  /** Already translated text for a target line outside the shown lines. */
+  outsideNote?: string;
 }
 
-export function DiffViewer({ files, commenting, findingApi, groups }: DiffViewerProps) {
+export function DiffViewer({ files, commenting, findingApi, groups, target, outsideNote }: DiffViewerProps) {
   const t = useTranslations("shell");
   if (!files || files.length === 0) {
     return <div style={s.empty}>{t("diffViewer.noChangedFiles")}</div>;
@@ -36,6 +40,8 @@ export function DiffViewer({ files, commenting, findingApi, groups }: DiffViewer
             flaggedCount={g.flaggedCount}
             commenting={commenting}
             findingApi={findingApi}
+            target={target}
+            outsideNote={outsideNote}
           />
         ))}
       </div>
@@ -44,7 +50,14 @@ export function DiffViewer({ files, commenting, findingApi, groups }: DiffViewer
   return (
     <div style={s.list}>
       {files.map((file) => (
-        <FileCard key={file.path} file={file} commenting={commenting} findingApi={findingApi} />
+        <FileCard
+          key={file.path}
+          file={file}
+          commenting={commenting}
+          findingApi={findingApi}
+          target={target}
+          outsideNote={outsideNote}
+        />
       ))}
     </div>
   );

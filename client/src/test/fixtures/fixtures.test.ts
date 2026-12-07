@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { AgentContextAttachments, AgentSkillLink, type BlastCaller, BlastRadius, ContextDoc, ContextDocContent, ProjectContextList, Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace, Skill } from "@devdigest/shared";
+import { AgentContextAttachments, BriefView, PrBrief, AgentSkillLink, type BlastCaller, BlastRadius, ContextDoc, ContextDocContent, ProjectContextList, Repo, RepoAccessProblem, PrMeta, RunSummary, RunTrace, Skill } from "@devdigest/shared";
 import { makeRepo, makeRepoAccessProblem } from "./repos";
 import { makePull } from "./pulls";
 import { makeRun, makeRunTrace } from "./runs";
 import { makeAgentSkillLink, makeSkill } from "./skills";
 import { makeRepoAccessRefusal } from "./api-errors";
 import { makeBlast, makeCaller } from "./blast";
+import { makeBriefView, makePrBrief } from "./brief";
 import {
   makeAgentContextAttachments,
   makeContextDoc,
@@ -26,6 +27,8 @@ describe("fixture factories", () => {
     ["makeSkill", () => makeSkill(), Skill],
     ["makeAgentSkillLink", () => makeAgentSkillLink(), AgentSkillLink],
     ["makeBlast", () => makeBlast(), BlastRadius],
+    ["makePrBrief", () => makePrBrief(), PrBrief],
+    ["makeBriefView", () => makeBriefView(), BriefView],
     ["makeContextDoc", () => makeContextDoc(), ContextDoc],
     ["makeProjectContextList", () => makeProjectContextList(), ProjectContextList],
     ["makeContextDocContent", () => makeContextDocContent(), ContextDocContent],

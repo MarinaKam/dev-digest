@@ -66,3 +66,17 @@ export function diffTotals(files: readonly PrFile[]): {
 export function hasReview(reviews: readonly ReviewRecord[] | undefined): boolean {
   return (reviews ?? []).some((review) => review.kind === "review");
 }
+
+/**
+ * The diff target from the URL: only a `file` that is one of the changed paths
+ * counts, and a `line` that is not a whole number >= 1 becomes `null`.
+ */
+export function parseDiffTarget(
+  file: string | null,
+  line: string | null,
+  files: readonly PrFile[],
+): { path: string; line: number | null } | undefined {
+  if (!file || !files.some((f) => f.path === file)) return undefined;
+  const n = line !== null && /^\d+$/.test(line) ? Number(line) : 0;
+  return { path: file, line: Number.isSafeInteger(n) && n >= 1 ? n : null };
+}

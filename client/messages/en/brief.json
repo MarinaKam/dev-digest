@@ -3,7 +3,8 @@
     "intent": "Intent",
     "blast": "Blast radius",
     "risks": "Risks",
-    "history": "PR history"
+    "history": "PR history",
+    "label": "PR Brief"
   },
   "noRisks": "No notable risks flagged.",
   "noHistory": "No prior PRs overlap these files.",
@@ -15,5 +16,35 @@
     "blame": "blame",
     "noHistory": "No history available for this line.",
     "noCommits": "No commits found for this line."
+  },
+  "generate": "Generate brief",
+  "generating": "Generating brief…",
+  "refresh": "Refresh brief",
+  "riskAreas": "Risk areas",
+  "noRiskAreas": "No risk areas flagged.",
+  "focus": {
+    "title": "Review focus — read these first",
+    "count": "{count, plural, one {# item} other {# items}}",
+    "empty": "No focus items.",
+    "open": "Open {file} line {line} in Files changed"
+  },
+  "stale": "Stale — generated for {sha}",
+  "missing": {
+    "intent": "Generated without Intent: none stored for this PR",
+    "blast": "Generated without Blast radius: no index data for this PR",
+    "specs": "Generated without specs: none attached to this repo",
+    "linkedIssue": "Generated without a linked issue: none found for this PR"
+  },
+  "fileNotInDiff": "File not in this PR's diff",
+  "lineOutsideNote": "Line {line} is not among the shown lines of this diff.",
+  "error": {
+    "llm_unavailable": "No model is configured for the brief. Add a provider key in Settings and try again.",
+    "llm_failed": "The model request failed. Try again in a moment.",
+    "brief_invalid_output": "The model returned a brief that could not be used. Try again.",
+    "pr_files_unavailable": "The changed files of this PR could not be read. Try again later.",
+    "unknown": "The brief could not be generated.",
+    "rateLimited": "Too many requests. Try again in a minute.",
+    "requestFailed": "The request failed. Try again.",
+    "notRefreshed": "Not refreshed — showing the previous brief"
   }
 }

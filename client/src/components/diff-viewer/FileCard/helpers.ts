@@ -2,6 +2,17 @@ import type { FindingRecord } from "@devdigest/shared";
 import type { Line } from "../helpers";
 import { keysForLine, type CommentThread } from "../comments";
 
+/** Where the page wants the diff to open: a changed file and, optionally, a new-file line. */
+export interface DiffTarget {
+  path: string;
+  line: number | null;
+}
+
+/** True when this row is the target line: a new-file line, never a deleted one. */
+export function isTargetLine(ln: Line, line: number | null): boolean {
+  return line !== null && ln.kind !== "hunk" && ln.kind !== "del" && ln.newNo === line;
+}
+
 const NO_FINDINGS: FindingRecord[] = [];
 
 /** Findings anchored to a given parsed line (keyed `RIGHT:<new line>`). */
