@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { NAV } from "@devdigest/ui";
 import type { Repo } from "@devdigest/shared";
 import { ApiError } from "@/lib/api";
 import { makeRepoAccessRefusal } from "@/test/fixtures/api-errors";
@@ -19,6 +20,21 @@ describe("followsActiveRepo", () => {
 describe("activeKeyFor", () => {
   it("highlights Conventions on /conventions", () => {
     expect(activeKeyFor("/conventions")).toBe("conventions");
+  });
+
+  it("highlights Onboarding Tour on the repo tour page, not on the add-repo page", () => {
+    expect(activeKeyFor("/repos/r1/onboarding")).toBe("onboarding-tour");
+    expect(activeKeyFor("/repos/r1/onboarding/anything")).toBe("onboarding-tour");
+    expect(activeKeyFor("/onboarding")).not.toBe("onboarding-tour");
+    expect(activeKeyFor("/onboarding")).toBe("");
+  });
+});
+
+describe("WORKSPACE nav order", () => {
+  it("lists Pull Requests, Onboarding Tour, Project Context", () => {
+    const workspace = NAV.find((g) => g.section === "WORKSPACE");
+    expect(workspace?.items.map((i) => i.label)).toEqual(["Pull Requests", "Onboarding Tour", "Project Context"]);
+    expect(workspace?.items[1]?.href).toBe("/repos/:repoId/onboarding");
   });
 });
 
