@@ -17,8 +17,8 @@ import type { PrFile } from "@devdigest/shared";
 import { currentFindings } from "../../../helpers";
 import { FindingCard } from "../FindingCard";
 import { DiffTabHeader } from "./DiffTabHeader";
-import { ORDER_PARAM, ORIGINAL_ORDER } from "./constants";
-import { diffTotals, findingsByPath, flaggedPaths, hasReview, toViewerGroups } from "./helpers";
+import { FILE_PARAM, LINE_PARAM, ORDER_PARAM, ORIGINAL_ORDER, SEV_PARAM, END_PARAM } from "./constants";
+import { diffTotals, findingsByPath, flaggedPaths, hasReview, parseDiffTarget, toViewerGroups } from "./helpers";
 
 interface DiffTabProps {
   prId: string;
@@ -31,6 +31,7 @@ interface DiffTabProps {
 
 export function DiffTab({ prId, files, canComment, repoFullName, headSha }: DiffTabProps) {
   const t = useTranslations("prReview");
+  const tb = useTranslations("brief");
   const query = useQueryParams();
   const { data: comments } = usePrComments(prId);
   const { data: reviews } = usePrReviews(prId);
@@ -46,6 +47,7 @@ export function DiffTab({ prId, files, canComment, repoFullName, headSha }: Diff
   const markerCount = (comments?.length ?? 0) + current.length;
   const show = showChoice ?? current.length > 0;
   const totals = diffTotals(files);
+  const target = parseDiffTarget(query.get(FILE_PARAM), query.get(LINE_PARAM), files, query.get(SEV_PARAM), query.get(END_PARAM));
 
   const commenting: DiffCommentApi = {
     comments: comments ?? [],
@@ -93,7 +95,14 @@ export function DiffTab({ prId, files, canComment, repoFullName, headSha }: Diff
       {loading && <Skeleton height={120} />}
       {failed && <ErrorState title={t("smartDiff.loadError")} onRetry={() => void smartDiff.refetch()} />}
       {!loading && !failed && (
-        <DiffViewer files={files} groups={groups} commenting={commenting} findingApi={findingApi} />
+        <DiffViewer
+          files={files}
+          groups={groups}
+          commenting={commenting}
+          findingApi={findingApi}
+          target={target}
+          outsideNote={target?.line ? tb("lineOutsideNote", { line: target.line }) : undefined}
+        />
       )}
     </section>
   );

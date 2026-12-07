@@ -2,11 +2,10 @@
    count) and, when open, its parsed lines plus any outdated comments. */
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@devdigest/ui";
 import type { PrFile } from "@devdigest/shared";
-import { AUTO_EXPAND_MAX_LINES } from "../constants";
 import { parsePatch } from "../helpers";
 import { buildThreads, keysForLine, partitionThreads, type CommentThread, type DiffCommentApi } from "../comments";
 import { partitionFindings, type DiffFindingApi } from "../findings";
@@ -14,22 +13,25 @@ import { s, chevronFor } from "../styles";
 import { CodeLine } from "../CodeLine";
 import { OutdatedComments } from "../OutdatedComments";
 import { UnanchoredFindings } from "../UnanchoredFindings";
-import { findingsForLine, threadsForLine } from "./helpers";
+import { findingsForLine, isTargetLine, threadsForLine, toneColor, type DiffTarget } from "./helpers";
+import { useTargetCard } from "./hooks/useTargetCard";
 import { fc } from "./styles";
 
 interface FileCardProps {
   file: PrFile;
   commenting?: DiffCommentApi;
   findingApi?: DiffFindingApi;
+  /** The card opens, highlights the line and scrolls there when it holds this file. */
+  target?: DiffTarget;
+  /** Shown when the target line is not among the shown lines (already translated). */
+  outsideNote?: string;
 }
 
-export function FileCard({ file, commenting, findingApi }: FileCardProps) {
+export function FileCard({ file, commenting, findingApi, target, outsideNote }: FileCardProps) {
   const t = useTranslations("shell");
   const tp = useTranslations("prReview");
-  const [open, setOpen] = useState(
-    (file.additions ?? 0) + (file.deletions ?? 0) <= AUTO_EXPAND_MAX_LINES
-  );
   const lines = useMemo(() => parsePatch(file.patch), [file.patch]);
+  const { isTarget, range, targetLine, lineShown, open, setOpen, cardRef } = useTargetCard(file, lines, target);
 
   // Group this file's comments into threads, then split into ones we can anchor
   // to a rendered line vs. "outdated" (GitHub dropped the line / it's not here).
@@ -49,6 +51,7 @@ export function FileCard({ file, commenting, findingApi }: FileCardProps) {
     for (const ln of lines) for (const k of keysForLine(ln)) renderedKeys.add(k);
     return partitionFindings(fileFindings ?? [], renderedKeys);
   }, [fileFindings, lines]);
+  const color = toneColor(target?.tone);
   const flagged = !!findingApi?.flaggedPaths.has(file.path);
 
   const commentCount = commenting
@@ -56,7 +59,7 @@ export function FileCard({ file, commenting, findingApi }: FileCardProps) {
     : 0;
 
   return (
-    <div style={s.fileCard}>
+    <div ref={cardRef} data-target={isTarget || undefined} style={isTarget ? { ...s.fileCard, ...fc.scrollTarget(color) } : s.fileCard}>
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={s.fileHeader}>
         <Icon.ChevronRight size={13} style={chevronFor(open)} />
         <Icon.FileText size={14} style={s.fileIcon} />
@@ -86,6 +89,11 @@ export function FileCard({ file, commenting, findingApi }: FileCardProps) {
       </button>
       {open && (
         <div style={s.fileBody}>
+          {targetLine !== null && !lineShown && outsideNote && (
+            <div role="note" style={fc.note}>
+              {outsideNote}
+            </div>
+          )}
           {lines.length === 0 ? (
             <div style={s.noDiff}>{t("diffViewer.noDiffText")}</div>
           ) : (
@@ -99,6 +107,8 @@ export function FileCard({ file, commenting, findingApi }: FileCardProps) {
                 commenting={commenting}
                 findings={findingsForLine(ln, byKey)}
                 findingApi={findingApi}
+                highlighted={isTargetLine(ln, range)}
+                targetColor={color}
               />
             ))
           )}

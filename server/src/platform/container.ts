@@ -33,6 +33,8 @@ import { RepoRepository } from '../modules/repos/repository.js';
 import { SkillsService } from '../modules/skills/service.js';
 import { RepoService } from '../modules/repos/service.js';
 import { IntentService } from '../modules/intent/service.js';
+import { PullsService } from '../modules/pulls/service.js';
+import { BlastService } from '../modules/blast/service.js';
 import { getFeatureModelOverride } from '../modules/settings/feature-models.js';
 import type { RepoIntel } from '../modules/repo-intel/types.js';
 import { RepoIntelService } from '../modules/repo-intel/service.js';
@@ -103,6 +105,8 @@ export class Container {
   private _skills?: SkillsService;
   private _repos?: RepoService;
   private _intent?: IntentService;
+  private _pulls?: PullsService;
+  private _blast?: BlastService;
   private _textFetcher?: TextFetcher;
   private _repoIntel?: RepoIntel;
   private _depgraph?: DepGraph;
@@ -169,6 +173,18 @@ export class Container {
   get intent(): IntentService {
     this._intent ??= new IntentService(this);
     return this._intent;
+  }
+
+  /** Pulls use cases for other modules (the brief refreshes a PR's detail through it). */
+  get pulls(): PullsService {
+    this._pulls ??= new PullsService(this);
+    return this._pulls;
+  }
+
+  /** Blast-radius use cases for other modules (one instance per container). */
+  get blast(): BlastService {
+    this._blast ??= new BlastService(this);
+    return this._blast;
   }
 
   /** Public-https text downloads with the SSRF guard (skill import from a URL). */

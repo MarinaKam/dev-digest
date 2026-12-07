@@ -329,6 +329,14 @@ never "fast" or "secure".
 Which modules and services take part and what passes between them; a Mermaid
 sequence diagram when more than two take part. "none" for a one-module spec.
 
+## Provenance
+Where every input of the feature comes from, as a table: input, source (table,
+route, service, file, user setting, external API, model output), who produces
+it, freshness (when it is computed or read, which commit or state it reflects),
+and what happens when it is missing or degraded. Every input that reaches a
+model call or the UI is listed. "none" when the feature has no inputs beyond
+the request itself.
+
 ## Contracts
 The external contracts the feature adds or changes: API routes with request
 and response shapes, events, shared types (`@devdigest/shared`), config
@@ -398,6 +406,8 @@ The spec is the first link of the chain the `plan-verifier` checks
 - [ ] Every untrusted input has a handling rule.
 - [ ] Cross-module interactions name the modules, the data crossing, and the
   failure contract (or say "none" for a one-module spec).
+- [ ] Provenance lists every input with its source, freshness and missing-data
+  behaviour (or says "none").
 - [ ] Spec ID and file name follow `SPEC-YYYY-MM-DD-<kebab-feature-name>` /
   `YYYY-MM-DD-<kebab-feature-name>.md`, in the folder that matches the scope.
 - [ ] All six categories are answered, or a question with a default.

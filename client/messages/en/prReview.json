@@ -150,6 +150,7 @@
     "inScope": "In scope",
     "outOfScope": "Out of scope",
     "none": "None listed",
+    "scope": "Scope · {inCount} in · {outCount} out",
     "recompute": "Recompute",
     "lowConfidence": "Low confidence",
     "lowConfidenceHint": "Little context was available (no linked issue or readable spec), so this intent is mostly inferred from the PR text.",
