@@ -102,11 +102,17 @@ export function formatIntentTokens(record: IntentTokenRecord | undefined): strin
 export function formatIntentFailed(input: {
   choice: IntentModelChoice | undefined;
   reason: string;
+  /** Present when a call was paid for but its answer failed the schema. */
+  usage?: { tokensIn: number; tokensOut: number; costUsd: number | null } | undefined;
 }): string {
   const model = input.choice
     ? `model ${oneLine(input.choice.provider)}/${oneLine(input.choice.model)}`
     : 'model not resolved';
-  return `Intent unavailable — ${model}; reason: ${oneLine(input.reason)}`;
+  const cost = input.usage?.costUsd == null ? 'unknown' : `$${input.usage.costUsd}`;
+  const billed = input.usage
+    ? `; billed ${input.usage.tokensIn} in / ${input.usage.tokensOut} out, cost ${cost}`
+    : '';
+  return `Intent unavailable — ${model}; reason: ${oneLine(input.reason)}${billed}`;
 }
 
 /** The sources as structured `data`: same safety as the message text. */

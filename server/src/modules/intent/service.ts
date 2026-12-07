@@ -43,6 +43,13 @@ interface RunLogLike {
   info(msg: string, data?: unknown): void;
 }
 
+/** The usage of a paid call whose answer failed the response schema. */
+interface FailedUsage {
+  tokensIn: number;
+  tokensOut: number;
+  costUsd: number | null;
+}
+
 /** The logged record. `costUsd` is null when the provider reported no cost. */
 type ClassifiedLog = Omit<IntentComputeLog, 'costUsd'> & {
   /** The run id from a run, otherwise the request id: ties the record to its source. */
@@ -93,6 +100,7 @@ export class IntentService {
     correlationId: string,
   ): Promise<Intent | undefined> {
     let choice: FeatureModelChoice | undefined;
+    const recorder = recordClassification(runLog);
     try {
       const owned = await this.container.reviewRepo.getPull(workspaceId, pull.id);
       if (!owned) throw new NotFoundError('Pull request not found');
@@ -111,7 +119,6 @@ export class IntentService {
         return stored.intent;
       }
       choice = await this.resolveModel(workspaceId);
-      const recorder = recordClassification(runLog);
       const report = await this.computeOnce(workspaceId, pull, repo, diff, recorder.logger, correlationId);
       const record = recorder.record();
       runLog.info(
@@ -132,7 +139,8 @@ export class IntentService {
     } catch (err) {
       // The reason is a provider error: it can echo a key or a URL with credentials.
       const reason = redactSecrets(err instanceof Error ? err.message : String(err));
-      runLog.info(formatIntentFailed({ choice, reason }));
+      const usage = recorder.failedUsage();
+      runLog.info(formatIntentFailed({ choice, reason, usage }), usage);
       return undefined;
     }
   }
@@ -209,6 +217,14 @@ export class IntentService {
     } catch (err) {
       // Redacted here so every caller of compute (routes and runs) gets a clean message.
       const reason = redactSecrets(err instanceof Error ? err.message : String(err));
+      const usage = usageOf(err);
+      if (usage) {
+        // A schema failure was paid for: log what it cost before the error leaves.
+        log.warn(
+          { correlationId, prId: pull.id, provider: choice.provider, model: choice.model, ...usage },
+          'intent: failed',
+        );
+      }
       throw new ExternalServiceError(
         `The intent model call failed (${choice.provider}/${choice.model}): ${reason}`,
       );
@@ -251,11 +267,18 @@ export class IntentService {
 function recordClassification(runLog: RunLogLike): {
   logger: Logger;
   record: () => ClassifiedLog | undefined;
+  failedUsage: () => FailedUsage | undefined;
 } {
   let recorded: ClassifiedLog | undefined;
+  let failed: FailedUsage | undefined;
   const write = (obj: unknown, msg?: string) => {
     if (msg === 'intent: classified') {
       recorded = obj as ClassifiedLog;
+      return;
+    }
+    if (msg === 'intent: failed') {
+      const { tokensIn, tokensOut, costUsd } = obj as FailedUsage;
+      failed = { tokensIn, tokensOut, costUsd };
       return;
     }
     runLog.info(msg ?? '', obj);
@@ -263,5 +286,14 @@ function recordClassification(runLog: RunLogLike): {
   return {
     logger: { info: write, warn: write, error: write, debug: () => {} },
     record: () => recorded,
+    failedUsage: () => failed,
   };
+}
+
+/** The usage of a paid call that failed the schema; nothing for any other error. */
+function usageOf(err: unknown): FailedUsage | undefined {
+  const e = err as { code?: unknown; tokensIn?: unknown; tokensOut?: unknown; costUsd?: unknown } | null;
+  if (e?.code !== 'structured_output_invalid') return undefined;
+  if (typeof e.tokensIn !== 'number' || typeof e.tokensOut !== 'number') return undefined;
+  return { tokensIn: e.tokensIn, tokensOut: e.tokensOut, costUsd: typeof e.costUsd === 'number' ? e.costUsd : null };
 }

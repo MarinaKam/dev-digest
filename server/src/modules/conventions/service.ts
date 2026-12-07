@@ -39,6 +39,7 @@ import {
 import { buildExtractionMessages } from './prompt.js';
 import { ConventionsRepository } from './repository.js';
 import type { SampleSet } from './types.js';
+import type { Logger } from '../_shared/logger.js';
 
 /** A repo as this module needs it. */
 interface RepoRef {
@@ -71,6 +72,7 @@ export class ConventionsService {
     workspaceId: string,
     repoId: string,
     sampling: ConventionSampling = 'spread',
+    log?: Logger,
   ): Promise<ConventionList> {
     const repo = await this.requireRepo(workspaceId, repoId);
     if (!repo.clonePath) {
@@ -87,7 +89,7 @@ export class ConventionsService {
       model: null,
     });
     try {
-      await this.runExtraction(workspaceId, repo, sampling);
+      await this.runExtraction(workspaceId, repo, sampling, log);
     } finally {
       ConventionsService.running.delete(repoId);
     }
@@ -137,6 +139,7 @@ export class ConventionsService {
     workspaceId: string,
     repo: RepoRef,
     sampling: ConventionSampling,
+    log?: Logger,
   ): Promise<void> {
     const { files, sha } = await this.sampleFiles(repo, sampling);
     if (files.length === 0) {
@@ -158,6 +161,21 @@ export class ConventionsService {
       });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
+      const e = err as { code?: unknown; tokensIn?: unknown; tokensOut?: unknown; costUsd?: unknown } | null;
+      if (e?.code === 'structured_output_invalid' && typeof e.tokensIn === 'number' && typeof e.tokensOut === 'number') {
+        // A schema failure was paid for: log what it cost (no scan row for a failed run).
+        log?.warn(
+          {
+            repoId: repo.id,
+            provider: choice.provider,
+            model: choice.model,
+            tokensIn: e.tokensIn,
+            tokensOut: e.tokensOut,
+            costUsd: typeof e.costUsd === 'number' ? e.costUsd : null,
+          },
+          'conventions: extraction failed',
+        );
+      }
       throw new ExternalServiceError(`The model call failed (${choice.provider}/${choice.model}): ${reason}`);
     }
     const proposed = answer.data.conventions;

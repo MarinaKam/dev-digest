@@ -125,3 +125,15 @@ export function supersededRunEnd(state: RunState | null | undefined): Superseded
   }
   return { kind: 'cancelled' };
 }
+
+/**
+ * The usage the review engine put on an error it threw (answered chunks plus a
+ * schema-failed call). `null` when none is known, so the run keeps 0 / null.
+ */
+export function usageOfFailure(
+  err: unknown,
+): { tokensIn: number; tokensOut: number; costUsd: number | null } | null {
+  const u = (err as { usage?: { tokensIn?: unknown; tokensOut?: unknown; costUsd?: unknown } } | null)?.usage;
+  if (!u || typeof u.tokensIn !== 'number' || typeof u.tokensOut !== 'number') return null;
+  return { tokensIn: u.tokensIn, tokensOut: u.tokensOut, costUsd: typeof u.costUsd === 'number' ? u.costUsd : null };
+}

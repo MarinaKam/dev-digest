@@ -135,4 +135,110 @@ describe('reviewPullRequest (engine)', () => {
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((s) => s === 'sess-abc')).toBe(true);
   });
+
+  describe('usage of a failed run', () => {
+    const twoFileDiff = new MockGitClient({
+      diff:
+        'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,2 @@\n x\n+y\n' +
+        'diff --git a/b.ts b/b.ts\n--- a/b.ts\n+++ b/b.ts\n@@ -1,1 +1,2 @@\n x\n+y',
+    } as never);
+
+    function llmFailingSecondCall(second: () => Error): LLMProvider {
+      let n = 0;
+      return {
+        id: 'openrouter',
+        async completeStructured<T>(req): Promise<StructuredResult<T>> {
+          n += 1;
+          if (n === 2) throw second();
+          return {
+            data: { verdict: 'approve', summary: 's', score: 100, findings: [] } as unknown as T,
+            model: req.model,
+            tokensIn: 100,
+            tokensOut: 10,
+            costUsd: 0.01,
+            raw: '',
+            attempts: 1,
+          };
+        },
+        async listModels() {
+          return [];
+        },
+        async complete() {
+          throw new Error('not used');
+        },
+        async embed() {
+          return [];
+        },
+      };
+    }
+
+    const schemaFailure = () =>
+      Object.assign(new Error('bad schema'), {
+        code: 'structured_output_invalid',
+        tokensIn: 40,
+        tokensOut: 5,
+        costUsd: 0.002,
+      });
+
+    async function run(llm: LLMProvider, extra: object = {}): Promise<unknown> {
+      const diff = await twoFileDiff.diff();
+      try {
+        await reviewPullRequest({ systemPrompt: 's', model: 'm', diff, llm, strategy: 'map-reduce', ...extra });
+      } catch (err) {
+        return err;
+      }
+      throw new Error('expected a throw');
+    }
+
+    it('adds the usage of answered chunks and of the schema-failed call to the thrown error', async () => {
+      const err = (await run(llmFailingSecondCall(schemaFailure))) as Error & { usage?: unknown };
+      expect(err.message).toBe('bad schema');
+      expect((err as { code?: string }).code).toBe('structured_output_invalid');
+      expect(err.usage).toEqual({ tokensIn: 140, tokensOut: 15, costUsd: 0.012 });
+    });
+
+    it('counts only the answered chunks when the failure carries no usage', async () => {
+      const err = (await run(llmFailingSecondCall(() => new Error('network')))) as Error & { usage?: unknown };
+      expect(err.usage).toEqual({ tokensIn: 100, tokensOut: 10, costUsd: 0.01 });
+    });
+
+    it('costUsd is null when the failed call has a null cost', async () => {
+      const err = (await run(
+        llmFailingSecondCall(() => Object.assign(schemaFailure(), { costUsd: null })),
+      )) as Error & { usage?: { costUsd: number | null } };
+      expect(err.usage?.costUsd).toBeNull();
+      expect(err.usage).toMatchObject({ tokensIn: 140, tokensOut: 15 });
+    });
+
+    it('leaves a cancellation as the same error object, annotated with the usage so far', async () => {
+      const cancelled = new Error('cancelled');
+      let n = 0;
+      const err = await run(llmFailingSecondCall(() => new Error('unused')), {
+        checkCancelled: () => {
+          n += 1;
+          if (n === 2) throw cancelled;
+        },
+      });
+      expect(err).toBe(cancelled);
+      expect((err as { usage?: unknown }).usage).toEqual({ tokensIn: 100, tokensOut: 10, costUsd: 0.01 });
+    });
+
+    it('adds no usage when the very first call fails without usage', async () => {
+      const llm = llmFailingSecondCall(() => new Error('x'));
+      const diff = await new MockGitClient().diff();
+      const failing: LLMProvider = {
+        ...llm,
+        completeStructured: async () => {
+          throw new Error('network');
+        },
+      };
+      let caught: unknown;
+      try {
+        await reviewPullRequest({ systemPrompt: 's', model: 'm', diff, llm: failing });
+      } catch (e) {
+        caught = e;
+      }
+      expect((caught as { usage?: unknown }).usage).toBeUndefined();
+    });
+  });
 });
