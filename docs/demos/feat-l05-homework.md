@@ -20,9 +20,13 @@ and write one stored brief row.
 
 ## Video 1 — PR Brief: generate, read, navigate, reload, stale and refresh, PR documents (AC-1, AC-2, AC-5, AC-23, AC-25, AC-26, AC-28, AC-29, AC-31, AC-35, AC-38, AC-39, AC-40)
 
-**Status:** ⏳ not recorded
+**Status:** ✅ recorded 2026-12-06 · [01-pr-brief.mp4](../../demo/feat-l05-homework/01-pr-brief.mp4) · 37 s
 
-**Test PR:** `<test PR — chosen by the user>`. Criteria, from the course's "Test PR" section
+**Test PR:** `MarinaKam/image-parser-lab` #10 (`/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/pulls/10`), chosen by
+the user; it is the open PR and gets scene 6. Scenes 1–5 use the merged PR #9 of the same repo
+(`/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/pulls/9`): #10 already has a stored brief, so the empty
+"Generate brief" state cannot be filmed on it without deleting data, and #10 has no review, so its banner
+shows no verdict or score. Criteria, from the course's "Test PR" section
 (`docs/plans/pr-brief/hw-requirements.md` section 2):
 - the fork's Intent (L03) and Blast radius (L04) already work for it, so the brief has facts to collect;
 - it touches something risky: config, a new dependency in `package.json`, a shared helper or a migration;
@@ -31,12 +35,17 @@ and write one stored brief row.
   "specs" is missing).
 
 **Preconditions:**
-- The test PR `<repoId>/<number>` has opened detail, an Intent stored, a blast radius available, and a
-  completed review (so the verdict banner shows); no brief stored for it yet. A model key for the default
-  provider in Settings.
+- PR #9 (scenes 1–5): opened detail (7 files), an Intent stored (its review run log says "Intent loaded
+  from cache"), one completed review (score 73, so the verdict banner shows), no brief stored. A model key
+  for the default provider in Settings.
+- PR #10 (scene 6): opened detail (11 files), an Intent stored, a brief stored for head `ac01575`
+  (generated before the changed-line ranges, so its focus items read `:1`). The Refresh in scene 6 replaces it.
+- Blast radius for both PRs is degraded ("Incomplete index", 0 symbols): the image-parser-lab index is
+  partial. A full index needs Resync, which is the user's decision.
 - At least one focus item names a file in the diff, and one Risk areas ref or blast entry names a file
-  that is not in the diff.
-- The user can push a new commit to the test PR during the recording (scene 6). A page reload does not
+  that is not in the diff. Not met today: every ref of the #10 brief is in its diff and the blast has no
+  entries; scene 4 is filmed only if the brief generated in scene 1 has such a ref.
+- The user pushes a new commit to PR #10 before the recording starts (scene 6, filmed last). A page reload does not
   move `pull_requests.head_sha`: `PullsService.refreshDetail` does not update it (plan
   `docs/plans/pr-brief.md`, D-plan-2). The column moves only when the PR list is synced, in
   `PullsService.list` (`server/src/modules/pulls/service.ts:71`) or in a manual poll
@@ -63,7 +72,7 @@ rewrites the stored pull request rows, then one more paid model call replaces th
 
 ### Scene 1 — Generate (AC-1, AC-2, AC-5)
 
-1. Open `/repos/<repoId>/pulls/<number>`, tab **Overview**.
+1. Open PR #9 (`/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/pulls/9`), tab **Overview**. Scenes 2–5 stay on it.
    Caption: No brief yet: the block offers to generate one
 2. Click **Generate brief** **(changes data)** — needs the user's approval.
    Caption: One model call turns Intent, blast and diff statistics into a brief
@@ -100,6 +109,9 @@ the attached specs; hunk bodies are never sent (`specs/2026-12-06-pr-brief.md`, 
 
 ### Scene 4 — A file outside the diff says so (AC-40)
 
+On PR #9, only if the brief from scene 1 has a ref outside the diff (the blast has no entries); otherwise
+this scene moves to **Not filmed**.
+
 1. Go back to **Overview**, click a ref or blast entry whose file is not in the diff.
    Caption: A file outside the diff says so and leaves the page as it is
 2. Hold on the inline message "File not in this PR's diff".
@@ -107,16 +119,16 @@ the attached specs; hunk bodies are never sent (`specs/2026-12-06-pr-brief.md`, 
 
 ### Scene 5 — Reload shows the cached brief (AC-23)
 
-1. Reload the page (`/repos/<repoId>/pulls/<number>`, tab **Overview**). Hold on the first frames.
+1. Reload the page (PR #9, `/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/pulls/9`, tab **Overview**). Hold on the first frames.
    Caption: Reload: the brief is back at once, no skeleton, no new call
 2. Hold on the banner and the cost line: they equal the ones from scene 2.
    Caption: The same brief is served from the cache
 
 ### Scene 6 — Stale after a new commit, then refresh (AC-25, AC-26)
 
-1. *(off camera)* The user pushes a new commit to the test PR. Then trigger the PR-list sync and wait for it:
+1. *(off camera)* Before the recording starts, the user pushes a new commit to PR #10. Then trigger the PR-list sync and wait for it:
    open the repo's pull request list (`PullsService.list` syncs from GitHub first) **(changes data)** — the
-   sync rewrites the stored pull request rows, including `head_sha`. Open `/repos/<repoId>/pulls/<number>` again.
+   sync rewrites the stored pull request rows, including `head_sha`. Open PR #10 (`/repos/c742cd78-cd7c-4402-b01f-83e049ca90ff/pulls/10`).
 2. Hover the marker "Stale — generated for <7-char sha>".
    Caption: A new commit marks the brief stale and names its commit
 3. Click **Refresh brief** **(changes data)** — needs the user's approval.
