@@ -1,6 +1,6 @@
 # Spec: Onboarding Generator
 Spec ID: SPEC-2026-12-06-onboarding-generator
-Status: draft
+Status: approved
 Supersedes: none
 
 Design source: the course design bundle `Dev Digest L05/`, screen
