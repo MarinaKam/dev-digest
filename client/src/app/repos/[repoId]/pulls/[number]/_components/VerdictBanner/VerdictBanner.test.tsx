@@ -65,3 +65,14 @@ describe("VerdictBanner — run cost line", () => {
     expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 });
+
+describe("VerdictBanner — actions slot", () => {
+  it("renders the passed node; absent → nothing extra", () => {
+    const props = { verdict: "comment", summary: "ok", score: 80, findingsCount: 0, blockers: 0 } as const;
+    renderWithIntl(<VerdictBanner {...props} actions={<button type="button">Refresh it</button>} />);
+    expect(screen.getByRole("button", { name: "Refresh it" })).toBeInTheDocument();
+    cleanup();
+    renderWithIntl(<VerdictBanner {...props} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});

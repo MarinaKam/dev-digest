@@ -7,6 +7,7 @@ export const s = {
     gap: 18,
     alignItems: "stretch",
   } satisfies CSSProperties,
+  left: { minWidth: 0 } satisfies CSSProperties,
   description: { marginTop: 18 } satisfies CSSProperties,
   descriptionBox: {
     border: "1px solid var(--border)",

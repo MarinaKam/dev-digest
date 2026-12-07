@@ -1,0 +1,47 @@
+import type { CSSProperties } from "react";
+
+export const s = {
+  section: { marginTop: 18 } satisfies CSSProperties,
+  list: { display: "flex", flexDirection: "column", gap: 8, listStyle: "none", margin: 0, padding: 0 } satisfies CSSProperties,
+  item: {
+    border: "1px solid var(--border)",
+    borderRadius: 8,
+    background: "var(--bg-elevated)",
+    padding: "10px 12px",
+  } satisfies CSSProperties,
+  head: { display: "flex", alignItems: "center", gap: 10 } satisfies CSSProperties,
+  icon: (color: string): CSSProperties => ({ color, display: "inline-flex", flexShrink: 0 }),
+  toggle: {
+    flex: 1,
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    textAlign: "left",
+    fontSize: 14,
+    fontWeight: 600,
+    color: "var(--text-primary)",
+    background: "transparent",
+    border: "none",
+    padding: 0,
+  } satisfies CSSProperties,
+  explanation: {
+    fontSize: 13,
+    lineHeight: 1.55,
+    color: "var(--text-secondary)",
+    margin: "8px 0 0",
+    whiteSpace: "pre-wrap",
+  } satisfies CSSProperties,
+  refs: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 } satisfies CSSProperties,
+  ref: {
+    fontSize: 12,
+    color: "var(--accent-text)",
+    background: "var(--accent-bg)",
+    border: "1px solid transparent",
+    borderRadius: 5,
+    padding: "2px 7px",
+  } satisfies CSSProperties,
+  notInDiff: { fontSize: 12, color: "var(--text-muted)", marginTop: 6 } satisfies CSSProperties,
+  empty: { fontSize: 13, color: "var(--text-muted)" } satisfies CSSProperties,
+  skeletons: { display: "flex", flexDirection: "column", gap: 8 } satisfies CSSProperties,
+} as const;
