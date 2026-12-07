@@ -87,6 +87,18 @@ export class PullsService {
 
   /** Full PR detail: refreshed from GitHub, or the stored one when it cannot be. */
   async detail(workspaceId: string, prId: string, log?: Logger): Promise<PrDetail> {
+    return (await this.refreshDetail(workspaceId, prId, log)).detail;
+  }
+
+  /**
+   * Same as `detail`, but says whether GitHub was reached (`refreshed: true`,
+   * `pr_files` rewritten) or the stored detail was served (`refreshed: false`).
+   */
+  async refreshDetail(
+    workspaceId: string,
+    prId: string,
+    log?: Logger,
+  ): Promise<{ detail: PrDetail; refreshed: boolean }> {
     const { pull, repo } = await this.requirePullAndRepo(workspaceId, prId);
     try {
       const gh = await this.container.github();
@@ -111,7 +123,7 @@ export class PullsService {
           committedAt: c.committed_at ? new Date(c.committed_at) : null,
         })),
       });
-      return { ...detail, id: pull.id };
+      return { detail: { ...detail, id: pull.id }, refreshed: true };
     } catch (err) {
       log?.warn(
         { err },
@@ -121,7 +133,7 @@ export class PullsService {
         this.pulls.getFiles(pull.id),
         this.pulls.getCommits(pull.id),
       ]);
-      return toStoredPrDetail(pull, files, commits);
+      return { detail: toStoredPrDetail(pull, files, commits), refreshed: false };
     }
   }
 

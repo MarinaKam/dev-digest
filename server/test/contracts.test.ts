@@ -3,6 +3,9 @@ import {
   Review,
   Finding,
   Intent,
+  PrBrief,
+  BriefView,
+  BriefModelOutput,
   BlastRadius,
   Risks,
   PrHistory,
@@ -462,5 +465,57 @@ describe('skill contracts', () => {
   it('UpdateSkill takes any subset and never a source', () => {
     expect(UpdateSkill.parse({ enabled: false })).toEqual({ enabled: false });
     expect(UpdateSkill.safeParse({ source: 'manual' }).success).toBe(false);
+  });
+});
+
+describe('PrBrief / BriefView parse the spec shapes', () => {
+  const brief = {
+    summary: 'Adds a brief.',
+    risks: [{ kind: 'logic', title: 't', explanation: 'e', severity: 'high', file_refs: ['a.ts'] }],
+    review_focus: [{ file: 'a.ts', line: 3, reason: 'core change' }],
+    intent: { intent: 'i', in_scope: ['a'], out_of_scope: [] },
+    blast_summary: null,
+    missing: ['blast', 'linked_issue'],
+    head_sha: 'abc123',
+    generated_at: '2026-12-06T10:00:00.000Z',
+    model: 'm',
+    tokens_in: 10,
+    tokens_out: 5,
+    cost_usd: null,
+  };
+
+  it('parses a ready view and a none view', () => {
+    const ready = { status: 'ready', brief, stale: false, current_head_sha: 'abc123', last_error: null };
+    expect(BriefView.parse(ready)).toEqual(ready);
+    const none = {
+      status: 'none',
+      brief: null,
+      stale: false,
+      current_head_sha: 'abc123',
+      last_error: { code: 'llm_failed', message: 'boom' },
+    };
+    expect(BriefView.parse(none)).toEqual(none);
+  });
+
+  it('rejects an unknown missing key, status, error code and a non-positive focus line', () => {
+    expect(PrBrief.safeParse({ ...brief, missing: ['history'] }).success).toBe(false);
+    expect(
+      BriefView.safeParse({ status: 'done', brief: null, stale: false, current_head_sha: 'x', last_error: null }).success,
+    ).toBe(false);
+    expect(
+      BriefView.safeParse({
+        status: 'none',
+        brief: null,
+        stale: false,
+        current_head_sha: 'x',
+        last_error: { code: 'nope', message: 'm' },
+      }).success,
+    ).toBe(false);
+    expect(PrBrief.safeParse({ ...brief, review_focus: [{ file: 'a', line: 0, reason: 'r' }] }).success).toBe(false);
+  });
+
+  it('BriefModelOutput has no count or length limits', () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ file: `f${i}.ts`, line: i + 1, reason: 'r'.repeat(2000) }));
+    expect(BriefModelOutput.safeParse({ summary: 's'.repeat(10000), risks: [], review_focus: many }).success).toBe(true);
   });
 });
