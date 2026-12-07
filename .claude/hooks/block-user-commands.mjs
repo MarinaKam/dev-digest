@@ -17,6 +17,11 @@
 // `"$(…)"` on its own, so this is a real hole, not only deliberate hiding. To
 // be closed by porting the shell-aware command reader from the axiom-lab gate
 // once it is verified there (one reader for both hooks).
+//
+// Known gap of the `rm` exception: "not ignored" is read from the .gitignore
+// files on disk, and an agent can edit those with Write/Edit (a negation such as
+// `!*.local` turns ignored local data into untracked files). `.env*`,
+// `server/clones/` and `.git` stay refused whatever the ignore rules say.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, relative, resolve, sep } from 'node:path';
@@ -244,7 +249,10 @@ function isRemovableUntracked(path) {
   ]);
   if (status === null) return false;
   const entries = status.split('\0').filter(Boolean);
-  return entries.length > 0 && entries.every((e) => e.startsWith('?? '));
+  // With --untracked-files=all every untracked file is listed one by one; an
+  // entry ending in `/` is a nested repository or worktree git does not look
+  // into, so its tracked files and .env would be deleted unseen.
+  return entries.length > 0 && entries.every((e) => e.startsWith('?? ') && !e.endsWith('/'));
 }
 
 /**

@@ -126,7 +126,7 @@ not done until they pass; quote the output, do not summarise it.
 - You may delete a file or folder that git neither tracks nor ignores when
   this session created it by mistake, or the user named it: a stray
   screenshot, a scratch file, a duplicate. Use a lone plain
-  `rm [-r] <path>` from the project root, then name every deleted path in
+  `rm [-r|-f|-rf] <path>` from the project root, then name every deleted path in
   your report; an untracked file cannot be restored from git.
 - Everything else stays with the user: tracked files, ignored files (`.env`,
   `node_modules`, local data), files you did not create and the user did not

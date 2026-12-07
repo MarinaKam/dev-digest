@@ -331,6 +331,15 @@ test('an agent may delete only files git neither tracks nor ignores', (t) => {
   assert.equal(bash(project, 'rm -i stray.png'), 'deny', 'unknown option');
   assert.equal(bash(project, 'rm'), 'deny', 'no path');
   assert.equal(bash(project, 'rm .git/config'), 'deny', '.git');
+  // A nested repository or worktree shows up as one `?? folder/` entry; git does
+  // not look inside, so its tracked files and its .env would go with it.
+  mkdirSync(join(project, 'nest', 'inner'), { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: join(project, 'nest', 'inner'), env: ENV });
+  writeFileSync(join(project, 'nest', 'inner', '.env'), 'SECRET=x');
+  writeFileSync(join(project, 'nest', 'inner', 'code.ts'), 'x');
+  execFileSync('git', ['add', 'code.ts'], { cwd: join(project, 'nest', 'inner'), env: ENV });
+  assert.equal(bash(project, 'rm -r nest'), 'deny', 'folder holding a nested repository');
+  assert.equal(bash(project, 'rm -r nest/inner'), 'deny', 'a nested repository itself');
   const inSubfolder = { ...JSON.parse(payload(project, 'Bash', { command: 'rm a.md' })), cwd: join(project, 'junk') };
   assert.equal(decide(project, JSON.stringify(inSubfolder)), 'deny', 'shell not in the project root');
 });
