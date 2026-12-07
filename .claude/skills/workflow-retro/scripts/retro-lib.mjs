@@ -482,15 +482,21 @@ export function ledgerLine(report, { date, label, recommendation }) {
   return `| ${cell(date)} | ${cell(label)} | ${report.agents_count} | ${fmtInt(t.tokens.total)} | ${fmtUsd(t.cost_usd)} | ${fmtPct(t.cache_ratio)} | ${t.resumes} | ${cell(recommendation || '-', 200)} |\n`;
 }
 
+/** The only folder the ledger may live in, relative to the repository root. */
+export const LEDGER_DIR = ['docs', 'retros'];
+
 /**
- * The ledger may only be a Markdown file inside the repository root. Pure path check; the CLI
- * also resolves symlinks before writing. Returns the absolute path or null.
+ * The ledger may only be a Markdown file directly inside docs/retros/ of the repository root, so
+ * an agent-built --ledger can never append to AGENTS.md, .claude/** or any other instruction file.
+ * Pure path check; the CLI also refuses symlinks before writing. Returns the absolute path or null.
  */
 export function ledgerPathInside(root, target, { resolve, relative, isAbsolute }) {
   if (!root || !target || !str(target).endsWith('.md')) return null;
   const abs = resolve(root, target);
   const rel = relative(root, abs);
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
+  const parts = rel.split(/[\\/]/);
+  if (parts.length !== LEDGER_DIR.length + 1 || LEDGER_DIR.some((d, i) => parts[i] !== d)) return null;
   return abs;
 }
 

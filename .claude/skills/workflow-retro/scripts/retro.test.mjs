@@ -229,6 +229,10 @@ test('the ledger path must be a .md file inside the repository', () => {
   assert.equal(ledgerPathInside('/repo', '/tmp/ledger.md', p), null);
   assert.equal(ledgerPathInside('/repo', 'docs/retros/ledger.sh', p), null);
   assert.equal(ledgerPathInside('/repo', '.', p), null);
+  assert.equal(ledgerPathInside('/repo', 'docs/retros/other.md', p), '/repo/docs/retros/other.md');
+  for (const outsideRetros of ['AGENTS.md', 'CLAUDE.md', '.claude/agents/x.md', '.claude/skills/a/SKILL.md', 'server/AGENTS.md', 'docs/x.md', 'docs/retros/sub/x.md', 'retros/x.md']) {
+    assert.equal(ledgerPathInside('/repo', outsideRetros, p), null, outsideRetros);
+  }
 });
 
 test('project folder name replaces every non-alphanumeric character', () => {
@@ -256,7 +260,7 @@ test('CLI refuses a ledger outside the repository and writes nothing', () => {
   const outside = join(tmpdir(), `retro-ledger-${process.pid}.md`);
   const r = cli(['--session', 'sess-1', '--ledger', outside, '--label', 'x']);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /must be a \.md file inside the repository/);
+  assert.match(r.stderr, /must be a \.md file directly in docs\/retros\/ inside the repository/);
   assert.throws(() => readFileSync(outside));
 });
 

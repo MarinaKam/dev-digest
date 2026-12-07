@@ -19,7 +19,7 @@ export function openLedgerFd(root, relPath) {
   if (!root) refuse('no git repository (run it inside the repository)');
   const realRoot = realpathSync(root);
   const target = ledgerPathInside(realRoot, relPath, { resolve, relative, isAbsolute });
-  if (!target) refuse(`it must be a .md file inside the repository (${realRoot})`);
+  if (!target) refuse(`it must be a .md file directly in docs/retros/ inside the repository (${realRoot})`);
 
   const parts = relative(realRoot, target).split(sep);
   let dir = realRoot;
