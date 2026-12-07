@@ -62,9 +62,9 @@ three, Phase 4 two. Single-agent stays possible: run the tasks in ID order.
   never marked. (T6 helper `isLinkedIssueMissing`, T7)
 - REC1: per-PR in-flight promise map so a second POST joins the running
   generation (as `IntentService.computeOnce`,
-  `server/src/modules/intent/service.ts:152`), plus an in-memory last-error map
+  `server/src/modules/intent/service.ts:162`), plus an in-memory last-error map
   read **before** the stored row (as `OnboardingService.view`,
-  `server/src/modules/onboarding/service.ts:70`). Both are `static` on
+  `server/src/modules/onboarding/service.ts:71`). Both are `static` on
   `BriefService` (single API instance, spec Non-goals). → adopted (T7)
 - REC2: move `normalizePath`, `classifyFile` and the role patterns/rule order
   from `smart-diff/helpers.ts` / `smart-diff/constants.ts` to
@@ -132,6 +132,32 @@ three, Phase 4 two. Single-agent stays possible: run the tasks in ID order.
   in `DiffTab` (`useTranslations("brief")`) and passed down as a prop
   (`outsideNote: string`) with the target, `DiffViewer` → `SmartDiffGroup` →
   `FileCard`. The key itself is still added by T8 in `brief.json`. (T8, T9)
+- D-plan-10 (user decision): the brief's model call turns reasoning off, as
+  onboarding does (`server/src/modules/onboarding/constants.ts:29`
+  `LLM_REASONING = { effort: 'none' }`, passed at
+  `server/src/modules/onboarding/service.ts:189`). `brief/constants.ts`
+  exports its own `BRIEF_LLM_REASONING: { effort: ReasoningEffort } = { effort: 'none' }`
+  (type from `@devdigest/shared`, `server/src/vendor/shared/adapters.ts:52`;
+  not imported from onboarding, a sibling module). `completeStructured` gets
+  `reasoning: BRIEF_LLM_REASONING`. The `brief: generated` record carries
+  `reasoning_tokens` next to `tokens_out`, from `answer.reasoningTokens ?? null`
+  (as `onboarding/service.ts:208`); null means none reported, never 0. Log
+  field only; `PrBrief` is unchanged. Tested in `brief.it.test.ts` (the
+  counting mock records the request: `req.reasoning` equals `{ effort: 'none' }`,
+  as `server/test/onboarding-service.test.ts:117`) and `brief-helpers.test.ts`
+  (`toBriefLogRecord`: reasoning 12 → 12, absent → null; `MockLLMProvider`
+  accepts `reasoningTokens`, `onboarding-service.test.ts:147`). (T6, T7)
+- D-plan-11 (user decision, after `ee27f26`): a `structured_output_invalid`
+  error carries the paid call's `tokensIn` / `tokensOut` / `costUsd`. The
+  `brief: failed` record for a schema failure logs them as `tokens_in`,
+  `tokens_out`, `cost_usd`. Null only when the error carries no usage (cost:
+  no cost), never 0 in place of unknown. Any other failure (no key, timeout,
+  transport, pre-call) logs null usage. The brief keeps its own pure
+  `failedUsage(err)` in `brief/helpers.ts` with the rule of `usageOf` in
+  `server/src/modules/intent/service.ts:298` and
+  `server/src/modules/onboarding/service.ts:238` (sibling modules, not
+  importable; `conventions/service.ts:167` applies it inline). The stored brief
+  stays untouched on failure (AC-19). (T6, T7)
 
 ## AC coverage
 | AC | Tasks | Test that proves it |
@@ -153,9 +179,9 @@ three, Phase 4 two. Single-agent stays possible: run the tasks in ID order.
 | AC-15 | T6 | `brief-prompt.test.ts` "system message holds the English-output rule" |
 | AC-16 | T7 | `brief.it.test.ts` "failing provider → one request, no reprompt; log attempts: 1" (mock counts `completeStructured` calls and asserts `maxRetries: 0`, `transportRetries: 0`) |
 | AC-17 | T7 | `brief.it.test.ts` "workspace override → log provider/model equal the override; none → openai / gpt-4.1" |
-| AC-18 | T6, T7 | `brief-helpers.test.ts` "classifyBriefError: structured_output_invalid → brief_invalid_output"; `brief.it.test.ts` "malformed answer → 502 brief_invalid_output" |
+| AC-18 | T6, T7 | `brief-helpers.test.ts` "classifyBriefError: structured_output_invalid → brief_invalid_output"; `brief.it.test.ts` "malformed answer → 502 brief_invalid_output"; `brief.it.test.ts` "schema failure → `brief: failed` record carries the error's tokens_in / tokens_out / cost_usd (cost null only when the error has none, never 0)" |
 | AC-19 | T6, T7, T10 | `brief.it.test.ts` "failure keeps the old brief; GET → old brief + last_error; no key → 503 llm_unavailable, zero calls; provider error text redacted"; `BriefBanner.test.tsx` "error with old brief: message + not-refreshed note, old brief visible" |
-| AC-20 | T6, T7 | `brief-helpers.test.ts` "toBriefLogRecord has every AC-20 field, cost null stays null"; `brief.it.test.ts` "exactly one `brief: generated` / `brief: failed` record per generation" |
+| AC-20 | T6, T7 | `brief-helpers.test.ts` "toBriefLogRecord has every AC-20 field plus reasoning_tokens after tokens_out; cost and reasoning null stay null"; "failedUsage: structured_output_invalid with usage → values; without → null; other errors → null"; `brief.it.test.ts` "exactly one `brief: generated` / `brief: failed` record per generation; the request carries reasoning { effort: 'none' }; a schema failure logs its paid usage" |
 | AC-21 | T6 | `brief-helpers.test.ts` "checkPaths: invented path dropped and counted in dropped_refs; risk dropped only when no ref remains; blast caller file allowed" |
 | AC-22 | T6 | `brief-helpers.test.ts` "capAndOrder: 9 items → 6; summary cut at 600; risks high→medium→low, stable" |
 | AC-23 | T7, T10 | `brief.it.test.ts` "GET with a stored brief → ready, zero model calls, no log record" |
@@ -207,12 +233,13 @@ three, Phase 4 two. Single-agent stays possible: run the tasks in ID order.
   record type. No row types.
 - `server/src/modules/brief/constants.ts` — Domain — budget 8000, caps
   (6 / 6 / 600), timeout 60 000 ms, `BRIEF_FEATURE_ID = 'risk_brief'`,
+  `BRIEF_LLM_REASONING = { effort: 'none' }` (D-plan-10),
   `PROVIDER_KEY`, the issue-reference regex, trim-step names
   (`specs`, `linked_issue_body`, `description`, `blast_callers`,
   `secondary_files`, `files_capped`), rate limit.
 - `server/src/modules/brief/helpers.ts` — Domain — pure rules: fact building,
   `fitBriefToBudget(facts, count, system)`, `checkPaths`, `capAndOrder`,
-  `isLinkedIssueMissing`, `blastFacts`, `classifyBriefError`, `toPrBrief`,
+  `isLinkedIssueMissing`, `blastFacts`, `classifyBriefError`, `failedUsage`, `toPrBrief`,
   `toBriefView`, `toBriefLogRecord`, `parseStoredBrief` (EC-18: invalid JSON →
   `null`).
 - `server/src/modules/brief/prompt.ts` — Domain — system text with the
@@ -240,7 +267,7 @@ sequenceDiagram
   else
     S->>C: pullsRepo.getById, pulls.refreshDetail, reviewRepo.getIntent, blast.get, agentsRepo.enabledPromptContextPaths, reposRepo.getById
     S->>H: buildBriefFacts, fitBriefToBudget, buildBriefMessages
-    S->>L: completeStructured (maxRetries 0, transportRetries 0, 60 s signal)
+    S->>L: completeStructured (maxRetries 0, transportRetries 0, reasoning none, 60 s signal)
     S->>H: checkPaths, capAndOrder, toPrBrief
     S->>D: upsert
     S-->>R: BriefView ready (or AppError, previous brief kept)
@@ -398,10 +425,13 @@ the two.
     Allowed = PR files ∪ blast changed-symbol files ∪ caller files.
   - `capAndOrder`: 6 risks ordered high → medium → low (stable), 6 focus items
     in model order, summary cut to 600 chars.
-  - `classifyBriefError(err, signal)` (D-plan-3), `toPrBrief`, `toBriefView`
+  - `classifyBriefError(err, signal)` (D-plan-3), `failedUsage(err)`
+    (D-plan-11), `toPrBrief`, `toBriefView`
     (`stale = brief.head_sha !== currentHeadSha`), `parseStoredBrief`
     (`PrBrief.safeParse`, invalid → null, EC-18), `toBriefLogRecord` (AC-20
-    fields, snake_case, `cost_usd` null when unknown, no prompt text).
+    fields plus `reasoning_tokens` after `tokens_out` (D-plan-10), snake_case,
+    `cost_usd` / `reasoning_tokens` null when unknown, usage from
+    `failedUsage` on a schema failure, no prompt text).
   Unit tests in `server/test/brief-helpers.test.ts` and
   `server/test/brief-prompt.test.ts` (use a fake `count` that is
   `text.length / 4` and the real tokenizer once).
@@ -422,7 +452,8 @@ the two.
 - Risk: medium (budget loop and path parsing)
 - Acceptance: in `server/`: `pnpm typecheck`, `pnpm lint`, `pnpm lint:arch`,
   `pnpm exec vitest run test/brief-helpers.test.ts test/brief-prompt.test.ts`
-  green, with the cases named in the AC coverage table.
+  green, with the cases named in the AC coverage table, including the
+  `failedUsage` and `reasoning_tokens` cases of the AC-20 row.
 
 #### T8 — Client data layer, URL helper, messages, fixtures
 - Action:
@@ -497,7 +528,8 @@ the two.
       default (AC-17) → key check via `container.secrets.get` and
       `container.llm()` (`ConfigError`) ⇒ `llm_unavailable` 503, zero calls →
       `fitBriefToBudget` → one `completeStructured({ schema: BriefModelOutput,
-      maxRetries: 0, transportRetries: 0, timeoutMs: 60000,
+      maxRetries: 0, transportRetries: 0, reasoning: BRIEF_LLM_REASONING,
+      timeoutMs: 60000,
       signal: AbortSignal.timeout(60000) })` → `checkPaths` → `capAndOrder` →
       `toPrBrief` → `upsert`. Failures map with `classifyBriefError` to
       `AppError` (`llm_failed` 502, `brief_invalid_output` 502,
@@ -505,7 +537,11 @@ the two.
       redacted one-line message, and never touch the stored row (AC-19). An
       upsert failure on a deleted PR ends as `brief: failed` (EC-19). Every
       outcome writes exactly one `brief: generated` / `brief: failed` record
-      through `logger.info` / `logger.error` with `toBriefLogRecord` (AC-20).
+      through `logger.info` / `logger.error` with `toBriefLogRecord` (AC-20);
+      the success record takes `reasoningTokens: answer.reasoningTokens ?? null`
+      (D-plan-10); a `brief_invalid_output` failure logs `failedUsage(err)`
+      (tokens and cost of the paid call, never 0 for unknown), every other
+      failure logs null usage (D-plan-11).
       `finally` removes the in-flight entry.
   - `server/src/modules/brief/routes.ts`: `GET /pulls/:id/brief` (response
     `{200: BriefView}`), `POST /pulls/:id/brief` (response `{200: BriefView}`,
@@ -535,7 +571,8 @@ the two.
   clears (`server/INSIGHTS.md` 2026-11-28); clone reads go through the guarded
   helpers in `src/platform/` (symlinks out of the clone read nothing,
   `server/INSIGHTS.md` 2026-11-28) — `readCloneDocStrict` never throws and also
-  refuses invalid UTF-8; integration tests run from the SQL
+  refuses invalid UTF-8; a schema failure was paid for: log its usage
+  (`ee27f26`, `intent/service.ts:223-230`); integration tests run from the SQL
   migrations, which already hold `pr_brief`; hotspot `modules/index.ts` has
   only this owner; `pnpm typecheck` does not check `test/` (`server/INSIGHTS.md`
   2026-12-06).
@@ -784,3 +821,10 @@ Re-checked after the user's review (D-plan-7, D-plan-8, D-plan-9):
   AC-30, AC-31 and AC-41 rows were updated, and a VerdictBanner slot row added.
 - No requirement changed: VerdictBanner reuse, `readCloneDocStrict` and the
   note-as-prop are how, not what.
+
+Re-checked after main moved (PR #34: `d83e06b`, `ee27f26`; D-plan-10, D-plan-11):
+- No owned paths, dependencies or hotspot owners change.
+- The AC-18 and AC-20 rows gain tests. `reasoning_tokens` is an additive log
+  field the user decided on; no acceptance criterion changes.
+- Every `file:line` reference was re-checked against the current code; two
+  moved (`intent/service.ts:162`, `onboarding/service.ts:71`) and were fixed.
