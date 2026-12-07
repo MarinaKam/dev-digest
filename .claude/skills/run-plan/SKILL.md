@@ -154,4 +154,5 @@ Commands for the user: <installs, migrations>
 Next: review the diff → doc-writer / demo video if needed → /pr-self-review
 ```
 
-Never push. `/pr-self-review` stays the user's: it is the gate before the push.
+Never push. `pr-self-review` is the gate before the push: run it when the user
+asks for a code review or before the push; its override stays the user's.

@@ -39,7 +39,7 @@ flowchart TD
   C --> R[architecture-reviewer ‖ plan-verifier<br/>both sonnet]
   R --> F{findings?}
   F -- yes, round ≤ max-fix and progress --> X[implementer per owning task] --> R
-  F -- none --> H[report → /pr-self-review by the user]
+  F -- none --> H[report → pr-self-review]
   F -- limit or no progress --> U{user: one more round / accept / abort}
 ```
 

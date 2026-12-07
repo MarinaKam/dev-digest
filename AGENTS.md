@@ -56,9 +56,9 @@ not done until they pass; quote the output, do not summarise it.
 - A UI change is also checked in the running app; reload the tab first.
 
 ## Before a push or a pull request
-- Ask the user to run `/pr-self-review`. The skill has
-  `disable-model-invocation: true`: only the user starts it, an agent cannot.
-  It runs the checks above, sends the changed `client/` files to the frontend
+- Run the `pr-self-review` skill yourself before a push or a pull request, and
+  whenever the user asks for a code review ("code review", "код ревью",
+  `/pr-self-review`); do not ask the user to type it. It runs the checks above, sends the changed `client/` files to the frontend
   skills and the changed `server/` and `reviewer-core/` files to the backend
   skills, and records a verdict for that exact content.
 - A hook in `.claude/settings.json` (`scripts/check-gate.sh` of the skill) blocks `git push`, `gh pr create` and
@@ -66,7 +66,7 @@ not done until they pass; quote the output, do not summarise it.
   change that touches only `*.md` files passes without a review.
 - The same hook blocks a branch that changes `client/src/**` (`demo.requiredFor` in
   `.claude/pr-self-review.config.json`) until its `docs/demos/<branch>.md` has every video
-  recorded. Record it with the `demo-video` skill before asking for `/pr-self-review`:
+  recorded. Record it with the `demo-video` skill before running `pr-self-review`:
   the video and the screenshots are the evidence the user checks with the diff.
 - The PR description includes the "Cost of this PR" section. After the user starts the
   DevDigest review of the PR,
@@ -121,6 +121,17 @@ not done until they pass; quote the output, do not summarise it.
   and its reviews were lost this way). Only the `demo-video` skill drives the
   live app, with its data-changing steps marked and approved by the user
   first. A subagent brief repeats this rule.
+
+## Deleting files
+- You may delete a file or folder that git neither tracks nor ignores when
+  this session created it by mistake, or the user named it: a stray
+  screenshot, a scratch file, a duplicate. Use a lone plain
+  `rm [-r] <path>` from the project root, then name every deleted path in
+  your report; an untracked file cannot be restored from git.
+- Everything else stays with the user: tracked files, ignored files (`.env`,
+  `node_modules`, local data), files you did not create and the user did not
+  name, and anything outside the project. The guard
+  (`.claude/hooks/block-user-commands.mjs`) refuses those.
 
 ## Read when
 - Read `README.md` when you need the end-to-end review flow.
