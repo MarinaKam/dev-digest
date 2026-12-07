@@ -50,7 +50,9 @@ const KIND_RULES: ReadonlyArray<readonly [RegExp, IconName]> = [
 
 /** Icon of a risk, by keywords in its free-text kind and title; no match gets the generic warning icon. */
 export function kindIcon(kind: string, title: string): IconName {
-  const exact = KIND_ICONS[kind.trim().toLowerCase()];
+  const key = kind.trim().toLowerCase();
+  // Own keys only: a model-written kind such as "constructor" must not resolve to an inherited function.
+  const exact = Object.hasOwn(KIND_ICONS, key) ? KIND_ICONS[key as keyof typeof KIND_ICONS] : undefined;
   if (exact) return exact;
   const text =`${kind} ${title}`.toLowerCase();
   return KIND_RULES.find(([pattern]) => pattern.test(text))?.[1] ?? "AlertTriangle";

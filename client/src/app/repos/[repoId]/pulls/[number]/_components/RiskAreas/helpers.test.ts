@@ -28,4 +28,11 @@ describe("kindIcon", () => {
   it("first match wins (security before performance)", () => {
     expect(kindIcon("security", "slow auth query")).toBe("Shield");
   });
+
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty"])(
+    "an inherited object key as kind (%s) falls back to the warning icon",
+    (kind) => {
+      expect(kindIcon(kind, "Untitled")).toBe("AlertTriangle");
+    },
+  );
 });
