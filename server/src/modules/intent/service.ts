@@ -10,7 +10,7 @@ import { ExternalServiceError, NotFoundError } from '../../platform/errors.js';
 import { loadDiff } from '../_shared/diff-loader.js';
 import { redactSecrets } from '../_shared/redact.js';
 import type { Logger } from '../_shared/logger.js';
-import { CLASSIFIER_TEMPERATURE } from './constants.js';
+import { CLASSIFIER_REASONING, CLASSIFIER_TEMPERATURE } from './constants.js';
 import { computeTokenSavings, deriveConfidence, parseLinkedRefs, toIntentReport } from './helpers.js';
 import { buildClassifierMessages } from './prompt.js';
 import {
@@ -55,6 +55,8 @@ type ClassifiedLog = Omit<IntentComputeLog, 'costUsd'> & {
   /** The run id from a run, otherwise the request id: ties the record to its source. */
   correlationId: string;
   costUsd: number | null;
+  /** Reasoning tokens inside `tokensOut`; null when the provider reported none. */
+  reasoningTokens: number | null;
 };
 
 export class IntentService {
@@ -212,6 +214,7 @@ export class IntentService {
         schemaName: 'Intent',
         messages,
         temperature: CLASSIFIER_TEMPERATURE,
+        reasoning: CLASSIFIER_REASONING,
         signal: AbortSignal.timeout(CLASSIFY_TIMEOUT_MS),
       });
     } catch (err) {
@@ -250,6 +253,7 @@ export class IntentService {
       tokensIn: answer.tokensIn,
       tokensOut: answer.tokensOut,
       costUsd: answer.costUsd ?? null,
+      reasoningTokens: answer.reasoningTokens ?? null,
       durationMs: Date.now() - started,
     };
     log.info(record, 'intent: classified');

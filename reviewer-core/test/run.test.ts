@@ -242,3 +242,74 @@ describe('reviewPullRequest (engine)', () => {
     });
   });
 });
+
+describe('reviewPullRequest reasoning tokens', () => {
+  const twoFileDiff = new MockGitClient({
+    diff:
+      'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,2 @@\n x\n+y\n' +
+      'diff --git a/b.ts b/b.ts\n--- a/b.ts\n+++ b/b.ts\n@@ -1,1 +1,2 @@\n x\n+y',
+  } as never);
+
+  /** One answer per call, in order; records the requests it received. */
+  function llmAnswering(reasoning: (number | null | undefined)[]) {
+    const requests: object[] = [];
+    let n = 0;
+    const llm: LLMProvider = {
+      id: 'openrouter',
+      async completeStructured<T>(req): Promise<StructuredResult<T>> {
+        requests.push(req);
+        const reasoningTokens = reasoning[n++];
+        return {
+          data: { verdict: 'approve', summary: 's', score: 100, findings: [] } as unknown as T,
+          model: req.model,
+          tokensIn: 100,
+          tokensOut: 10,
+          costUsd: 0.01,
+          ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
+          raw: '',
+          attempts: 1,
+        };
+      },
+      async listModels() {
+        return [];
+      },
+      async complete() {
+        throw new Error('not used');
+      },
+      async embed() {
+        return [];
+      },
+    };
+    return { llm, requests };
+  }
+
+  const review = async (llm: LLMProvider) =>
+    reviewPullRequest({
+      systemPrompt: 's',
+      model: 'm',
+      diff: await twoFileDiff.diff(),
+      llm,
+      strategy: 'map-reduce',
+    });
+
+  it('sums the reasoning tokens of every chunk', async () => {
+    const { llm, requests } = llmAnswering([10, 10, 10, 10]);
+    const outcome = await review(llm);
+    expect(requests.length).toBeGreaterThan(1);
+    expect(outcome.reasoningTokens).toBe(10 * requests.length);
+  });
+
+  it('is null when any chunk did not report reasoning tokens', async () => {
+    const { llm } = llmAnswering([30, null, 7, 7]);
+    expect((await review(llm)).reasoningTokens).toBeNull();
+    const absent = llmAnswering([30, undefined, 7, 7]);
+    expect((await review(absent.llm)).reasoningTokens).toBeNull();
+  });
+
+  it('never asks for a reasoning effort: reviews stay on the model default', async () => {
+    const { llm, requests } = llmAnswering([1, 1, 1, 1]);
+    await review(llm);
+    expect(requests.length).toBeGreaterThan(0);
+    for (const req of requests) expect(req).not.toHaveProperty('reasoning');
+  });
+});

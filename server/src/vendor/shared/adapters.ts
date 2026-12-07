@@ -48,6 +48,9 @@ export interface CompletionResult {
   costUsd: number | null;
 }
 
+/** How much an OpenRouter reasoning model may think before it answers. */
+export type ReasoningEffort = 'max' | 'xhigh' | 'high' | 'medium' | 'low' | 'minimal' | 'none';
+
 /**
  * Structured-output request. `schema` is a Zod schema; `schemaName` names the
  * tool / json_schema. `maxRetries` controls reprompt-on-error.
@@ -69,6 +72,12 @@ export interface StructuredRequest<T> {
    * the `session_id` body field; ignored by providers that don't support it.
    */
   sessionId?: string;
+  /**
+   * Reasoning control of a reasoning model, sent as the `reasoning` body field.
+   * OpenRouter only (`effort: 'none'` turns reasoning off); other providers
+   * ignore it. Unset = the model's own default.
+   */
+  reasoning?: { effort: ReasoningEffort };
   /**
    * The caller's overall budget: once it fires, the provider stops this call
    * (including the attempt in flight) and makes no further attempt.
@@ -97,6 +106,8 @@ export interface StructuredResult<T> {
   tokensIn: number;
   tokensOut: number;
   costUsd: number | null;
+  /** Reasoning tokens billed as output; null when the provider never reports them. */
+  reasoningTokens?: number | null;
   raw: string;
   attempts: number;
 }

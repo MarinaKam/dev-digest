@@ -156,6 +156,8 @@ export interface ReviewOutcome {
   tokensIn: number;
   tokensOut: number;
   costUsd: number | null;
+  /** Reasoning tokens (inside `tokensOut`); null when any call did not report them. */
+  reasoningTokens: number | null;
   /** Joined raw model outputs (for the run trace). */
   raw: string;
 }
@@ -270,6 +272,7 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
   let tokensIn = 0;
   let tokensOut = 0;
   let costUsd: number | null = 0;
+  let reasoningTokens: number | null = 0;
   const raws: string[] = [];
 
   try {
@@ -308,6 +311,8 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
       tokensIn += res.tokensIn;
       tokensOut += res.tokensOut;
       costUsd = costUsd == null || res.costUsd == null ? null : costUsd + res.costUsd;
+      reasoningTokens =
+        reasoningTokens == null || res.reasoningTokens == null ? null : reasoningTokens + res.reasoningTokens;
       raws.push(res.raw);
       partials.push(res.data);
       emit('result', `${chunk.label}: ${res.data.findings.length} candidate finding(s)`);
@@ -347,6 +352,7 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
     tokensIn,
     tokensOut,
     costUsd,
+    reasoningTokens,
     raw: raws.join('\n---\n'),
   };
 }

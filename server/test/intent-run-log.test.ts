@@ -272,6 +272,23 @@ describe('IntentService.ensureForRun run log', () => {
     expectNoLeak(s.logs);
   });
 
+  it('fresh classification: turns reasoning off and logs the reasoning tokens in the record', async () => {
+    // Catches: the classifier paying for hidden reasoning, or its spend going unmeasured.
+    const llm = new MockLLMProvider('openai', { structured: intentFixture, reasoningTokens: 40 });
+    const s = setup({ llm });
+    await s.service.ensureForRun('ws', pull, repo, diff, s.runLog, 'run-1');
+    const req = llm.calls[0]?.req as { reasoning?: unknown } | undefined;
+    expect(req?.reasoning).toEqual({ effort: 'none' });
+    expect(s.logs[1]?.data).toMatchObject({ reasoningTokens: 40 });
+  });
+
+  it('fresh classification: the record holds null reasoning tokens when the provider reports none', async () => {
+    const s = setup({});
+    await s.service.ensureForRun('ws', pull, repo, diff, s.runLog, 'run-1');
+    const record = s.logs[1]?.data as Record<string, unknown> | undefined;
+    expect(record?.reasoningTokens).toBeNull();
+  });
+
   it('fresh classification: shows the provider-reported model when it differs from the choice', async () => {
     // Catches: hiding a provider that answered with another model than asked.
     const llm = new MockLLMProvider('openai', { structured: intentFixture });

@@ -22,6 +22,7 @@ import {
 import {
   CONFIG_FILES,
   EXTRACTION_MAX_TOKENS,
+  EXTRACTION_REASONING,
   EXTRACTION_TEMPERATURE,
   EXTRACTION_TIMEOUT_MS,
   PROVIDER_KEY,
@@ -157,6 +158,7 @@ export class ConventionsService {
         messages: buildExtractionMessages(repo.fullName, files),
         temperature: EXTRACTION_TEMPERATURE,
         maxTokens: EXTRACTION_MAX_TOKENS,
+        reasoning: EXTRACTION_REASONING,
         timeoutMs: EXTRACTION_TIMEOUT_MS,
       });
     } catch (err) {

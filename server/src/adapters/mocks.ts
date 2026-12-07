@@ -68,6 +68,8 @@ export interface MockLLMOptions {
    * Defaults to 0.001.
    */
   costUsd?: number | null;
+  /** Reasoning tokens reported per call; unset = the provider reports none. */
+  reasoningTokens?: number | null;
 }
 
 export class MockLLMProvider implements LLMProvider {
@@ -119,6 +121,7 @@ export class MockLLMProvider implements LLMProvider {
       tokensIn: 100,
       tokensOut: 50,
       costUsd: this.costPerCall(),
+      ...(this.opts.reasoningTokens === undefined ? {} : { reasoningTokens: this.opts.reasoningTokens }),
       raw: JSON.stringify(fixture),
       attempts: 1,
     };

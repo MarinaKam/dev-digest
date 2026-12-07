@@ -69,6 +69,8 @@ export interface GenerationOutcome {
   tokensIn: number | null;
   tokensOut: number | null;
   costUsd: number | null;
+  /** Reasoning tokens inside `tokensOut`; null when unknown. */
+  reasoningTokens: number | null;
   /** Estimated input tokens of the prompt, null when no call was prepared. */
   inputTokensEstimate: number | null;
 }
@@ -81,6 +83,7 @@ export interface GenerationLogRecord {
   tokens_in: number | null;
   tokens_out: number | null;
   cost_usd: number | null;
+  reasoning_tokens: number | null;
   duration_ms: number;
   items_dropped: number;
   outcome: string;

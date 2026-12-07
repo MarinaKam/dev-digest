@@ -37,12 +37,12 @@ const REVIEW = {
 
 type Behaviour =
   | { kind: 'stall' }
-  | { kind: 'ok'; delayMs?: number }
-  | { kind: 'empty' }
+  | { kind: 'ok'; delayMs?: number; reasoningTokens?: number }
+  | { kind: 'empty'; reasoningTokens?: number }
   | { kind: 'reset' }
   | { kind: 'status'; status: number };
 
-function completionBody(): string {
+function completionBody(reasoningTokens?: number): string {
   return JSON.stringify({
     id: 'gen-1',
     object: 'chat.completion',
@@ -55,17 +55,29 @@ function completionBody(): string {
         finish_reason: 'stop',
       },
     ],
-    usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.001 },
+    usage: {
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      cost: 0.001,
+      ...(reasoningTokens === undefined ? {} : { completion_tokens_details: { reasoning_tokens: reasoningTokens } }),
+    },
   });
 }
 
 /** A fake OpenRouter: each request takes the next behaviour from the queue. */
 function fakeOpenRouter(queue: Behaviour[]) {
   const requests: number[] = [];
+  const bodies: Record<string, unknown>[] = [];
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    req.resume();
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       requests.push(Date.now());
+      try {
+        bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>);
+      } catch {
+        bodies.push({});
+      }
       const behaviour = queue.shift() ?? { kind: 'stall' };
       if (behaviour.kind === 'status') {
         res.writeHead(behaviour.status, { 'content-type': 'application/json' });
@@ -90,15 +102,22 @@ function fakeOpenRouter(queue: Behaviour[]) {
             created: 0,
             model: 'deepseek/deepseek-v4-flash',
             choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }],
-            usage: { prompt_tokens: 50, completion_tokens: 30, cost: 0.002 },
+            usage: {
+              prompt_tokens: 50,
+              completion_tokens: 30,
+              cost: 0.002,
+              ...(behaviour.reasoningTokens === undefined
+                ? {}
+                : { completion_tokens_details: { reasoning_tokens: behaviour.reasoningTokens } }),
+            },
           }),
         );
         return;
       }
-      setTimeout(() => res.end(completionBody()), behaviour.delayMs ?? 0);
+      setTimeout(() => res.end(completionBody(behaviour.reasoningTokens)), behaviour.delayMs ?? 0);
     });
   });
-  return { server, requests };
+  return { server, requests, bodies };
 }
 
 let fake: ReturnType<typeof fakeOpenRouter>;
@@ -458,5 +477,53 @@ describe('OpenRouterProvider structured output that never validates', () => {
     expect(e.costUsd).toBeCloseTo(0.006, 6);
     expect(e.attempts).toBe(3);
     expect(e.code).toBe('structured_output_invalid');
+  });
+});
+
+describe('OpenRouterProvider reasoning control and measurement', () => {
+  const probe = (extra: { reasoning?: { effort: 'none' | 'high' } } = {}) => ({
+    model: 'deepseek/deepseek-v4-flash',
+    schema: z.object({ verdict: z.string() }).passthrough(),
+    schemaName: 'probe',
+    messages: [{ role: 'user' as const, content: 'hi' }],
+    ...extra,
+  });
+
+  it('sends the reasoning effort in the body when the request sets it', async () => {
+    await start([{ kind: 'ok' }]);
+    await provider().completeStructured(probe({ reasoning: { effort: 'none' } }));
+    expect(fake.bodies[0]?.reasoning).toEqual({ effort: 'none' });
+  });
+
+  it('sends no reasoning field when the request does not set it', async () => {
+    await start([{ kind: 'ok' }]);
+    await provider().completeStructured(probe());
+    expect(fake.bodies[0]).not.toHaveProperty('reasoning');
+  });
+
+  it('does not send reasoning to a plain OpenAI-compatible endpoint', async () => {
+    await start([{ kind: 'ok' }]);
+    const p = new OpenRouterProvider('test-key', { baseURL, id: 'openai', attemptTimeoutMs: ATTEMPT_MS, retryBackoffMs: 0 });
+    await p.completeStructured(probe({ reasoning: { effort: 'none' } }));
+    expect(fake.bodies[0]).not.toHaveProperty('reasoning');
+  });
+
+  it('reads usage.completion_tokens_details.reasoning_tokens', async () => {
+    await start([{ kind: 'ok', reasoningTokens: 7 }]);
+    const res = await provider().completeStructured(probe());
+    expect(res.reasoningTokens).toBe(7);
+  });
+
+  it('reports null when the provider never reports reasoning tokens', async () => {
+    await start([{ kind: 'ok' }]);
+    const res = await provider().completeStructured(probe());
+    expect(res.reasoningTokens).toBeNull();
+  });
+
+  it('sums reasoning tokens across the reprompt attempts', async () => {
+    await start([{ kind: 'empty', reasoningTokens: 25 }, { kind: 'ok', reasoningTokens: 5 }]);
+    const res = await provider().completeStructured(probe());
+    expect(res.attempts).toBe(2);
+    expect(res.reasoningTokens).toBe(30);
   });
 });

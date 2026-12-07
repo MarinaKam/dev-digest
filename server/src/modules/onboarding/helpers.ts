@@ -387,6 +387,7 @@ export function toLogRecord(
     tokens_in: result.tokensIn,
     tokens_out: result.tokensOut,
     cost_usd: result.costUsd,
+    reasoning_tokens: result.reasoningTokens,
     duration_ms: durationMs,
     items_dropped: result.itemsDropped,
     outcome: result.outcome === 'narrative' ? 'ok' : `skeleton:${result.reason ?? 'unknown'}`,

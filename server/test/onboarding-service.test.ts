@@ -114,6 +114,7 @@ describe('onboarding generation', () => {
     expect(req.maxRetries).toBe(0);
     expect(req.maxTokens).toBe(8000);
     expect(req.transportRetries).toBe(0);
+    expect(req.reasoning).toEqual({ effort: 'none' });
     expect(req.timeoutMs).toBe(120_000);
     expect(req.signal).toBeInstanceOf(AbortSignal);
     expect(row?.tour.outcome).toBe('narrative');
@@ -140,6 +141,17 @@ describe('onboarding generation', () => {
     expect(record.items_dropped).toBe(1);
     expect(typeof record.tokens_estimate).toBe('number');
     expect(record.tokens_estimate as number).toBeGreaterThan(0);
+  });
+
+  it('logs the reasoning tokens of the call, null when the provider reports none', async () => {
+    const reported = setup({ llm: new MockLLMProvider('openai', { structured: narrative, reasoningTokens: 12 }) });
+    await reported.run();
+    const first = reported.info.mock.calls[0]?.[0] as Record<string, unknown> | undefined;
+    expect(first?.reasoning_tokens).toBe(12);
+    const silent = setup();
+    await silent.run();
+    const second = silent.info.mock.calls[0]?.[0] as Record<string, unknown> | undefined;
+    expect(second?.reasoning_tokens).toBeNull();
   });
 
   it('writes exactly one record with the fixed fields and no prompt text (AC-27)', async () => {

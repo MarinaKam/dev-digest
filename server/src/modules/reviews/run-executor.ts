@@ -330,8 +330,10 @@ export class ReviewRunExecutor {
       );
       // null = the price is unknown; 0 = a free model. Keep them apart (`??`).
       const costUsd = outcome.costUsd ?? null;
+      // Same rule for reasoning tokens: null = the provider never reported them.
+      const reasoningTokens = outcome.reasoningTokens ?? null;
       runLog.info(
-        `usage: in=${tokensIn} out=${tokensOut} cost=${costUsd == null ? 'unknown' : `$${costUsd}`}`,
+        `usage: in=${tokensIn} out=${tokensOut} cost=${costUsd == null ? 'unknown' : `$${costUsd}`} reasoning=${reasoningTokens ?? 'unknown'}`,
       );
 
       const keptFindings = outcome.review.findings;

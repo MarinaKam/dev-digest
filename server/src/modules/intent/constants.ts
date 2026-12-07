@@ -1,6 +1,7 @@
 /**
  * Intent module values. Pure: no imports from a repository, service or routes.
  */
+import type { ReasoningEffort } from '@devdigest/shared';
 
 /** Linked references kept per PR; the rest are recorded as unavailable. */
 export const MAX_LINKED_REFS = 5;
@@ -37,6 +38,8 @@ export const REPO_DOC_PREFIXES = [
 ] as const;
 
 export const CLASSIFIER_TEMPERATURE = 0.1;
+/** Classifying a PR needs no hidden reasoning (OpenRouter; other providers ignore it). */
+export const CLASSIFIER_REASONING: { effort: ReasoningEffort } = { effort: 'none' };
 
 export const REASON_OVER_LIMIT = 'over the limit';
 export const REASON_EXTERNAL_URL = 'external URLs are not fetched';

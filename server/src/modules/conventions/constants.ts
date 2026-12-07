@@ -1,4 +1,4 @@
-import type { FeatureModelChoice, Provider } from '@devdigest/shared';
+import type { FeatureModelChoice, Provider, ReasoningEffort } from '@devdigest/shared';
 
 /** Source files sent to the model per run, by sampling strategy (spec 004). */
 export const SAMPLE_FILE_COUNT = { top: 12, spread: 24 } as const;
@@ -49,4 +49,6 @@ export const CHEAP_MODELS: readonly FeatureModelChoice[] = [
 /** Low temperature: the answer must quote files, not invent. */
 export const EXTRACTION_TEMPERATURE = 0.1;
 export const EXTRACTION_MAX_TOKENS = 6_000;
+/** The answer quotes sampled files: no hidden reasoning (OpenRouter; others ignore it). */
+export const EXTRACTION_REASONING: { effort: ReasoningEffort } = { effort: 'none' };
 export const EXTRACTION_TIMEOUT_MS = 120_000;
