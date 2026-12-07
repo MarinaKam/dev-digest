@@ -2,6 +2,7 @@
 name: plan-verifier
 description: Use proactively when an implementation claims to be done, to check the code against every requirement and task of its Implementation Plan (docs/plans/) or spec (<package>/specs/). Builds a traceability matrix with file:line evidence per item; read-only, never replaces the check with general advice.
 model: sonnet
+effort: low
 tools: Read, Glob, Grep, Bash
 disallowedTools: Write, Edit, NotebookEdit, Agent, Skill
 skills:
