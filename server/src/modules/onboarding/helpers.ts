@@ -81,7 +81,8 @@ export function buildSkeleton(facts: OnboardingFacts): Skeleton {
         { label: 'manifests', value: repo.manifests.join(', ') },
         { label: 'dependencies', value: repo.dependencies.join(', ') },
         { label: 'folders', value: repo.folders.map((f) => `${f.path} (${f.files})`).join(', ') },
-      ],
+        // An empty list is not a fact: the client shows the missing-facts text instead (AC-22).
+      ].filter((fact) => fact.value.length > 0),
     },
     critical_paths: {
       ...emptySection('critical_paths'),

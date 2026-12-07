@@ -88,6 +88,17 @@ describe('decideCall', () => {
 });
 
 describe('buildSkeleton', () => {
+  it('leaves out a fact with nothing to show, so the client can say what is missing (AC-22)', () => {
+    const f = facts();
+    const empty = buildSkeleton({ ...f, repo: { ...f.repo, languages: [], folders: [] } });
+    expect(empty[0]?.facts.map((x) => x.label)).toEqual(['manifests', 'dependencies']);
+    const none = buildSkeleton({
+      ...f,
+      repo: { ...f.repo, languages: [], manifests: [], dependencies: [], folders: [] },
+    });
+    expect(none[0]?.facts).toEqual([]);
+  });
+
   it('has the five sections in the fixed order with no model text (AC-21)', () => {
     const s = buildSkeleton(facts());
     expect(s.map((x) => x.kind)).toEqual([

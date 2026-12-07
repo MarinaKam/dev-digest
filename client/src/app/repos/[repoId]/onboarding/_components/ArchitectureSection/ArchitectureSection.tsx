@@ -13,7 +13,9 @@ interface ArchitectureSectionProps {
 /** Narrative and diagram when the model wrote them, the stack facts always (AC-17, AC-21, AC-22). */
 export function ArchitectureSection({ section }: ArchitectureSectionProps) {
   const t = useTranslations("onboardingTour");
-  const { body, diagram, facts } = section;
+  const { body, diagram } = section;
+  // A fact with no value says nothing: tours stored before the server dropped them still carry them (AC-22).
+  const facts = section.facts.filter((fact) => fact.value.trim().length > 0);
   const hasBody = body.trim().length > 0;
 
   return (
