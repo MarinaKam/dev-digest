@@ -319,6 +319,10 @@ test('an agent may delete only files git neither tracks nor ignores', (t) => {
   assert.equal(bash(project, 'rm -r withdeps'), 'deny', 'folder holding ignored files');
   assert.equal(bash(project, 'rm .env.local'), 'deny', 'env file, even when not ignored');
   assert.equal(bash(project, 'rm -r empty'), 'deny', 'empty folder: git cannot vouch for it');
+  mkdirSync(join(project, 'withenv'));
+  writeFileSync(join(project, 'withenv', 'a.md'), 'x');
+  writeFileSync(join(project, 'withenv', '.env.local'), 'SECRET=x');
+  assert.equal(bash(project, 'rm -r withenv'), 'deny', 'folder holding an env file, even when not ignored');
   assert.equal(bash(project, 'rm missing.md'), 'deny', 'missing file');
   assert.equal(bash(project, 'rm link.md'), 'deny', 'symlink');
   assert.equal(bash(project, 'rm linkdir/victim.md'), 'deny', 'through a symlinked folder');

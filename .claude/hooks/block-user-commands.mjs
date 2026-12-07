@@ -252,7 +252,11 @@ function isRemovableUntracked(path) {
   // With --untracked-files=all every untracked file is listed one by one; an
   // entry ending in `/` is a nested repository or worktree git does not look
   // into, so its tracked files and .env would be deleted unseen.
-  return entries.length > 0 && entries.every((e) => e.startsWith('?? ') && !e.endsWith('/'));
+  // KEEP_PATHS holds for every file under a folder too, not only for the path given.
+  return (
+    entries.length > 0 &&
+    entries.every((e) => e.startsWith('?? ') && !e.endsWith('/') && !KEEP_PATHS.some((re) => re.test(e.slice(3))))
+  );
 }
 
 /**
