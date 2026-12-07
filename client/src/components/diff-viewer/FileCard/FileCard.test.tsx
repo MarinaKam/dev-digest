@@ -46,6 +46,27 @@ describe("FileCard target", () => {
     expect(container.firstElementChild).toHaveStyle({ boxShadow: "0 0 0 2px var(--accent), 0 0 0 5px var(--accent-bg)" });
   });
 
+  it("a medium tone colours the ring and the row bar with the warn variable", () => {
+    const { container } = renderCard({ target: { path: "src/retry.ts", line: 11, tone: "medium" } });
+    expect(container.querySelector("[data-target-line]")).toHaveStyle({ boxShadow: "inset 3px 0 0 var(--warn)" });
+    expect(container.firstElementChild).toHaveStyle({ borderColor: "var(--warn)" });
+    expect((container.firstElementChild as HTMLElement).style.boxShadow).toContain("0 0 0 2px var(--warn)");
+  });
+
+  it("a range highlights every new-file line in it and none outside", () => {
+    const { container } = renderCard({ target: { path: "src/retry.ts", line: 11, end: 12 } });
+    const rows = [...container.querySelectorAll("[data-target-line]")];
+    expect(rows.map((r) => r.getAttribute("data-target-line"))).toEqual(["11", "12"]);
+  });
+
+  it("the outside note shows only when no line of the range is shown", () => {
+    renderCard({ target: { path: "src/retry.ts", line: 99, end: 100 }, outsideNote: "outside" });
+    expect(screen.getByRole("note")).toBeInTheDocument();
+    cleanup();
+    renderCard({ target: { path: "src/retry.ts", line: 9, end: 11 }, outsideNote: "outside" });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("an early target line scrolls the card itself (header stays visible)", () => {
     const { container } = renderCard({ target: { path: "src/retry.ts", line: 11 } });
 

@@ -10,7 +10,7 @@ interface RiskAreasProps {
   risks: Risk[];
   /** A generation is running: show placeholders instead of the old list. */
   loading?: boolean;
-  onOpenFile: (file: string, line: number | null) => boolean;
+  onOpenFile: (file: string, line: number | null, severity?: Risk["severity"], end?: number | null) => boolean;
 }
 
 export function RiskAreas({ risks, loading = false, onOpenFile }: RiskAreasProps) {

@@ -13,7 +13,7 @@ import { s, chevronFor } from "../styles";
 import { CodeLine } from "../CodeLine";
 import { OutdatedComments } from "../OutdatedComments";
 import { UnanchoredFindings } from "../UnanchoredFindings";
-import { findingsForLine, isTargetLine, threadsForLine, type DiffTarget } from "./helpers";
+import { findingsForLine, isTargetLine, threadsForLine, toneColor, type DiffTarget } from "./helpers";
 import { useTargetCard } from "./hooks/useTargetCard";
 import { fc } from "./styles";
 
@@ -31,7 +31,7 @@ export function FileCard({ file, commenting, findingApi, target, outsideNote }: 
   const t = useTranslations("shell");
   const tp = useTranslations("prReview");
   const lines = useMemo(() => parsePatch(file.patch), [file.patch]);
-  const { isTarget, targetLine, lineShown, open, setOpen, cardRef } = useTargetCard(file, lines, target);
+  const { isTarget, range, targetLine, lineShown, open, setOpen, cardRef } = useTargetCard(file, lines, target);
 
   // Group this file's comments into threads, then split into ones we can anchor
   // to a rendered line vs. "outdated" (GitHub dropped the line / it's not here).
@@ -51,6 +51,7 @@ export function FileCard({ file, commenting, findingApi, target, outsideNote }: 
     for (const ln of lines) for (const k of keysForLine(ln)) renderedKeys.add(k);
     return partitionFindings(fileFindings ?? [], renderedKeys);
   }, [fileFindings, lines]);
+  const color = toneColor(target?.tone);
   const flagged = !!findingApi?.flaggedPaths.has(file.path);
 
   const commentCount = commenting
@@ -58,7 +59,7 @@ export function FileCard({ file, commenting, findingApi, target, outsideNote }: 
     : 0;
 
   return (
-    <div ref={cardRef} data-target={isTarget || undefined} style={isTarget ? { ...s.fileCard, ...fc.scrollTarget } : s.fileCard}>
+    <div ref={cardRef} data-target={isTarget || undefined} style={isTarget ? { ...s.fileCard, ...fc.scrollTarget(color) } : s.fileCard}>
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={s.fileHeader}>
         <Icon.ChevronRight size={13} style={chevronFor(open)} />
         <Icon.FileText size={14} style={s.fileIcon} />
@@ -106,7 +107,8 @@ export function FileCard({ file, commenting, findingApi, target, outsideNote }: 
                 commenting={commenting}
                 findings={findingsForLine(ln, byKey)}
                 findingApi={findingApi}
-                highlighted={isTargetLine(ln, targetLine)}
+                highlighted={isTargetLine(ln, range)}
+                targetColor={color}
               />
             ))
           )}

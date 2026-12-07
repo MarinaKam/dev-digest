@@ -10,7 +10,7 @@ import { s } from "./styles";
 interface RiskItemProps {
   risk: Risk;
   /** Opens a file in Files changed; false = the file is not in the PR's diff. */
-  onOpenFile: (file: string, line: number | null) => boolean;
+  onOpenFile: (file: string, line: number | null, severity?: Risk["severity"], end?: number | null) => boolean;
 }
 
 /** One compact risk row: severity-coloured icon, title, file refs, chevron that expands the explanation. */
@@ -23,8 +23,8 @@ export function RiskItem({ risk, onOpenFile }: RiskItemProps) {
   const KindIcon = Icon[kindIcon(risk.kind, risk.title)];
 
   const openRef = (ref: string) => {
-    const { path, start } = parseRef(ref);
-    setMissingRef(onOpenFile(path, start) ? null : ref);
+    const { path, start, end } = parseRef(ref);
+    setMissingRef(onOpenFile(path, start, risk.severity, end) ? null : ref);
   };
 
   // Mouse convenience only: the chevron button stays the keyboard/AT control, so the row gets no role.

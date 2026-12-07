@@ -53,7 +53,7 @@ describe("ReviewFocus", () => {
     show(ITEMS);
     fireEvent.click(screen.getByRole("button", { name: /src\/a\.ts:12/ }));
     expect(h.setMany).toHaveBeenCalledTimes(1);
-    expect(h.setMany).toHaveBeenCalledWith({ tab: "diff", file: "src/a.ts", line: "12" });
+    expect(h.setMany).toHaveBeenCalledWith({ tab: "diff", file: "src/a.ts", line: "12", end: null, sev: null });
   });
 
   it("blast-only file → no navigation, inline 'File not in this PR's diff'", () => {

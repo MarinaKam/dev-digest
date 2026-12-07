@@ -11,16 +11,19 @@ export function barFor(color: string): CSSProperties {
  * The line a link points at: an accent left bar plus an accent tint layered over the kind background
  * (the green/red base stays visible), and a stop below the sticky headers when scrolled to.
  */
-export const targetRowStyle: CSSProperties = {
-  boxShadow: "inset 3px 0 0 var(--accent)",
-  backgroundImage: "linear-gradient(var(--accent-bg), var(--accent-bg))",
-  scrollMarginTop: "calc(var(--pr-header-h, 0px) + var(--diff-group-h, 0px) + 8px)",
-};
+export function targetRowStyle(color: string): CSSProperties {
+  const tint = color === "var(--accent)" ? "var(--accent-bg)" : `color-mix(in srgb, ${color} 15%, transparent)`;
+  return {
+    boxShadow: `inset 3px 0 0 ${color}`,
+    backgroundImage: `linear-gradient(${tint}, ${tint})`,
+    scrollMarginTop: "calc(var(--pr-header-h, 0px) + var(--diff-group-h, 0px) + 8px)",
+  };
+}
 
 /** Row style per line kind, plus the highlight and the scroll hook (`data-target-line`) on the target line. */
-export function rowPropsFor(ln: Line, highlighted?: boolean): { style: CSSProperties; "data-target-line"?: number } {
+export function rowPropsFor(ln: Line, highlighted?: boolean, color = "var(--accent)"): { style: CSSProperties; "data-target-line"?: number } {
   if (!highlighted) return { style: lineRowFor(ln.kind) };
   // `background` is a shorthand: split it so `backgroundImage` does not clash with it on re-render.
   const { background, ...row } = lineRowFor(ln.kind);
-  return { style: { ...row, backgroundColor: String(background),...targetRowStyle }, "data-target-line": ln.newNo };
+  return { style: { ...row, backgroundColor: String(background),...targetRowStyle(color) }, "data-target-line": ln.newNo };
 }

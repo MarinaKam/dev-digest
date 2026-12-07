@@ -57,14 +57,28 @@ describe("flaggedPaths", () => {
 
 describe("parseDiffTarget", () => {
   it("returns a target only for a changed path", () => {
-    expect(parseDiffTarget("a.ts", "5", FILES)).toEqual({ path: "a.ts", line: 5 });
+    expect(parseDiffTarget("a.ts", "5", FILES)).toEqual({ path: "a.ts", line: 5, end: null, tone: null });
     expect(parseDiffTarget("zzz.ts", "5", FILES)).toBeUndefined();
     expect(parseDiffTarget(null, "5", FILES)).toBeUndefined();
   });
 
   it("turns a missing, non-integer or < 1 line into null", () => {
     for (const line of [null, "abc", "1.5", "0", "-3", "", "1e3", "99999999999999999999"]) {
-      expect(parseDiffTarget("a.ts", line, FILES)).toEqual({ path: "a.ts", line: null });
+      expect(parseDiffTarget("a.ts", line, FILES)).toEqual({ path: "a.ts", line: null, end: null, tone: null });
     }
+  });
+
+  it("keeps sev only for high, medium or low", () => {
+    for (const sev of ["high", "medium", "low"]) expect(parseDiffTarget("a.ts", "5", FILES, sev)?.tone).toBe(sev);
+    for (const sev of [null, "", "HIGH", "critical", "x"]) expect(parseDiffTarget("a.ts", "5", FILES, sev)?.tone).toBeNull();
+  });
+
+  it("keeps end only when it is a whole number >= line", () => {
+    expect(parseDiffTarget("a.ts", "5", FILES, null, "9")?.end).toBe(9);
+    expect(parseDiffTarget("a.ts", "5", FILES, null, "5")?.end).toBe(5);
+    for (const end of [null, "4", "abc", "1.5", "-2", "", "99999999999999999999"]) {
+      expect(parseDiffTarget("a.ts", "5", FILES, null, end)?.end).toBeNull();
+    }
+    expect(parseDiffTarget("a.ts", null, FILES, null, "9")?.end).toBeNull();
   });
 });

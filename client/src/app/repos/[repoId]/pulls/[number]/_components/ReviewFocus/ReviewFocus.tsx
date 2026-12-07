@@ -11,7 +11,7 @@ interface ReviewFocusProps {
   /** A generation is running: show placeholders instead of the old list. */
   loading?: boolean;
   /** Opens a file in Files changed; false = the file is not in the PR's diff. */
-  onOpenFile: (file: string, line: number | null) => boolean;
+  onOpenFile: (file: string, line: number | null, severity?: undefined, end?: undefined) => boolean;
 }
 
 export function ReviewFocus({ items, loading = false, onOpenFile }: ReviewFocusProps) {

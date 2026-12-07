@@ -25,9 +25,11 @@ interface CodeLineProps {
   findingApi?: DiffFindingApi;
   /** This row is the line the page asked to open at. */
   highlighted?: boolean;
+  /** Colour of the target highlight (severity variable); accent when omitted. */
+  targetColor?: string;
 }
 
-export function CodeLine({ ln, path, threads, commenting, findings, findingApi, highlighted }: CodeLineProps) {
+export function CodeLine({ ln, path, threads, commenting, findings, findingApi, highlighted, targetColor }: CodeLineProps) {
   const t = useTranslations("shell");
   const tp = useTranslations("prReview");
   const [hover, setHover] = useState(false);
@@ -55,7 +57,7 @@ export function CodeLine({ ln, path, threads, commenting, findings, findingApi, 
       onMouseLeave={() => setHover(false)}
     >
       <div
-        {...rowPropsFor(ln, highlighted)}
+        {...rowPropsFor(ln, highlighted, targetColor)}
       >
         {markerSeverity && <span aria-hidden style={barFor(SEV[markerSeverity].c)} />}
         <span className="mono tnum" style={{ ...s.lineNo, ...s.lineNoAnchor }}>

@@ -8,14 +8,15 @@ import { useScrollToTarget } from "./useScrollToTarget";
 /**
  * Open state and target handling of one FileCard: the card starts open when
  * small or when it is the target, re-opens when a link points at it later, and
- * scrolls to the target. `lineShown` is false when the line is not among the parsed lines.
+ * scrolls to the target. `lineShown` is false when no line of the range is among the parsed lines.
  */
 export function useTargetCard(file: PrFile, lines: readonly Line[], target: DiffTarget | undefined) {
   const isTarget = target?.path === file.path;
   const targetLine = isTarget ? (target?.line ?? null) : null;
   const [open, setOpen] = useState(isTarget || (file.additions ?? 0) + (file.deletions ?? 0) <= AUTO_EXPAND_MAX_LINES);
   const cardRef = useRef<HTMLDivElement>(null);
-  const lineIndex = targetLine === null ? -1 : lines.findIndex((ln) => isTargetLine(ln, targetLine));
+  const range = isTarget && target ? target : null;
+  const lineIndex = range ? lines.findIndex((ln) => isTargetLine(ln, range)) : -1;
   const lineShown = lineIndex >= 0;
 
   // A link that points here after mount opens the card; a later manual collapse stays.
@@ -24,5 +25,5 @@ export function useTargetCard(file: PrFile, lines: readonly Line[], target: Diff
   }, [isTarget]);
   useScrollToTarget(cardRef, isTarget && open, targetLine, lineIndex);
 
-  return { isTarget, targetLine, lineShown, open, setOpen, cardRef };
+  return { isTarget, range, targetLine, lineShown, open, setOpen, cardRef };
 }

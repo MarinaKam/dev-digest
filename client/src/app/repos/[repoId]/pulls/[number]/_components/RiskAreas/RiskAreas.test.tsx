@@ -90,7 +90,7 @@ describe("RiskAreas", () => {
     fireEvent.click(screen.getByText("Secret in config"));
     expect(chevron).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(screen.getByRole("button", { name: "src/a.ts:10-14" }));
-    expect(h.setMany).toHaveBeenLastCalledWith({ tab: "diff", file: "src/a.ts", line: "10" });
+    expect(h.setMany).toHaveBeenLastCalledWith({ tab: "diff", file: "src/a.ts", line: "10", end: "14", sev: "high" });
     expect(chevron).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -124,9 +124,9 @@ describe("RiskAreas", () => {
   it("ref with start line → navigates to start; ref without line → file only", () => {
     show(RISKS);
     fireEvent.click(screen.getByRole("button", { name: "src/a.ts:10-14" }));
-    expect(h.setMany).toHaveBeenLastCalledWith({ tab: "diff", file: "src/a.ts", line: "10" });
+    expect(h.setMany).toHaveBeenLastCalledWith({ tab: "diff", file: "src/a.ts", line: "10", end: "14", sev: "high" });
     fireEvent.click(screen.getByRole("button", { name: "src/b.ts" }));
-    expect(h.setMany).toHaveBeenLastCalledWith({ tab: "diff", file: "src/b.ts", line: null });
+    expect(h.setMany).toHaveBeenLastCalledWith({ tab: "diff", file: "src/b.ts", line: null, end: null, sev: "high" });
     expect(h.setMany).toHaveBeenCalledTimes(2);
   });
 

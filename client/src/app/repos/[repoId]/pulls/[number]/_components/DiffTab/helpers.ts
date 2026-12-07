@@ -69,14 +69,20 @@ export function hasReview(reviews: readonly ReviewRecord[] | undefined): boolean
 
 /**
  * The diff target from the URL: only a `file` that is one of the changed paths
- * counts, and a `line` that is not a whole number >= 1 becomes `null`.
+ * counts, a `line` that is not a whole number >= 1 becomes `null`, and `sev` is
+ * kept only when it is `high`, `medium` or `low`.
  */
 export function parseDiffTarget(
   file: string | null,
   line: string | null,
   files: readonly PrFile[],
-): { path: string; line: number | null } | undefined {
+  sev?: string | null,
+  end?: string | null,
+): { path: string; line: number | null; end: number | null; tone: "high" | "medium" | "low" | null } | undefined {
   if (!file || !files.some((f) => f.path === file)) return undefined;
   const n = line !== null && /^\d+$/.test(line) ? Number(line) : 0;
-  return { path: file, line: Number.isSafeInteger(n) && n >= 1 ? n : null };
+  const tone = sev === "high" || sev === "medium" || sev === "low" ? sev : null;
+  const start = Number.isSafeInteger(n) && n >= 1 ? n : null;
+  const e = end != null && /^\d+$/.test(end) ? Number(end) : 0;
+  return { path: file, line: start, end: start !== null && Number.isSafeInteger(e) && e >= start ? e : null, tone };
 }
