@@ -24,7 +24,7 @@ describe("TourSectionCard", () => {
     expect(container.querySelector("#critical_paths")).not.toBeNull();
   });
 
-  it("toggles on click", () => {
+  it("toggles aria-expanded and the body on click", () => {
     renderCard();
     const button = screen.getByRole("button", { name: "Critical paths" });
     fireEvent.click(button);
