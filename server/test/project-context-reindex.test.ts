@@ -101,7 +101,9 @@ describe('project-context reindex: enqueue failure', () => {
     expect(sync).toHaveBeenCalledTimes(1);
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toMatchObject({ repo_id: 'r1' });
+    // The exact record: a string `err` carrying the redaction marker, no other key. A raw Error
+    // would serialise to {} and slip past a JSON.stringify check, so the shape is asserted too.
+    expect(warn.mock.calls[0]?.[0]).toEqual({ repo_id: 'r1', err: expect.stringContaining('[REDACTED]') });
     expect(warn.mock.calls[0]?.[1]).toBe('project context index refresh not queued');
     expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
   });
