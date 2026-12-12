@@ -9,3 +9,9 @@ export const TOKEN_READ_CONCURRENCY = 32;
 
 /** Entries of the token cache before it is emptied (REC3); bounds the memory of a long-lived server. */
 export const TOKEN_CACHE_MAX_ENTRIES = 20_000;
+
+/** Longest a Reindex request waits for the sync with GitHub (fetch + reset). */
+export const REINDEX_TIMEOUT_MS = 60_000;
+
+/** Rate limit of the reindex route. */
+export const REINDEX_RATE_LIMIT = { max: 10, timeWindow: '1 minute' } as const;

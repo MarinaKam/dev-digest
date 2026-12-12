@@ -49,6 +49,7 @@ vi.mock("@/lib/hooks/context", async () => {
       };
     },
     useContextFile: () => ({ data: read.file, isLoading: false, refetch: vi.fn() }),
+    useReindexContext: () => ({ mutate: vi.fn(), isPending: false }),
     useSaveContextFile: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, isSuccess: false }),
   };
 });

@@ -9,7 +9,6 @@ import type {
   ContextAttachments,
   ContextDoc,
   ContextDocContent,
-  IndexStatus,
   ProjectContextList,
   SaveContextDocInput,
   SetContextAttachmentsInput,
@@ -100,10 +99,17 @@ export function useSetSkillContext(skillId: string | null | undefined) {
   });
 }
 
-export function useReindexContext() {
+/** Reindex: the server syncs the clone with GitHub, then answers the new list.
+    A failure toasts once (the default) and the old list stays. */
+export function useReindexContext(repoId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (repoId: string) => api.post<IndexStatus>(`/repos/${repoId}/context/reindex`),
-    onSuccess: (_d, repoId) => qc.invalidateQueries({ queryKey: contextKeys.list(repoId) }),
+    mutationFn: () => api.post<ProjectContextList>(`/repos/${repoId}/context/reindex`),
+    onSuccess: (list) => {
+      qc.setQueryData(contextKeys.list(repoId), list);
+      // The documents' text and the index state changed with the sync.
+      qc.invalidateQueries({ queryKey: ["context", "file", repoId] });
+      qc.invalidateQueries({ queryKey: ["repo-intel-state", repoId] });
+    },
   });
 }

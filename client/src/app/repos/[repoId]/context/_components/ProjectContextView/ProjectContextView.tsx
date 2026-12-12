@@ -50,6 +50,7 @@ export function ProjectContextView() {
     <AppShell crumb={crumb}>
       <div style={s.layout}>
         <DocListPane
+          repoId={page.repoId}
           list={list}
           visibleDocs={page.visibleDocs}
           selectedPath={selectedPath}

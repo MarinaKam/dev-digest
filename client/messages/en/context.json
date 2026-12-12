@@ -26,12 +26,23 @@
       "body": "Add markdown files matching {globs} to the repository. Agents can attach them as grounding context."
     }
   },
+  "toolbar": {
+    "reindex": "Reindex",
+    "reindexing": "Reindexing…",
+    "download": "Download"
+  },
+  "reindexDialog": {
+    "title": "Reindex from GitHub?",
+    "body": "DevDigest fetches the latest version of the default branch from GitHub. Document edits made in DevDigest are replaced by the GitHub version. To re-read the local copy and keep your edits, use Refresh.",
+    "cancel": "Cancel",
+    "confirm": "Reindex from GitHub"
+  },
   "editor": {
     "modeLabel": "View mode",
     "preview": "Preview",
     "edit": "Edit",
     "label": "Edit {path}",
-    "warning": "Edits are saved only in DevDigest’s local copy of the repository. They are not committed to GitHub and are replaced by the default-branch version when the repository is re-analyzed (Re-analyze / resync).",
+    "warning": "Edits are saved only in DevDigest’s local copy of the repository. They are not committed to GitHub and are replaced by the default-branch version when the repository is re-analyzed (Re-analyze / resync) or reindexed (Reindex).",
     "save": "Save",
     "saving": "Saving…",
     "saved": "Saved",
