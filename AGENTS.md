@@ -80,6 +80,14 @@ app by the main session after `pr-self-review` passes and before any video.
 
   Never record a feature to find out whether it works. If the code changes after
   the recording, record the affected video again.
+- An approved `/run-plan` run in a sibling worktree does not wait for step 4: the
+  user approved the spec and the plan before it and reviews the diff in the pull
+  request. It goes from step 1 to step 2 to step 6 on its own. The gate and the
+  video requirement hold as for any branch. There is no isolated app for the UI
+  check or the video, and the run never uses the user's `:3000`/`:3001` or the
+  development database for them. So a branch that needs a video stops after step 2,
+  committed and not pushed; on another branch the pull request names the UI check
+  as not done when the change reaches a route the UI calls.
 - Run the `pr-self-review` skill yourself before a push or a pull request, and
   whenever the user asks for a code review ("code review", "код ревью",
   `/pr-self-review`); do not ask the user to type it. It runs the checks above, sends the changed `client/` files to the frontend
@@ -112,7 +120,7 @@ app by the main session after `pr-self-review` passes and before any video.
   `SPEC-YYYY-MM-DD-<kebab-feature-name>`, written by the `spec-creator` agent; older specs keep their `NNN-short-name.md`
   names. Plans: `docs/plans/<feature>.md`, written by the
   `implementation-planner` agent and implemented with
-  `/run-plan plan:<plan>` in a fresh session (`.claude/skills/run-plan/`). E2E flows: `NN-name.flow.json`.
+  `/run-plan plan:<plan>` in a fresh session started in a sibling worktree (`.claude/skills/run-plan/`). E2E flows: `NN-name.flow.json`.
 - Tests sit in the package's own suite: `Name.test.tsx` next to the component
   (client), `test/<name>.test.ts` (server), and `*.it.test.ts` for any test
   that needs the database.
@@ -133,11 +141,14 @@ app by the main session after `pr-self-review` passes and before any video.
 
 ## Do not touch
 - Existing files in `server/src/db/migrations/` (add new ones with `pnpm db:generate`)
-- `server/clones/` (runtime data) and any `.env` file
+- `server/clones/` (runtime data) and any `.env` file. Never open, print, grep or
+  edit an env file, in any checkout. The only thing allowed is the blind copy in
+  "Sibling worktrees".
 - Lock files: `client/pnpm-lock.yaml`, `server/pnpm-lock.yaml`,
   `mcp-server/pnpm-lock.yaml`, `reviewer-core/package-lock.json`, `e2e/package-lock.json`, `skills-lock.json`.
-  Never edit them by hand. They change only as the result of an install
-  command, and installs are run by the user, not by the agent.
+  Never edit them by hand. They change only as the result of an install that adds,
+  updates or removes a package, and the user runs those. The agent runs only the
+  locked install in "Sibling worktrees", which changes no lock file.
 - The running app (`:3000`, `:3001`) and its development database. Verify a
   change with the package checks, or with the e2e suite (its own database);
   never by clicking Remove, Delete, Save or Run in the live app, and never with
@@ -147,6 +158,37 @@ app by the main session after `pr-self-review` passes and before any video.
   the "UI check" above, and the `demo-video` skill with its data-changing steps
   marked and approved by the user first. A subagent never opens the running app;
   its brief repeats this rule.
+
+## Sibling worktrees
+The agent prepares and removes a sibling worktree `../<repo>-<track>` itself. The
+guard (`.claude/hooks/block-user-commands.mjs`) accepts only these forms, with no
+other flag, quote or extra segment, and never for the main checkout:
+- Locked install, one package per command: `cd <package folder> && <install>`, or
+  `<install>` alone when the shell is in that folder. `<install>` is
+  `pnpm install --frozen-lockfile` in `client`, `server` and `mcp-server`, and
+  `npm ci` in `reviewer-core` and `e2e`. npm has no frozen flag: `npm ci` is the
+  equivalent, it fails when `package.json` and the lock file disagree and never
+  writes the lock file.
+- Only approved dependencies: the guard allows the install only while the package's
+  `package.json`, lock file and npm/pnpm config are the ones at the merge base with
+  `origin/main`. After an install check that `git status --short` shows no lock file.
+  A dependency change stops the run and goes to the user.
+- Env copy, only when a tool named in the plan needs an API key:
+  `cp -n <main checkout>/server/.env <worktree>/server/.env`, and the same for
+  `client/.env`. Never the root `.env`.
+- An env file never reaches git. The guard refuses `git add --force`, an env file
+  named in `git add`, and `git add`, `git commit` and `git push` while the
+  repository holds an env file other than `.env.example` or would take one. For
+  `git commit` and `git push` use a plain path in `cd` or `git -C`, so the guard
+  can tell the repository.
+- The copied `server/.env` points at the development database and at the ports of
+  the running app. In the worktree never start the server, run `scripts/dev.sh`,
+  migrate or seed; only the tool that needs the key loads the file. The tests keep
+  their own database (`server/test/setup/test-database-url.ts`).
+- Removal after the merge, from the main checkout:
+  `git worktree remove ../<repo>-<track>`. The guard refuses it while the branch is
+  not merged, or while the worktree holds an ignored file that is neither
+  rebuildable output nor an unchanged env copy.
 
 ## Deleting files
 - Scratch files (backups, copies of old code, probes) go into a folder from

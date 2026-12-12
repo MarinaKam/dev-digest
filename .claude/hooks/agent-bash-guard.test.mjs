@@ -254,6 +254,28 @@ test('write commands stay blocked inside chains, pipes and quotes', () => {
   }
 });
 
+// The folder is checked by block-user-commands.mjs, which runs on the same call.
+test('only the checks-install profile passes the locked install, in its two exact forms', () => {
+  for (const cmd of [
+    'pnpm install --frozen-lockfile',
+    'npm ci',
+    'cd server && pnpm install --frozen-lockfile',
+    'cd /repos/proj-run/e2e && npm ci',
+  ]) {
+    assert.equal(run(cmd, 'checks-install').status, 0, cmd);
+    for (const profile of ['read', 'checks']) assert.equal(run(cmd, profile).status, 2, `${profile}: ${cmd}`);
+  }
+  const otherInstalls = [
+    'pnpm install', 'pnpm install --frozen-lockfile --force', 'pnpm add zod', 'npm install', 'npm ci --ignore-scripts',
+    'cd server && pnpm install --frozen-lockfile && pnpm test', 'pnpm install --frozen-lockfile | tail -3',
+    'pnpm install --frozen-lockfile\nrm x', 'cd server; npm ci', 'cd "$X" && npm ci', 'CI=1 npm ci',
+  ];
+  for (const cmd of [...otherInstalls, ...BLOCKED_ANY_PROFILE, ...BLOCKED_CHECKS]) {
+    assert.equal(run(cmd, 'checks-install').status, 2, cmd);
+  }
+  for (const cmd of [...ALLOWED_READ, ...ALLOWED_CHECKS]) assert.equal(run(cmd, 'checks-install').status, 0, cmd);
+});
+
 test('fails closed on bad input', () => {
   assert.equal(run('', 'read').status, 2, 'empty command');
   assert.equal(run(null, 'read', 'not json').status, 2, 'bad json');

@@ -43,10 +43,19 @@ step 2).
   module's existing tests pass. Auditing style/architecture across the diff is
   the reviewers' job, not yours.
 - **No git writes.** Do not `git add`, `commit`, `push`, `stash`, `reset` or
-  switch branches. The user reviews the working tree first.
-- **No installs, no migrations run.** If the task needs a package install or
-  `pnpm db:generate` / `pnpm db:migrate`, stop and report the exact command for
-  the user to run.
+  switch branches, and do not create a worktree. The main session commits.
+- **Locked install only, no migrations run.** In a sibling worktree you may
+  install a package's locked dependencies when they are missing:
+  `cd <package folder> && pnpm install --frozen-lockfile` (`client`, `server`,
+  `mcp-server`) or `cd <package folder> && npm ci` (`reviewer-core`, `e2e`),
+  exactly so, with nothing added. Never edit the dependencies in `package.json`.
+  For any other install (add, update, remove) and for `pnpm db:generate` /
+  `pnpm db:migrate`, stop and report the exact command for the user to run.
+- **Env files stay closed.** Never open, print, grep or edit one, in any checkout.
+  When a tool in your task needs an API key, the only allowed copy is the
+  `cp -n` in the root `AGENTS.md` "Sibling worktrees". That copy points at the
+  development database: never start the server, run `scripts/dev.sh`, migrate or
+  seed with it.
 - **No live app.** Never open `localhost:3000` / `localhost:3001`, never use a
   browser, never run SQL or seed/migrate against the development database.
   Verify only with package checks and test suites.
@@ -148,5 +157,5 @@ Reply in the same language the request was written in. Return:
 - <file> — <failure> — foreign, in progress (owned by <task id or "no task">)
 
 ### Commands for the user
-- <install / migration command, if the task needed one>
+- <migration command or an install beyond the locked one, if the task needed it>
 ```
