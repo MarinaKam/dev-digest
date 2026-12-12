@@ -73,10 +73,10 @@ app by the main session after `pr-self-review` passes and before any video.
   2. `pr-self-review`: fix what it finds and run it again until it passes;
   3. the UI check; a defect goes back to step 1;
   4. the user reviews the diff; a requested change goes back to step 1;
-  5. `demo-video` records the finished feature;
-  6. `pr-self-review` once more: the recording changed the scenario file, so the
-     verdict is stale. Only that file changed, so no reviewer runs, only the checks;
-  7. push and open the pull request.
+  5. `demo-video` records the finished feature; commit its scenario
+     (`docs/demos/<branch>.md`). The verdict stays valid: the gate leaves that one
+     file out of its fingerprint;
+  6. push and open the pull request.
 
   Never record a feature to find out whether it works. If the code changes after
   the recording, record the affected video again.

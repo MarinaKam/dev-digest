@@ -151,7 +151,7 @@ Verification: done N · partial N · missing N · cannot-verify N
 Architecture: <verdict, open findings>
 Open for the user: <findings outside Owned paths, cannot-verify, e2e ACs, concerns>
 Commands for the user: <installs, migrations>
-Next: doc-writer if needed → pr-self-review and fixes → UI check → your diff review → demo video → pr-self-review again → push
+Next: doc-writer if needed → pr-self-review and fixes → UI check → your diff review → demo video → push
 ```
 
 Never push. `pr-self-review` is the gate before the push: run it when the user

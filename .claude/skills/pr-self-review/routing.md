@@ -18,7 +18,8 @@ A file marked `test: true` stays in its bucket but is read with the testing
 skill only, not with the architecture skills.
 
 `skip` and `docs` files are still part of the fingerprint: changing one after
-the review makes the verdict stale.
+the review makes the verdict stale. The one exception is the branch's own demo
+scenario ([gate.md](gate.md), "How a verdict is bound to the change").
 
 ## Skills per bucket
 
