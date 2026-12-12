@@ -123,6 +123,11 @@ not done until they pass; quote the output, do not summarise it.
   first. A subagent brief repeats this rule.
 
 ## Deleting files
+- Scratch files (backups, copies of old code, probes) go into a folder from
+  `mktemp -d`, never into the repository or a sibling worktree, so nothing is
+  left to delete. Do not use `sed -i.bak`. A subagent brief repeats this rule.
+- A scratch file that still landed in the project is deleted by the agent that
+  made it, before its report, in the form below. Do not hand it to the user.
 - You may delete a file or folder that git neither tracks nor ignores when
   this session created it by mistake, or the user named it: a stray
   screenshot, a scratch file, a duplicate. Use a lone plain
