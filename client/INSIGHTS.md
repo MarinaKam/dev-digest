@@ -102,6 +102,7 @@ only if it is not obvious from reading the code.
 
 - **2026-11-29** — `useIntent` must keep `retry: false` and `staleTime: Infinity`: the first GET of a PR with no stored intent runs a paid model call on the server, so a default retry would call the model up to three times after a failure. Only Recompute or a review run changes the report, and Recompute writes the answer with `setQueryData`. Evidence: `client/src/lib/hooks/intent.ts:14`.
 - **2026-12-06** — Biome: a `// biome-ignore` written inside JSX children renders as text; use `{/* biome-ignore … */}`. `<div role="region" tabIndex>` trips `useSemanticElements`; a keyboard-scrollable area is `<section aria-label>` with a one-line `noNoninteractiveTabindex` ignore. A `suppressions/unused` warning means the ignored rule did not fire on that line: remove that comment. Evidence: `.../OverviewTab/OverviewTab.tsx`.
+- **2026-12-12** — A hook test whose mocked API call fails must not use `vi.fn().mockRejectedValue` or a spy that throws: vitest reports the spy's rejected promise as an unhandled error and fails the test even though TanStack Query handled it. Mock `api` with a plain function that returns `Promise.reject(...)`. Reindex icon buttons use `Button kind="ghost" size="sm" icon=...` (like `RefreshIconButton`), because `IconBtn` has no `disabled`. Evidence: `src/lib/hooks/context.test.tsx:1`, `src/app/repos/[repoId]/context/_components/DocListPane/_components/DocListToolbar/DocListToolbar.tsx:1`.
 
 ## Recurring Errors & Fixes
 <!-- Errors seen more than once, with the fix. -->

@@ -797,6 +797,24 @@ the two.
 - An MCP `devdigest_*` tool for the brief.
 - Recording the demo video (user step after T11).
 
+## Cross-model review
+Reviewer: Codex, model `gpt-6-astra` (OpenAI family; the plan was written by a
+Claude model). Read-only and static: it read this plan and the code, and ran
+nothing. It ran on 2026-12-06 **after** the implementation, not before the code
+(`docs/plans/pr-brief/hw-requirements.md`, D8), so its findings changed the code
+and not the task breakdown.
+
+| # | Severity | Finding | Outcome |
+|---|---|---|---|
+| 1 | high | The input budget was not enforced when the never-trimmed inputs alone exceed it | Fixed: last-resort cut, re-count before the call, no call when still over |
+| 2 | high | POST computed the stale flag against the head captured at start | Fixed: computed after the save; the binding to the stored head (D-plan-2) is kept by design |
+| 3 | medium | Paths returned by the model were not compared in canonical form | Fixed |
+| 4 | medium | The PR detail cache stayed stale after a generation, so navigation used old data | Fixed: the cache is refreshed after a generation |
+| 5 | medium | A 429 or a network error was silent in the UI | Fixed: shown as a local error |
+| 6 | medium | Spec reads in the shared clone-doc helper have no size bound | Deferred: a shared helper, handled in a separate fix |
+| 7 | note | Submission steps were still open | Process only, no code change |
+| 8 | medium | The model timeout started before the input was collected | Fixed: it starts right before the call |
+
 ## Red-flags check
 - [x] Spec was ready (approved, no open [NEEDS CLARIFICATION]); no requirement added, dropped or reworded
 - [x] No spec file created or edited

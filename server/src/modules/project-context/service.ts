@@ -1,29 +1,42 @@
 import type { ContextDoc, ContextDocContent, ProjectContextList } from '@devdigest/shared';
-import { CLONE_JOB_KIND } from '../_shared/job-kinds.js';
+import { CLONE_JOB_KIND, REFRESH_JOB_KIND } from '../_shared/job-kinds.js';
 import { compileContextGlobs, isSafeContextPath, type ContextPathMatcher } from '../_shared/context-paths.js';
 import { walkContextDocs, writeCloneDocAtomic } from '../../platform/clone-docs.js';
 import { readCloneFile } from '../../platform/clone-files.js';
 import type { Container } from '../../platform/container.js';
-import { BadRequestError, NotFoundError, PayloadTooLargeError } from '../../platform/errors.js';
-import { MAX_LISTED_DOCS, TOKEN_CACHE_MAX_ENTRIES, TOKEN_READ_CONCURRENCY } from './constants.js';
+import { redactSecrets } from '../_shared/redact.js';
+import {
+  BadRequestError,
+  ConflictError,
+  ExternalServiceError,
+  NotFoundError,
+  PayloadTooLargeError,
+} from '../../platform/errors.js';
+import { withTimeout } from '../../platform/resilience.js';
+import { MAX_LISTED_DOCS, REINDEX_TIMEOUT_MS, TOKEN_CACHE_MAX_ENTRIES, TOKEN_READ_CONCURRENCY } from './constants.js';
 import { checkSaveContent, cloneStateOf, saveLogRecord, toContextDoc, totalTokens } from './helpers.js';
 import { ProjectContextRepository } from './repository.js';
 import type { ListedDoc, RepoRef } from './types.js';
 
-/** The logger of the request pipeline, as far as a save needs it. */
+/** The logger of the request pipeline, as far as this module needs it. */
 export interface SaveLogger {
   info(record: object, message: string): void;
+  warn?(record: object, message: string): void;
 }
 
 /**
  * Project Context: list, read and save the documents of a repository's clone.
- * It calls no git, enqueues no job and calls no model (AC-9, AC-35).
+ * It calls no model (AC-9, AC-35). Only `reindex` calls git (a sync of the clone
+ * with GitHub) and enqueues a job (the index refresh); list, read and save do
+ * neither (AC-40).
  */
 export class ProjectContextService {
   private repo: ProjectContextRepository;
   private matcher: ContextPathMatcher;
   /** REC3: tokens by clone path, document path, size and mtime; a changed file misses. */
   private tokenCache = new Map<string, number>();
+  /** AC-41: the sync running for a repository; a second Reindex joins it. Removed when the sync settles. */
+  private syncing = new Map<string, Promise<void>>();
 
   constructor(
     private container: Container,
@@ -52,6 +65,50 @@ export class ProjectContextService {
     ]);
     const docs = walked.docs.map((doc, i) => toContextDoc(doc, tokens[i] ?? 0, used.get(doc.path) ?? 0));
     return { state: 'ok', globs, docs, limited: walked.limited, total_tokens: totalTokens(docs) };
+  }
+
+  /**
+   * AC-40/AC-41: sync the clone to the tip of the default branch (`fetch` +
+   * `reset --hard`, so local document edits are replaced), queue an incremental
+   * index refresh, answer with the new list. The sync runs inside the request:
+   * the `repo-intel-resync` job swallows a failed sync, and the page must tell a
+   * failure from "nothing new" (D13).
+   */
+  async reindex(workspaceId: string, repoId: string): Promise<ProjectContextList> {
+    const repo = await this.requireRepo(workspaceId, repoId);
+    if (!(await this.readableClone(workspaceId, repo))) {
+      throw new ConflictError('The repository has no finished clone yet');
+    }
+    try {
+      await withTimeout(this.syncOnce(workspaceId, repo), REINDEX_TIMEOUT_MS);
+    } catch (err) {
+      // Only the redacted text leaves: a git error can quote a remote URL with a token.
+      const detail = redactSecrets(err instanceof Error ? err.message : String(err));
+      throw new ExternalServiceError(`Sync with GitHub failed: ${detail}`);
+    }
+    return this.list(workspaceId, repoId);
+  }
+
+  /**
+   * One sync per repository at a time. The entry stays until the sync itself
+   * settles, not until a request times out, so a slow git process is never
+   * overlapped by a second one. The refresh job is queued once, by the sync.
+   */
+  private syncOnce(workspaceId: string, repo: RepoRef): Promise<void> {
+    const running = this.syncing.get(repo.id);
+    if (running) return running;
+    const run = (async () => {
+      await this.container.git.sync({ owner: repo.owner, name: repo.name }, repo.defaultBranch);
+      try {
+        await this.container.jobs.enqueue(workspaceId, REFRESH_JOB_KIND, { repoId: repo.id });
+      } catch (err) {
+        // Best effort: the clone is already synced and the list is right.
+        const detail = redactSecrets(err instanceof Error ? err.message : String(err));
+        this.logger.warn?.({ repo_id: repo.id, err: detail }, 'project context index refresh not queued');
+      }
+    })().finally(() => this.syncing.delete(repo.id));
+    this.syncing.set(repo.id, run);
+    return run;
   }
 
   async getFile(workspaceId: string, repoId: string, path: string): Promise<ContextDocContent> {

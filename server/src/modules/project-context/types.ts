@@ -16,6 +16,9 @@ export type CloneState = 'ok' | 'clone_missing';
 /** A repository as this module needs it. */
 export interface RepoRef {
   id: string;
+  owner: string;
+  name: string;
+  defaultBranch: string;
   clonePath: string | null;
 }
 

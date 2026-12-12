@@ -55,7 +55,31 @@ not done until they pass; quote the output, do not summarise it.
   unit tests.
 - A UI change is also checked in the running app; reload the tab first.
 
+## UI check
+A change in `client/src/**`, or in a route the UI calls, is tried in the running
+app by the main session after `pr-self-review` passes and before any video.
+- Reload the page first. Walk every state the change adds that can be reached:
+  the normal path, cancel, disabled, empty and error states. Read the console
+  and the failed network requests too.
+- Opening, reading, filtering and cancelling need no approval. A step that
+  saves, deletes, syncs, starts a run or calls a model needs the user's yes for
+  that step, unless the user asked to test that feature.
+- Report each state as seen or not checked, with the reason. A state that cannot
+  be reached safely stays with the tests and is named as such.
+
 ## Before a push or a pull request
+- The order is fixed. The video comes last because it shows a finished feature:
+  1. the code and the checks above;
+  2. `pr-self-review`: fix what it finds and run it again until it passes;
+  3. the UI check; a defect goes back to step 1;
+  4. the user reviews the diff; a requested change goes back to step 1;
+  5. `demo-video` records the finished feature;
+  6. `pr-self-review` once more: the recording changed the scenario file, so the
+     verdict is stale. Only that file changed, so no reviewer runs, only the checks;
+  7. push and open the pull request.
+
+  Never record a feature to find out whether it works. If the code changes after
+  the recording, record the affected video again.
 - Run the `pr-self-review` skill yourself before a push or a pull request, and
   whenever the user asks for a code review ("code review", "код ревью",
   `/pr-self-review`); do not ask the user to type it. It runs the checks above, sends the changed `client/` files to the frontend
@@ -66,7 +90,7 @@ not done until they pass; quote the output, do not summarise it.
   change that touches only `*.md` files passes without a review.
 - The same hook blocks a branch that changes `client/src/**` (`demo.requiredFor` in
   `.claude/pr-self-review.config.json`) until its `docs/demos/<branch>.md` has every video
-  recorded. Record it with the `demo-video` skill before running `pr-self-review`:
+  recorded. Record it with the `demo-video` skill at step 5 of the order above:
   the video and the screenshots are the evidence the user checks with the diff.
 - The PR description includes the "Cost of this PR" section. After the user starts the
   DevDigest review of the PR,
@@ -118,9 +142,10 @@ not done until they pass; quote the output, do not summarise it.
   never by clicking Remove, Delete, Save or Run in the live app, and never with
   SQL against the dev database. Browser automation accepts a `window.confirm`
   on its own, so a "click, then cancel" check deletes the data (a seeded repo
-  and its reviews were lost this way). Only the `demo-video` skill drives the
-  live app, with its data-changing steps marked and approved by the user
-  first. A subagent brief repeats this rule.
+  and its reviews were lost this way). Two exceptions, for the main session only:
+  the "UI check" above, and the `demo-video` skill with its data-changing steps
+  marked and approved by the user first. A subagent never opens the running app;
+  its brief repeats this rule.
 
 ## Deleting files
 - Scratch files (backups, copies of old code, probes) go into a folder from
@@ -155,8 +180,9 @@ not done until they pass; quote the output, do not summarise it.
 - Write the description by filling in every section of `.github/pull_request_template.md`. Do not replace the template with free text.
 - Paste the homework checklist from the course materials; if I have not given it to you, ask me for it.
 - "Not done / known limits" must list every open item from your final report.
-- Record the screencast and the screenshots yourself with the `demo-video` skill before
-  `/pr-self-review` (the gate requires it for `client/src/**` changes). After
+- Record the screencast and the screenshots yourself with the `demo-video` skill after
+  `pr-self-review` passes and the UI check is done (the order in "Before a push or a
+  pull request"; the gate requires the video for `client/src/**` changes). After
   `gh pr create`, attach them yourself (demo-video, "Attach to the pull request"): the
   video link first in "Screenshots / Demo", on its own line, above any image. Ask me only
   when the chrome_devtools browser is signed out of GitHub or the MCP is off.

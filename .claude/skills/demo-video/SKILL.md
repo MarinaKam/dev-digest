@@ -27,6 +27,20 @@ Scripts, run from the repo root (`S=.claude/skills/demo-video/scripts`):
 Flow file format: [references/flow.md](references/flow.md). Scenario template:
 [references/scenario-template.md](references/scenario-template.md).
 
+## 0. Only a finished feature is recorded
+
+The video shows that a feature works; it is not how you find out. Before section 4 check
+each line, and stop at the first one that is not true:
+
+- The package checks pass on the current code.
+- `pr-self-review` passed on this code; its findings are fixed or accepted by the user.
+- You walked the same steps in the running app yourself (the project's UI check) and they work.
+- The user has reviewed the diff and has no more changes.
+
+A draft of the scenario (section 2) may be written earlier. If the dry run or the recording
+shows a defect in the feature, stop: fix it, go through these lines again, then record. A code
+change after a recording sets the affected video back to `pending`.
+
 ## 1. Name the scenario
 
 - `<scenario>` is the current branch with `/` replaced by `-`:
@@ -137,9 +151,11 @@ Skip this section when the scenario file exists and the user asked to record it.
 Recording is part of the work, not a step after it: the pr-self-review gate refuses
 `git push` and `gh pr create` for a branch that changes a path in `demo.requiredFor` of
 `.claude/pr-self-review.config.json` (`client/src/**`) until `docs/demos/<scenario>.md`
-exists and every `## Video N` in it is `✅ recorded`. So the order is: feature done → this
-skill end to end (sections 2 to 5, screenshots included) → the user reviews the diff, the
-mp4 and the sheet → `/pr-self-review` → push and `gh pr create`.
+exists and every `## Video N` in it is `✅ recorded`. So the order is: feature done and
+checked (section 0) → this skill end to end (sections 2 to 5, screenshots included) → the user
+looks at the mp4 and the sheet → commit the scenario → `pr-self-review` again → push and
+`gh pr create`. The second `pr-self-review` is short: the status line changed the scenario
+file and made the verdict stale, so it runs the checks and records, with no reviewer.
 
 - Screenshots for the description are taken by the same run: `agent-browser screenshot`
   in the `demo-video` session, saved as `demo/<scenario>/NN-name.png`. Never into

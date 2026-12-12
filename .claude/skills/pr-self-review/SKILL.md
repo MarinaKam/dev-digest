@@ -2,7 +2,7 @@
 name: pr-self-review
 description: "Use when changes are about to leave the machine: before git push, before opening or merging a pull request, when the user asks for a code review ('code review', 'код ревью', '/pr-self-review'), to self-review, pre-review or check the open changes or the branch before a PR, when asked 'can I open the PR' or 'is this ready to push', or when a push or pull-request command was blocked by the pr-self-review gate. Not for reviewing someone else's pull request, and not for writing the pull-request description."
 metadata:
-  version: "1.9.0"
+  version: "1.10.0"
 ---
 
 # PR Self-Review
@@ -130,6 +130,15 @@ The report is exactly this, in this order:
    many files were reviewed and how many findings were carried (the second
    line the script printed).
 6. **Not covered**: checks not run, skills not installed, files in no bucket.
+
+## When the verdict is PASS
+
+For a change with a UI the next step is the UI check and then the demo video, not
+the push: a video shows reviewed and fixed code. The recording edits the scenario
+in `docs/demos/`, which makes this verdict stale, so run the skill again from
+step 1 after the scenario is committed. When only documents changed since the
+last review, no reviewer starts (steps 3 and 4 are skipped); the checks still
+run in full.
 
 ## When the verdict is BLOCKED
 

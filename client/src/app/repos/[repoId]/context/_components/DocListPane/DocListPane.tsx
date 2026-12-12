@@ -3,15 +3,17 @@
 "use client";
 
 import { useNow, useTranslations } from "next-intl";
-import { Icon, IconBtn, TextInput } from "@devdigest/ui";
+import { Icon, TextInput } from "@devdigest/ui";
 import type { ContextDoc, ProjectContextList } from "@devdigest/shared";
 import { KindBadge } from "@/components/project-context";
 import { formatAgeShort, formatCompactTokens } from "@/lib/project-context";
+import { DocListToolbar } from "./_components/DocListToolbar";
 import { s } from "./styles";
 
 const AGE_UPDATE_MS = 30_000;
 
 export interface DocListPaneProps {
+  repoId: string;
   list: ProjectContextList;
   /** The documents that pass the filter. */
   visibleDocs: ContextDoc[];
@@ -26,6 +28,7 @@ export interface DocListPaneProps {
 }
 
 export function DocListPane({
+  repoId,
   list,
   visibleDocs,
   selectedPath,
@@ -46,10 +49,12 @@ export function DocListPane({
       <div style={s.head}>
         <div style={s.headRow}>
           <h2 style={s.heading}>{t("page.heading")}</h2>
-          <IconBtn
-            icon="RefreshCw"
-            label={refreshing ? t("page.refreshing") : t("page.refresh")}
-            onClick={refreshing ? undefined : onRefresh}
+          <DocListToolbar
+            repoId={repoId}
+            selectedPath={selectedPath}
+            cloneMissing={list.state === "clone_missing"}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
           />
         </div>
         <div className="mono" style={s.globs}>
