@@ -10,6 +10,7 @@ import {
   evaluateDemo,
   evaluateGate,
   fingerprintOf,
+  scenarioPath,
   globToRegExp,
   guardedAction,
   isDocsOnly,
@@ -313,4 +314,22 @@ test('demoVideos reads the status lines that demo-video writes', async () => {
   assert.equal(demo(['client/src/a.tsx'], videos).allow, false);
   md = setStatus(md, 2, recorded);
   assert.equal(demo(['client/src/a.tsx'], demoVideos(md)).allow, true);
+});
+
+test('fingerprintOf leaves out exactly the omitted path', () => {
+  const full = new Map([['a.ts', '1'], ['docs/demos/x.md', '2']]);
+  assert.equal(fingerprintOf(full, 'docs/demos/x.md'), fingerprintOf(new Map([['a.ts', '1']])));
+  assert.equal(
+    fingerprintOf(full, 'docs/demos/x.md'),
+    fingerprintOf(new Map([['a.ts', '1'], ['docs/demos/x.md', '3']]), 'docs/demos/x.md'),
+  );
+  assert.notEqual(fingerprintOf(full, 'a.ts'), fingerprintOf(full, 'docs/demos/x.md'));
+  assert.equal(fingerprintOf(full, 'docs/demos/y.md'), fingerprintOf(full));
+  assert.equal(fingerprintOf(full, null), fingerprintOf(full));
+});
+
+test('scenarioPath maps a branch to its scenario and gives none for a detached HEAD', () => {
+  assert.equal(scenarioPath('feat/x'), 'docs/demos/feat-x.md');
+  assert.equal(scenarioPath('HEAD'), null);
+  assert.equal(scenarioPath(null), null);
 });

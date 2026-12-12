@@ -204,12 +204,22 @@ export function mirrorCounterpart(path, mirrors) {
   return null;
 }
 
-/** One hash for a set of changed files: path -> content hash (or a deletion marker). */
-export function fingerprintOf(contentByPath) {
+/**
+ * One hash for a set of changed files: path -> content hash (or a deletion marker).
+ * `omit` names one path that is left out (the demo scenario: recording a video rewrites it).
+ */
+export function fingerprintOf(contentByPath, omit = null) {
   const lines = [...contentByPath.entries()]
+    .filter(([path]) => path !== omit)
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .map(([path, content]) => `${path}\u0000${content}`);
   return createHash('sha256').update(lines.join('\n')).digest('hex');
+}
+
+/** The demo scenario of a branch: `docs/demos/<branch, "/" as "-">.md`; null without a real branch. */
+export function scenarioPath(branch) {
+  if (!branch || branch === 'HEAD') return null;
+  return `docs/demos/${branch.replaceAll('/', '-')}.md`;
 }
 
 /** A finding is suppressed only by a reason in words. */

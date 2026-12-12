@@ -384,3 +384,94 @@ test('a branch without a UI change needs no demo', (t) => {
   assert.equal(record(repo, passingReview(repo)).status, 0);
   assert.equal(hook(repo, 'git push').status, 0);
 });
+
+const RECORDED = '# Demo\n\n## Video 1 — View\n\n**Status:** ✅ recorded 2026-12-02 · [v.mp4](v.mp4) · 40 s\n';
+const PENDING = '# Demo\n\n## Video 1 — View\n\n**Status:** ⏳ not recorded\n';
+const DEMO_CONFIG = { ...CONFIG, demo: { requiredFor: ['web/src/**'] } };
+
+/** A UI branch with its scenario committed, reviewed and recorded. */
+function makeDemoRepo(t, scenario = PENDING, config = DEMO_CONFIG) {
+  const repo = makeRepo(t);
+  write(repo, '.claude/pr-self-review.config.json', JSON.stringify(config));
+  write(repo, 'web/src/view.tsx', 'export const view = 1;\n');
+  write(repo, 'docs/demos/feat-x.md', scenario);
+  commit(repo, 'ui and scenario');
+  assert.equal(record(repo, passingReview(repo)).status, 0);
+  return repo;
+}
+
+function check(repo) {
+  return gate(repo, ['check']);
+}
+
+test('recording the video (the scenario status changes, committed) keeps the verdict valid', (t) => {
+  const repo = makeDemoRepo(t);
+  assert.match(check(repo).stdout, /CLOSED: .*Video 1/);
+  write(repo, 'docs/demos/feat-x.md', RECORDED);
+  commit(repo, 'recorded');
+  const result = check(repo);
+  assert.equal(result.status, 0, result.stdout);
+  assert.match(result.stdout, /^OPEN/);
+  const worktree = scope(repo, 'worktree');
+  assert.equal(worktree.fingerprint, worktree.committed);
+});
+
+test('a scenario that is still "not recorded" keeps the gate closed for the demo, not as stale', (t) => {
+  const repo = makeDemoRepo(t);
+  const result = check(repo);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Video 1 \(⏳ not recorded\)/);
+});
+
+test('a scenario changed together with a source file is stale', (t) => {
+  const repo = makeDemoRepo(t, RECORDED);
+  assert.equal(check(repo).status, 0);
+  write(repo, 'docs/demos/feat-x.md', `${RECORDED}\nmore\n`);
+  write(repo, 'web/src/view.tsx', 'export const view = 2;\n');
+  commit(repo, 'both');
+  const result = check(repo);
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stdout, /Video 1/);
+});
+
+test('another scenario or any other markdown file still makes the verdict stale', (t) => {
+  const repo = makeDemoRepo(t, RECORDED);
+  assert.equal(check(repo).status, 0);
+  write(repo, 'docs/demos/other-branch.md', RECORDED);
+  commit(repo, 'other scenario');
+  assert.equal(check(repo).status, 1);
+
+  const second = makeDemoRepo(t, RECORDED);
+  write(second, 'docs/notes.md', '# notes\n');
+  commit(second, 'notes');
+  assert.equal(check(second).status, 1);
+});
+
+test('without a demo config nothing is left out of the fingerprint', (t) => {
+  const repo = makeDemoRepo(t, RECORDED, CONFIG);
+  assert.equal(check(repo).status, 0);
+  write(repo, 'docs/demos/feat-x.md', `${RECORDED}\nmore\n`);
+  commit(repo, 'scenario edit');
+  assert.equal(check(repo).status, 1);
+});
+
+test('on a detached HEAD nothing is left out of the fingerprint', (t) => {
+  const repo = makeDemoRepo(t, RECORDED);
+  const before = scope(repo, 'head').fingerprint;
+  git(repo, 'checkout', '-q', '--detach');
+  assert.notEqual(scope(repo, 'head').fingerprint, before);
+});
+
+test('a scenario that is a symbolic link is not exempt', (t) => {
+  const repo = makeRepo(t);
+  write(repo, '.claude/pr-self-review.config.json', JSON.stringify(DEMO_CONFIG));
+  write(repo, 'web/src/view.tsx', 'export const view = 1;\n');
+  mkdirSync(join(repo, 'docs/demos'), { recursive: true });
+  symlinkSync('../real-1.md', join(repo, 'docs/demos/feat-x.md'));
+  commit(repo, 'link scenario');
+  const before = scope(repo, 'head').fingerprint;
+  rmSync(join(repo, 'docs/demos/feat-x.md'));
+  symlinkSync('../real-2.md', join(repo, 'docs/demos/feat-x.md'));
+  commit(repo, 'retarget link');
+  assert.notEqual(scope(repo, 'head').fingerprint, before);
+});

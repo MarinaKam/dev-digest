@@ -27,6 +27,7 @@ import {
   overrideReason,
   readToolCall,
   reviewPlan,
+  scenarioPath,
   validateReview,
 } from './lib.mjs';
 
@@ -112,18 +113,40 @@ function worktreeHashes(root, paths) {
   ]);
 }
 
-/** The change as committed: path -> blob hash, and path -> status. */
-function committedState(root, mergeBase, commit = 'HEAD') {
+/**
+ * The demo scenario of the checked-out branch, or null. Recording a video rewrites it, so
+ * the fingerprint leaves it out; without `demo.requiredFor` no scenario exists as a concept.
+ */
+function scenarioOf(config, branch) {
+  return (config.demo?.requiredFor ?? []).length > 0 ? scenarioPath(branch) : null;
+}
+
+/** The scenario path when it is a regular file in that commit (a link is never exempt), else null. */
+function committedOmit(root, commit, scenario) {
+  if (!scenario) return null;
+  const entry = tryGit(root, ['ls-tree', commit, '--', scenario]);
+  return /^100(644|755) /.test(entry ?? '') ? scenario : null;
+}
+
+/** The scenario path when it is a regular file on disk (a link is never exempt), else null. */
+function worktreeOmit(root, scenario) {
+  if (!scenario) return null;
+  return lstatSync(join(root, scenario), { throwIfNoEntry: false })?.isFile() ? scenario : null;
+}
+
+/** The change as committed: path -> blob hash, path -> status, and the path the fingerprint omits. */
+function committedState(root, mergeBase, commit = 'HEAD', scenario = null) {
   const blobs = commitBlobs(root, commit);
   const pairs = changedPaths(root, [mergeBase, commit]).filter(([path]) => !STATE_FILES.has(path));
   return {
     content: new Map(pairs.map(([path, status]) => [path, status === 'D' ? DELETED : blobs.get(path)])),
     status: new Map(pairs),
+    omit: committedOmit(root, commit, scenario),
   };
 }
 
 /** The change as it is on disk: committed, staged, unstaged and untracked files. */
-function worktreeState(root, mergeBase) {
+function worktreeState(root, mergeBase, scenario = null) {
   const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
   const pairs = [...changedPaths(root, [mergeBase]), ...untracked.map((path) => [path, '?'])].filter(
     ([path]) => !STATE_FILES.has(path),
@@ -132,6 +155,7 @@ function worktreeState(root, mergeBase) {
   return {
     content: new Map(pairs.map(([path]) => [path, hashes.get(path) ?? DELETED])),
     status: new Map(pairs),
+    omit: worktreeOmit(root, scenario),
   };
 }
 
@@ -171,14 +195,14 @@ function describeFiles(state, config, plan) {
  * compared with, and its findings. A verdict written before files were recorded is rebuilt
  * from its commit, and only when that commit still gives the recorded fingerprint.
  */
-function previousReview(root, record, base) {
+function previousReview(root, record, base, scenario) {
   if (!record) return null;
   if (record.version >= 2) return record.files ? record : null;
   if (!COMMIT_ID.test(record.head ?? '')) return null;
   try {
     const mergeBase = git(root, ['merge-base', record.head, base]).trim();
-    const { content } = committedState(root, mergeBase, record.head);
-    if (!Object.values(record.fingerprint ?? {}).includes(fingerprintOf(content))) return null;
+    const { content, omit } = committedState(root, mergeBase, record.head, scenario);
+    if (!Object.values(record.fingerprint ?? {}).includes(fingerprintOf(content, omit))) return null;
     return { files: Object.fromEntries(content), mergeBase, findings: record.criticals ?? [] };
   } catch {
     return null;
@@ -190,11 +214,13 @@ function inspect(root, target) {
   const config = loadConfig(root);
   const base = baseRef(root, config);
   const mergeBase = git(root, ['merge-base', 'HEAD', base]).trim();
-  const committed = committedState(root, mergeBase);
-  const worktree = worktreeState(root, mergeBase);
+  const branch = tryGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const scenario = scenarioOf(config, branch);
+  const committed = committedState(root, mergeBase, 'HEAD', scenario);
+  const worktree = worktreeState(root, mergeBase, scenario);
   const state = target === 'head' ? committed : worktree;
-  const committedFingerprint = fingerprintOf(committed.content);
-  const previous = previousReview(root, readRecord(root), base);
+  const committedFingerprint = fingerprintOf(committed.content, committed.omit);
+  const previous = previousReview(root, readRecord(root), base, scenario);
   const plan = reviewPlan({ previous, mergeBase, content: state.content, configPath: CONFIG_PATH });
   const carried = carriedFindings(previous?.findings, plan, new Set(state.content.keys()));
   const { files, buckets, reviewBuckets } = describeFiles(state, config, plan);
@@ -203,10 +229,10 @@ function inspect(root, target) {
     base,
     mergeBase,
     head: git(root, ['rev-parse', 'HEAD']).trim(),
-    branch: tryGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']),
-    fingerprint: fingerprintOf(state.content),
+    branch,
+    fingerprint: fingerprintOf(state.content, state.omit),
     committed: committedFingerprint,
-    uncommitted: fingerprintOf(worktree.content) !== committedFingerprint,
+    uncommitted: fingerprintOf(worktree.content, worktree.omit) !== committedFingerprint,
     empty: state.content.size === 0,
     docsOnly: isDocsOnly([...state.content.keys()]),
     mirrorDrift: mirrorDrift(state, unchangedContent(root, target), config.mirrors),
@@ -310,8 +336,8 @@ function runRecord(root, args) {
 /** The demo evidence a branch needs before it goes out: see evaluateDemo. */
 function demoState(root, scope) {
   const requiredFor = loadConfig(root).demo?.requiredFor ?? [];
-  if (requiredFor.length === 0 || !scope.branch || scope.branch === 'HEAD') return { allow: true };
-  const scenario = `docs/demos/${scope.branch.replaceAll('/', '-')}.md`;
+  const scenario = scenarioPath(scope.branch);
+  if (requiredFor.length === 0 || !scenario) return { allow: true };
   const file = join(root, scenario);
   const videos = existsSync(file) ? demoVideos(readFileSync(file, 'utf8')) : null;
   return evaluateDemo({ paths: scope.files.map((f) => f.path), requiredFor, scenario, videos });
