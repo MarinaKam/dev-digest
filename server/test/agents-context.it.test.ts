@@ -251,6 +251,51 @@ d('/agents/:id/context', () => {
     await app.close();
   });
 
+  it('enabledPromptContextPaths: disabled agent and disabled skill excluded, other workspace excluded', async () => {
+    const { db } = pg.handle;
+    const repo = new AgentsRepository(db);
+    const [ws] = await db.insert(t.workspaces).values({ name: 'ctx-enabled-ws' }).returning();
+    const [other] = await db.insert(t.workspaces).values({ name: 'ctx-enabled-other' }).returning();
+    const wsId = must(ws).id;
+    const otherId = must(other).id;
+    const mkAgent = (workspaceId: string, name: string, enabled: boolean, paths: string[]) =>
+      repo.insert({ workspaceId, name, provider: 'openai', model: 'gpt-4o-mini', systemPrompt: 'x', enabled }).then(async (a) => {
+        await repo.setContextPaths(workspaceId, a.id, paths);
+        return a;
+      });
+    const mkSkill = async (workspaceId: string, name: string, enabled: boolean, contextPaths: string[]) =>
+      must(
+        (
+          await db
+            .insert(t.skills)
+            .values({ workspaceId, name, description: 'd', type: 'custom', source: 'manual', body: 'b', enabled, contextPaths })
+            .returning({ id: t.skills.id })
+        )[0],
+      ).id;
+
+    const on = await mkAgent(wsId, 'ctx-en-on', true, ['docs/en-agent.md']);
+    const off = await mkAgent(wsId, 'ctx-en-off', false, ['docs/en-off-agent.md']);
+    const foreign = await mkAgent(otherId, 'ctx-en-foreign', true, ['docs/en-foreign.md']);
+    const skillOn = await mkSkill(wsId, 'ctx-en-skill-on', true, ['docs/en-skill.md']);
+    const skillOff = await mkSkill(wsId, 'ctx-en-skill-off', false, ['docs/en-skill-off.md']);
+    const skillForeign = await mkSkill(otherId, 'ctx-en-skill-foreign', true, ['docs/en-skill-foreign.md']);
+    await db.insert(t.agentSkills).values([
+      { agentId: on.id, skillId: skillOn, order: 0 },
+      { agentId: on.id, skillId: skillOff, order: 1 },
+      { agentId: off.id, skillId: skillOn, order: 0 },
+      { agentId: foreign.id, skillId: skillForeign, order: 0 },
+    ]);
+
+    expect(await repo.enabledPromptContextPaths(wsId)).toEqual({
+      agents: [['docs/en-agent.md']],
+      skills: [['docs/en-skill.md']],
+    });
+    expect(await repo.enabledPromptContextPaths('00000000-0000-0000-0000-000000000000')).toEqual({
+      agents: [],
+      skills: [],
+    });
+  });
+
   it('deleting the agent removes its list with the row (EC-12)', async () => {
     const app = await makeApp();
     const id = await newAgent(app, 'ctx-delete-agent');

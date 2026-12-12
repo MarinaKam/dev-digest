@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { NextIntlClientProvider } from "next-intl";
 import type { PrFile, ReviewRecord, SmartDiff } from "@devdigest/shared";
 import prReview from "../../../../../../../../messages/en/prReview.json";
+import brief from "../../../../../../../../messages/en/brief.json";
 import shell from "../../../../../../../../messages/en/shell.json";
 import { makeFinding, makePrFile, makeReview, makeSmartDiff, makeSmartFile } from "@/test/fixtures/smart-diff";
 import { DiffTab } from "./DiffTab";
@@ -12,6 +13,8 @@ const h = vi.hoisted(() => ({
   mutate: vi.fn(),
   set: vi.fn(),
   order: null as string | null,
+  file: null as string | null,
+  line: null as string | null,
   reviews: [] as ReviewRecord[],
   smartDiff: undefined as SmartDiff | undefined,
   comments: [] as never[],
@@ -26,7 +29,7 @@ vi.mock("@/lib/hooks/reviews", () => ({
 }));
 
 vi.mock("@/lib/query-params", () => ({
-  useQueryParams: () => ({ get: (key: string) => (key === "order" ? h.order : null), set: h.set }),
+  useQueryParams: () => ({ get: (key: string) => ({ order: h.order, file: h.file, line: h.line })[key] ?? null, set: h.set }),
 }));
 
 const PATCH = ["@@ -8,3 +10,5 @@", " export function retry() {", "+const retries = 3;", "+const key = 1;", " }"].join("\n");
@@ -57,7 +60,7 @@ function smartDiff(retryLines: number[]): SmartDiff {
 
 function renderTab() {
   return render(
-    <NextIntlClientProvider locale="en" messages={{ prReview, shell }}>
+    <NextIntlClientProvider locale="en" messages={{ prReview, shell, brief }}>
       <DiffTab prId="pr-1" files={FILES} />
     </NextIntlClientProvider>,
   );
@@ -85,10 +88,16 @@ function lineFindings(line: number): HTMLElement {
   return screen.getByRole("region", { name: `Findings on line ${line}` });
 }
 
+const scrollIntoView = vi.fn();
+
 beforeEach(() => {
   h.mutate.mockClear();
   h.set.mockClear();
   h.order = null;
+  h.file = null;
+  h.line = null;
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  scrollIntoView.mockClear();
   h.reviews = [];
   h.smartDiff = undefined;
 });
@@ -208,5 +217,66 @@ describe("DiffTab file order", () => {
     expect(paths).toEqual(FILES.map((f) => f.path));
     expect(screen.getAllByRole("img", { name: "Has findings" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Original order" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("DiffTab opens at ?file and ?line", () => {
+  it("file+line params -> group and card open, row highlighted, scrollIntoView called", () => {
+    h.smartDiff = smartDiff([]);
+    h.file = "src/retry.ts";
+    h.line = "11";
+    const { container } = renderTab();
+
+    expect(groupButton("Core logic")).toHaveAttribute("aria-expanded", "true");
+    const row = container.querySelector("[data-target-line]");
+    expect(row).toHaveTextContent("const retries = 3;");
+    // An early line scrolls its card (header stays visible), not the row.
+    expect(scrollIntoView.mock.contexts).toContain(row?.closest("[data-target]"));
+  });
+
+  it("opens a collapsed Docs group for a file inside it", () => {
+    h.smartDiff = smartDiff([]);
+    h.file = "README.md";
+    renderTab();
+
+    expect(groupButton("Docs")).toHaveAttribute("aria-expanded", "true");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("line outside -> DiffTab passes the translated brief note down and it is shown", () => {
+    h.smartDiff = smartDiff([]);
+    h.file = "src/retry.ts";
+    h.line = "99";
+    renderTab();
+
+    expect(screen.getByRole("note")).toHaveTextContent("Line 99 is not among the shown lines of this diff.");
+  });
+
+  it("a file that is not changed opens nothing, and a bad line keeps just the file", () => {
+    h.smartDiff = smartDiff([]);
+    h.file = "nope.ts";
+    h.line = "11";
+    const { container } = renderTab();
+    expect(container.querySelector("[data-target-line]")).toBeNull();
+    expect(groupButton("Docs")).toHaveAttribute("aria-expanded", "false");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    cleanup();
+    h.file = "src/retry.ts";
+    h.line = "abc";
+    renderTab();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("order=original survives with file/line: flat list, row highlighted", () => {
+    h.order = "original";
+    h.file = "src/retry.ts";
+    h.line = "11";
+    const { container } = renderTab();
+
+    expect(screen.queryByRole("region", { name: "Core logic" })).not.toBeInTheDocument();
+    expect(container.querySelector("[data-target-line]")).toHaveTextContent("const retries = 3;");
+    expect(h.set).not.toHaveBeenCalled();
   });
 });

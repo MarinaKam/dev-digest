@@ -1,5 +1,5 @@
 # PR review screens
-<!-- updated from: client/src/lib/hooks/intent.ts, client/src/app/repos/[repoId]/pulls/[number]/_components/{IntentCard,OverviewTab}/ -->
+<!-- updated from: client/src/lib/hooks/{intent,brief}.ts, client/src/app/repos/[repoId]/pulls/[number]/_components/{IntentCard,OverviewTab,BriefBanner,RiskAreas,ReviewFocus,BriefMissingInputs,DiffTab}/, client/src/components/diff-viewer/{SmartDiffGroup,FileCard}/, client/messages/en/brief.json -->
 
 How the two review screens are put together, where their data comes from, and
 the UI patterns a change here is expected to follow. Paths are relative to
@@ -100,6 +100,73 @@ low-confidence `Badge` appears when `confidence` is `low`; the Recompute button
 shows its loading state while the mutation is pending. All text is in
 `messages/en/prReview.json` under `intent.*`. What the server does behind these
 endpoints: `../../server/docs/intent-layer.md`.
+
+## PR detail — tab "Overview" and the PR Brief
+
+`OverviewTab` lays the PR Brief out in this order: `BriefBanner`, then a row
+with `IntentCard` and `RiskAreas` in the left column and `BlastRadiusCard` on
+the right, then `ReviewFocus`, then `BriefMissingInputs`, then the description.
+
+```mermaid
+flowchart TB
+  Banner["BriefBanner"]
+  subgraph Row["Row"]
+    subgraph Left["Left column"]
+      Intent["IntentCard"]
+      Risks["RiskAreas"]
+    end
+    Blast["BlastRadiusCard"]
+  end
+  Focus["ReviewFocus"]
+  Missing["BriefMissingInputs"]
+  Desc["Description"]
+  Banner --> Row --> Focus --> Missing --> Desc
+```
+
+The diagram reads top to bottom as the tab does. `RiskAreas` and `ReviewFocus`
+render only while a brief is stored or generating; `BriefMissingInputs`
+renders only when a brief is stored and no generation runs.
+
+Data comes from `src/lib/hooks/brief.ts`:
+
+| Hook | Endpoint | Notes |
+|---|---|---|
+| `useBrief(prId)` | `GET /pulls/:id/brief` | `retry: false`. Polls every 2 s (`BRIEF_POLL_MS`) only while `status` is `generating`, also after a reload in the middle of a run. |
+| `useGenerateBrief(prId)` | `POST /pulls/:id/brief` | `onMutate` writes `generating` into the cache and keeps the stored brief. `onSuccess` writes the response. `onError` invalidates the view, so `last_error` and the previous brief come from the server. `toastErrors: false`: the banner words the error. |
+
+The banner has four states, all from the `BriefView`: a skeleton while
+`generating` (or before the first answer); a "Generate brief" button when there
+is no brief; the brief with a refresh action; and an inline `role="alert"` error
+from `view.last_error` (with "Not refreshed — showing the previous brief" when a
+brief is still stored). The error comes from `view.last_error`, not from the
+mutation, because the optimistic `generating` stays until the refetch returns.
+When a completed review exists the banner reuses `VerdictBanner`, which has an
+optional `actions` slot for the refresh button and the stale hint; the brief's
+summary, cost and tokens replace the review's. Without a review the banner draws
+its own block. Text is in `messages/en/brief.json`.
+
+### Deep link into Files changed
+
+A risk reference, a review-focus item or a blast caller opens the diff with
+`?tab=diff&file=<path>&line=<n>` (`useBriefNavigation`, one `setMany` URL
+update). A file that is not among the PR's changed files (a blast-only file)
+does not navigate; the caller shows "File not in this PR's diff".
+
+On the Files changed side, `DiffTab` parses the two params into a target
+(`parseDiffTarget`) and passes it to `DiffViewer`.
+
+- `SmartDiffGroup` opens when it holds the target file, also Docs and
+  Boilerplate, which start closed.
+- `FileCard` opens (`useTargetCard`), marks the target row with
+  `data-target-line` and highlights it, then scrolls it into view
+  (`useScrollToTarget`); scroll margins keep it under `--pr-header-h`. With no
+  line, or a line that is not among the shown lines, it scrolls to the card.
+- The open-on-link effect depends only on "this card is the target", so a second
+  link into the same file does not reopen a card the user collapsed; the scroll
+  still runs again.
+- A line outside the shown lines shows a note. `DiffTab` reads the `brief`
+  message namespace and passes the text down (`outsideNote`);
+  `components/diff-viewer` never reads that namespace.
 
 ## Patterns
 

@@ -1,18 +1,21 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Badge, Button, Card, EmptyState, ErrorState, SectionLabel, Skeleton } from "@devdigest/ui";
+import { Badge, Card, EmptyState, ErrorState, SectionLabel, Skeleton } from "@devdigest/ui";
 import { useIntent, useRecomputeIntent } from "@/lib/hooks/intent";
-import { IntentScopeList } from "./IntentScopeList";
+import { RefreshIconButton } from "../RefreshIconButton";
+import { IntentScope } from "./IntentScope";
 import { IntentSources } from "./IntentSources";
-import { scrollableCardBodyStyle, scrollableCardStyle } from "../scrollableCard";
 import { s } from "./styles";
 
 interface IntentCardProps {
   prId: string;
+  /** Extra section at the bottom of the card, under a divider. */
+  footer?: ReactNode;
 }
 
-export function IntentCard({ prId }: IntentCardProps) {
+export function IntentCard({ prId, footer }: IntentCardProps) {
   const t = useTranslations("prReview");
   const { data, isLoading, isError, refetch } = useIntent(prId);
   const recompute = useRecomputeIntent(prId);
@@ -26,24 +29,20 @@ export function IntentCard({ prId }: IntentCardProps) {
           </Badge>
         </span>
       )}
-      <Button
-        kind="secondary"
-        size="sm"
-        icon="RefreshCw"
+      <RefreshIconButton
+        label={t("intent.recompute")}
         loading={recompute.isPending}
         onClick={() => recompute.mutate()}
-      >
-        {t("intent.recompute")}
-      </Button>
+      />
     </div>
   );
 
   return (
-    <Card style={scrollableCardStyle}>
+    <Card style={s.card}>
       <SectionLabel icon="Target" right={right}>
         {t("intent.title")}
       </SectionLabel>
-      <div style={scrollableCardBodyStyle}>
+      <div style={s.cardBody}>
         {isLoading && (
           <div style={s.skeleton}>
             <Skeleton height={18} />
@@ -55,14 +54,12 @@ export function IntentCard({ prId }: IntentCardProps) {
         {data?.intent && (
           <>
             <blockquote style={s.quote}>{`“${data.intent}”`}</blockquote>
-            <div style={s.grid}>
-              <IntentScopeList kind="in" items={data.in_scope} />
-              <IntentScopeList kind="out" items={data.out_of_scope} />
-            </div>
+            <IntentScope prId={prId} inScope={data.in_scope} outOfScope={data.out_of_scope} />
             <IntentSources sources={data.sources} />
           </>
         )}
       </div>
+      {footer && <div style={s.footer}>{footer}</div>}
     </Card>
   );
 }

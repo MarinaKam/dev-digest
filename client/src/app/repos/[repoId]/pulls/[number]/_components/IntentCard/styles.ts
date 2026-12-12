@@ -61,6 +61,28 @@ export const s = {
     alignItems: "center",
     gap: 10,
   } satisfies CSSProperties,
+  scopeToggle: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    padding: 0,
+    marginBottom: 10,
+    fontSize: 13,
+    fontWeight: 500,
+    color: "var(--text-secondary)",
+    background: "transparent",
+    border: "none",
+    cursor: "pointer",
+  } satisfies CSSProperties,
+  /** Grows with its content (scope lists, risk areas); the Blast cell beside it scrolls instead. */
+  card: { display: "flex", flexDirection: "column", boxSizing: "border-box" } satisfies CSSProperties,
+  cardBody: { minWidth: 0 } satisfies CSSProperties,
+  footer: {
+    flexShrink: 0,
+    marginTop: 16,
+    paddingTop: 16,
+    borderTop: "1px solid var(--border)",
+  } satisfies CSSProperties,
   skeleton: {
     display: "flex",
     flexDirection: "column",

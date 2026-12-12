@@ -3,8 +3,6 @@ import type { CSSProperties } from "react";
 const column = {
   display: "flex",
   flexDirection: "column",
-  maxWidth: 1080,
-  margin: "0 auto",
 } satisfies CSSProperties;
 
 export const s = {

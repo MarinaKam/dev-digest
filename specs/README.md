@@ -47,3 +47,4 @@ header line.
 
 - [2026-12-06 — Project Context](2026-12-06-project-context.md)
 - [2026-12-06 — Onboarding Generator](2026-12-06-onboarding-generator.md)
+- [2026-12-06 — PR Why + Risk Brief](2026-12-06-pr-brief.md)

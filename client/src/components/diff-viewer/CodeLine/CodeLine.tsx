@@ -9,11 +9,11 @@ import { SEV } from "@devdigest/ui";
 import type { FindingRecord } from "@devdigest/shared";
 import { type Line } from "../helpers";
 import { topSeverity, type DiffFindingApi } from "../findings";
-import { cs, s, lineRowFor, lineSignFor } from "../styles";
+import { cs, s, lineSignFor } from "../styles";
 import { CommentThreadView } from "../CommentThreadView";
 import { InlineComposer } from "../InlineComposer";
 import { FindingMarker } from "./FindingMarker";
-import { barFor } from "./styles";
+import { barFor, rowPropsFor } from "./styles";
 
 interface CodeLineProps {
   ln: Line;
@@ -23,9 +23,13 @@ interface CodeLineProps {
   /** Findings anchored to this line, most severe first (may be empty). */
   findings: FindingRecord[];
   findingApi?: DiffFindingApi;
+  /** This row is the line the page asked to open at. */
+  highlighted?: boolean;
+  /** Colour of the target highlight (severity variable); accent when omitted. */
+  targetColor?: string;
 }
 
-export function CodeLine({ ln, path, threads, commenting, findings, findingApi }: CodeLineProps) {
+export function CodeLine({ ln, path, threads, commenting, findings, findingApi, highlighted, targetColor }: CodeLineProps) {
   const t = useTranslations("shell");
   const tp = useTranslations("prReview");
   const [hover, setHover] = useState(false);
@@ -52,7 +56,9 @@ export function CodeLine({ ln, path, threads, commenting, findings, findingApi }
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <div style={lineRowFor(ln.kind)}>
+      <div
+        {...rowPropsFor(ln, highlighted, targetColor)}
+      >
         {markerSeverity && <span aria-hidden style={barFor(SEV[markerSeverity].c)} />}
         <span className="mono tnum" style={{ ...s.lineNo, ...s.lineNoAnchor }}>
           {showAdd && target && (

@@ -3,14 +3,14 @@
    when open, its FileCards. */
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@devdigest/ui";
 import type { PrFile, SmartDiffRole } from "@devdigest/shared";
 import type { DiffCommentApi } from "../comments";
 import type { DiffFindingApi } from "../findings";
 import { chevronFor } from "../styles";
-import { FileCard } from "../FileCard";
+import { FileCard, type DiffTarget } from "../FileCard";
 import { ROLE_META } from "./constants";
 import { sg } from "./styles";
 
@@ -24,13 +24,28 @@ export interface DiffGroup {
 interface SmartDiffGroupProps extends DiffGroup {
   commenting?: DiffCommentApi;
   findingApi?: DiffFindingApi;
+  target?: DiffTarget;
+  outsideNote?: string;
 }
 
-export function SmartDiffGroup({ role, files, flaggedCount, commenting, findingApi }: SmartDiffGroupProps) {
+export function SmartDiffGroup({
+  role,
+  files,
+  flaggedCount,
+  commenting,
+  findingApi,
+  target,
+  outsideNote,
+}: SmartDiffGroupProps) {
   const t = useTranslations("prReview");
   const meta = ROLE_META[role];
   const empty = files.length === 0;
-  const [open, setOpen] = useState(meta.defaultOpen);
+  const holdsTarget = !!target && files.some((f) => f.path === target.path);
+  // Docs and Boilerplate start closed, but a group that holds the target opens (EC-16).
+  const [open, setOpen] = useState(meta.defaultOpen || holdsTarget);
+  useEffect(() => {
+    if (holdsTarget) setOpen(true);
+  }, [holdsTarget]);
   const expanded = open && !empty;
   const labelId = useId();
 
@@ -64,7 +79,14 @@ export function SmartDiffGroup({ role, files, flaggedCount, commenting, findingA
       {expanded && (
         <div style={sg.files}>
           {files.map((file) => (
-            <FileCard key={file.path} file={file} commenting={commenting} findingApi={findingApi} />
+            <FileCard
+              key={file.path}
+              file={file}
+              commenting={commenting}
+              findingApi={findingApi}
+              target={target}
+              outsideNote={outsideNote}
+            />
           ))}
         </div>
       )}

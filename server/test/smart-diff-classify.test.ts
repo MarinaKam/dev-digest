@@ -4,7 +4,7 @@
  * contested cases below are named after it.
  */
 import { describe, expect, it } from 'vitest';
-import { classifyFile } from '../src/modules/smart-diff/helpers.js';
+import { classifyFile } from '../src/modules/_shared/file-role.js';
 
 describe('classifyFile', () => {
   it.each([

@@ -1,21 +1,7 @@
-import type { SmartDiff, SmartDiffFile, SmartDiffRole } from '@devdigest/shared';
-import { ROLE_ORDER, ROLE_PATTERNS, RULE_ORDER } from './constants.js';
+import type { SmartDiff, SmartDiffFile } from '@devdigest/shared';
+import { normalizePath, classifyFile } from '../_shared/file-role.js';
+import { ROLE_ORDER } from './constants.js';
 import type { FindingLine, SmartDiffSourceFile } from './types.js';
-
-/** `\` becomes `/` and a leading `./` is stripped. */
-export function normalizePath(path: string): string {
-  const slashed = path.replace(/\\/g, '/');
-  return slashed.startsWith('./') ? slashed.slice(2) : slashed;
-}
-
-/** Role of a file: first matching rule in `RULE_ORDER`, otherwise `core`. */
-export function classifyFile(path: string): SmartDiffRole {
-  const normalized = normalizePath(path);
-  for (const role of RULE_ORDER) {
-    if (ROLE_PATTERNS[role].some((pattern) => pattern.test(normalized))) return role;
-  }
-  return 'core';
-}
 
 /** Sorted, unique line numbers per (normalised) file path. */
 export function findingLinesByPath(lines: FindingLine[]): Map<string, number[]> {

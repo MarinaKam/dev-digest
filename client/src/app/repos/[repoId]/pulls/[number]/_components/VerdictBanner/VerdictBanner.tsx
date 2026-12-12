@@ -2,6 +2,7 @@
    request_changes / approve / comment + summary + finding/blocker counts + score. */
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Badge, CircularScore } from "@devdigest/ui";
 import type { Verdict } from "@devdigest/shared";
@@ -20,6 +21,8 @@ interface VerdictBannerProps {
   costUsd?: number | null;
   tokensIn?: number | null;
   tokensOut?: number | null;
+  /** Optional controls rendered at the end of the title row. */
+  actions?: ReactNode;
 }
 
 export function VerdictBanner({
@@ -32,6 +35,7 @@ export function VerdictBanner({
   costUsd = null,
   tokensIn = null,
   tokensOut = null,
+  actions,
 }: VerdictBannerProps) {
   const t = useTranslations("prReview");
   const m = VERDICT_META[verdict] ?? VERDICT_META.comment;
@@ -53,6 +57,7 @@ export function VerdictBanner({
               {agentName}
             </Badge>
           )}
+          {actions}
         </div>
         {summary && <p style={s.summary}>{summary}</p>}
         <div style={s.costLine}>

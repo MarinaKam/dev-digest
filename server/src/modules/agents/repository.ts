@@ -294,6 +294,43 @@ export class AgentsRepository {
     return { agent: own, skills: rows };
   }
 
+  /**
+   * Context paths of every enabled agent in the workspace and of their enabled
+   * linked skills, in one query. `agents` holds one list per agent (agent order
+   * is creation order), `skills` one list per agent-skill link (link order); a
+   * skill linked to several agents repeats, which `mergeContextPaths` dedupes.
+   * Feed it as `mergeContextPaths(agents.flat(), skills)`. Read only.
+   */
+  async enabledPromptContextPaths(
+    workspaceId: string,
+  ): Promise<{ agents: string[][]; skills: string[][] }> {
+    const rows = await this.db
+      .select({
+        agentId: t.agents.id,
+        agentPaths: t.agents.contextPaths,
+        skillPaths: t.skills.contextPaths,
+      })
+      .from(t.agents)
+      .leftJoin(t.agentSkills, eq(t.agentSkills.agentId, t.agents.id))
+      .leftJoin(
+        t.skills,
+        and(
+          eq(t.skills.id, t.agentSkills.skillId),
+          eq(t.skills.workspaceId, workspaceId),
+          eq(t.skills.enabled, true),
+        ),
+      )
+      .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.enabled, true)))
+      .orderBy(asc(t.agents.createdAt), asc(t.agents.id), asc(t.agentSkills.order));
+    const agents = new Map<string, string[]>();
+    const skills: string[][] = [];
+    for (const row of rows) {
+      if (!agents.has(row.agentId)) agents.set(row.agentId, row.agentPaths);
+      if (row.skillPaths) skills.push(row.skillPaths);
+    }
+    return { agents: [...agents.values()], skills };
+  }
+
   /** How many of the given skill ids exist in the workspace. */
   async countSkillsInWorkspace(workspaceId: string, skillIds: string[]): Promise<number> {
     if (skillIds.length === 0) return 0;
