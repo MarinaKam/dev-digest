@@ -20,6 +20,7 @@ only if it is not obvious from reading the code.
 
 ## What Doesn't Work
 <!-- Failed approaches, dead ends and antipatterns, each with the reason it failed. -->
+- **2026-12-12** — Do not put `POST /repos/:id/resync` behind a button that must report its result. `resyncRepo` returns `degraded` on a failed `git.sync` instead of throwing, and the job handler drops that result, so the job ends as `done`, and the client can only poll `index-state` until its timeout. Project Context Reindex calls `git.sync` inside the request and queues `REFRESH_JOB_KIND` after it, so a failure is a 502. Evidence: `server/src/modules/repo-intel/service.ts:165`, `server/src/modules/project-context/service.ts` (`reindex`).
 
 ## Codebase Patterns
 <!-- Conventions and architecture decisions specific to this module. -->
