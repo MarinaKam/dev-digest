@@ -333,6 +333,15 @@ function runRecord(root, args) {
   return 0;
 }
 
+/** A file as the HEAD commit holds it, byte for byte (not trimmed), or null. */
+function showCommitted(root, path) {
+  try {
+    return git(root, ['show', `HEAD:${path}`]);
+  } catch {
+    return null;
+  }
+}
+
 /** The demo evidence a branch needs before it goes out: see evaluateDemo. */
 function demoState(root, scope) {
   const demo = loadConfig(root).demo ?? {};
@@ -340,7 +349,7 @@ function demoState(root, scope) {
   const scenario = scenarioPath(scope.branch);
   if (requiredFor.length === 0 || !scenario) return { allow: true };
   // The scenario is not in the fingerprint, so only the copy in the HEAD commit counts.
-  const committed = committedOmit(root, 'HEAD', scenario) ? tryGit(root, ['show', `HEAD:${scenario}`]) : null;
+  const committed = committedOmit(root, 'HEAD', scenario) ? showCommitted(root, scenario) : null;
   const onDisk = worktreeOmit(root, scenario) ? readFileSync(join(root, scenario), 'utf8') : null;
   const hint =
     onDisk !== null && onDisk !== committed

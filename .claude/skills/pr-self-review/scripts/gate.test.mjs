@@ -421,6 +421,7 @@ test('a scenario that is still "not recorded" keeps the gate closed for the demo
   const result = check(repo);
   assert.equal(result.status, 1);
   assert.match(result.stdout, /Video 1 \(⏳ not recorded\)/);
+  assert.doesNotMatch(result.stdout, /commit it/);
 });
 
 test('a scenario changed together with a source file is stale', (t) => {
