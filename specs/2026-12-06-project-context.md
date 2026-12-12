@@ -83,8 +83,7 @@ changes what the reviewer reports.
   "Indexed: 12 files · 1,240 chunks" (`screen_tour_context.jsx:120`) is mock
   text; the footer shows the document count, the token total and when the
   list was refreshed instead (D11, AC-6). The starter
-  `POST /repos/:id/context/reindex` and `IndexStatus.chunks_indexed` stay
-  unused.
+  `IndexStatus.chunks_indexed` stays unused.
 - Any hard token budget, cap or cut of the documents in the prompt: attached
   documents are sent in full. The only size signal is the token estimate and
   the agent tab's soft-cap warning, which blocks nothing (D3, AC-14).
@@ -191,12 +190,37 @@ changes what the reviewer reports.
   call no model.
   Observable: a new list request; no clone job and no LLM call recorded.
   Covers: US-1
+- AC-40 (added 2026-12-12, mentor review): WHEN the user presses Reindex in
+  the page toolbar, the system shall first ask for confirmation in a dialog
+  that says document edits made in DevDigest are replaced by the version on
+  GitHub; Cancel shall send no request. WHEN the user confirms, the system
+  shall sync the clone to the tip of the default branch, queue an incremental
+  refresh of the code index, call no model, and answer with the new document
+  list, which the page then shows together with the open document's new text.
+  Observable: a document that exists only on GitHub is listed after Reindex
+  without an API restart; `POST /repos/:repoId/context/reindex` returns a
+  `ProjectContextList`; Cancel sends nothing. Covers: US-1
+- AC-41 (added 2026-12-12): IF the repository has no finished clone, THEN
+  Reindex shall be refused (409); IF the sync with GitHub fails or times out,
+  THEN the system shall answer 502 with no credential in the message, and the
+  page shall keep the old list and show the error. WHILE a sync of the same
+  repository runs, a second Reindex shall join it and start no second sync.
+  Observable: status codes; one recorded sync for two concurrent requests.
+  Covers: US-1
+- AC-42 (added 2026-12-12, mentor review): WHEN the user presses Download in
+  the page toolbar, the browser shall save the selected document's last loaded
+  text, local edits included, as a markdown file with the document's file
+  name. WHILE no document is selected or its text is not loaded, Download
+  shall be disabled.
+  Observable: a file `<name>.md` with the same text; no new API route.
+  Covers: US-1
 - AC-29: The Project Context page shall offer no control that creates,
   uploads, renames, moves or deletes a document, and the API shall expose no
-  route that does; the only document write is the save of an existing
-  document (AC-32).
+  route that does; the only document writes are the save of an existing
+  document (AC-32) and the sync with GitHub that Reindex runs (AC-40).
   Observable: the page has no new / folder / upload buttons; the context
-  routes are GET apart from the document save and the attachment PUTs.
+  routes are GET apart from the document save, the attachment PUTs and the
+  reindex POST.
   Covers: US-1, US-6
 
 ### Editing a document
@@ -238,7 +262,7 @@ changes what the reviewer reports.
 - AC-37: WHILE the editor is open, the system shall show a warning that the
   edit is saved only in DevDigest's local copy of the repository, is not
   committed to GitHub, and is replaced by the default-branch version when the
-  repository is re-analyzed (Re-analyze / resync).
+  repository is re-analyzed (Re-analyze / resync, or Reindex on the page, AC-40).
   Observable: the warning text is visible in Edit mode. Covers: US-6
 - AC-38: IF a save fails, THEN the system shall show an error, keep the user's
   text in the editor, and leave the file with its previous content (no partly
@@ -600,6 +624,7 @@ Shapes only; field names in API JSON are `snake_case`.
 | GET | `/repos/:repoId/context` | — | `ProjectContextList` |
 | GET | `/repos/:repoId/context/file?path=<repo-relative path>` | — | `ContextDocContent` |
 | PUT | `/repos/:repoId/context/file` | `{ path: string, content: string }` | `ContextDoc` |
+| POST | `/repos/:repoId/context/reindex` | — | `ProjectContextList` (AC-40) |
 | GET | `/agents/:id/context` | — | `AgentContextAttachments` |
 | PUT | `/agents/:id/context` | `{ paths: string[] }` | `AgentContextAttachments` |
 | GET | `/skills/:id/context` | — | `ContextAttachments` |
@@ -638,11 +663,14 @@ Errors:
   `context/file` path (GET or PUT) that is not a listed document;
 - 400 for an invalid path list (AC-15) or an invalid save path or content
   (AC-33, AC-34);
-- 413 for a save over the write cap (NFR-8).
+- 413 for a save over the write cap (NFR-8);
+- 409 for a reindex of a repository with no finished clone, 502 when its sync
+  with GitHub fails (AC-41).
 
 The new `ProjectContextList` / `ContextDoc` contracts replace the starter
-`SpecFile` contract and the starter `useContextFiles` hook shape; the starter
-`POST /repos/:id/context/reindex` hook and `IndexStatus` stay unused (D11).
+`SpecFile` contract and the starter `useContextFiles` hook shape. The starter
+`POST /repos/:id/context/reindex` hook answers with `ProjectContextList`, not
+the starter `IndexStatus`, which stays unused (D11, D13).
 
 Attachment lists are not part of `agent_versions` or `skill_versions`
 (AC-30).
@@ -774,6 +802,14 @@ the design reconciliation.
   as totals on the page, the agent tab (including inherited documents), the
   skill tab and the preview drawer (AC-6, AC-10, AC-11, AC-14, AC-39).
 - D12. Write cap for a saved document: 200 KB (NFR-8).
+- D13 (2026-12-12, mentor review of the homework; amends D11). The page gets
+  Reindex and Download next to Refresh. Refresh re-reads the local clone and
+  keeps local edits; Reindex brings new files from GitHub and replaces local
+  edits, hence the dialog. The route runs the sync inside the request instead
+  of queueing `POST /repos/:id/resync`: that job swallows a failed sync and
+  ends as `done`, so the page could not tell a failure from "nothing new".
+  There is still no chunking or index of documents. The design has Upload in
+  the toolbar; the mentor asked for Download, and upload stays out (AC-29).
 
 ### Design deviations (accepted)
 Where the spec differs from the design on purpose; the spec wins.
@@ -788,7 +824,7 @@ Where the spec differs from the design on purpose; the spec wins.
   documents with a breakdown (AC-14), and the skill tab has a total (AC-11).
 - "Re-index" on the page and the tab empty state
   (`screen_tour_context.jsx:114`, `context_docs.jsx:101`) — Refresh, since
-  nothing is indexed (D11).
+  nothing is indexed (D11). Since D13 the page has both.
 - Page list with file names only, no filter, kind or tokens, under a
   `.devdigest/specs/` header (`screen_tour_context.jsx:111`, `:116-118`) — a
   filter, per-row kind and tokens, and the configured globs (AC-6, D6).
