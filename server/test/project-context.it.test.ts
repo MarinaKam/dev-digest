@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,7 @@ import { seed } from '../src/db/seed.js';
 import * as t from '../src/db/schema.js';
 import { MockEmbedder, MockGitClient, MockLLMProvider, MockSecretsProvider } from '../src/adapters/mocks.js';
 import { ProjectContextService } from '../src/modules/project-context/service.js';
+import { REFRESH_JOB_KIND } from '../src/modules/_shared/job-kinds.js';
 
 const hasDocker = await dockerAvailable();
 const d = hasDocker ? describe : describe.skip;
@@ -402,6 +403,127 @@ d('project context', () => {
       expect(records).toHaveLength(1);
       expect(records[0]?.record).toEqual({ repo_id: repo.id, path: 'docs/a.md', size_bytes: content.length });
       expect(JSON.stringify(records)).not.toContain(content);
+    });
+  });
+
+  describe('reindex (AC-40, AC-41)', () => {
+    /** A git double whose sync runs a hook first, so a test can change the clone like a real fetch does. */
+    class HookGit extends MockGitClient {
+      /** Syncs that have begun, counted before the hook runs (`syncs` is filled after it). */
+      started = 0;
+      hook: (repo: { owner: string; name: string }) => Promise<void> = async () => {};
+      override async sync(repo: { owner: string; name: string }, branch: string) {
+        this.started++;
+        await this.hook(repo);
+        return super.sync(repo, branch);
+      }
+    }
+    let rgit: HookGit;
+    let rapp: Awaited<ReturnType<typeof buildApp>>;
+    const post = (repoId: string) => rapp.inject({ method: 'POST', url: `/repos/${repoId}/context/reindex` });
+    const refreshJobs = async (repoId: string) =>
+      (await pg.handle.db.select().from(t.jobs).where(eq(t.jobs.kind, REFRESH_JOB_KIND))).filter(
+        (j) => (j.payload as { repoId?: string }).repoId === repoId,
+      );
+
+    beforeAll(async () => {
+      rgit = new HookGit();
+      rapp = await buildApp({
+        config: loadConfig({ ...process.env, NODE_ENV: 'test' } as NodeJS.ProcessEnv),
+        db: pg.handle.db,
+        overrides: {
+          embedder: new MockEmbedder(),
+          git: rgit,
+          secrets: new MockSecretsProvider({ OPENROUTER_API_KEY: 'test-key' }),
+          llm: { openrouter: llm, openai: llm },
+        },
+      });
+      // The real refresh handler would index the temp clone; only the enqueue is under test.
+      rapp.container.jobs.register(REFRESH_JOB_KIND, async () => {});
+    });
+    afterAll(async () => {
+      await rapp?.close();
+    });
+    beforeEach(() => {
+      rgit.hook = async () => {};
+      rgit.syncs.length = 0;
+      rgit.started = 0;
+    });
+
+    it('lists a document that only exists after the sync, replaces a local edit, enqueues one refresh', async () => {
+      const repo = await newRepo({ 'docs/a.md': 'from GitHub\n' }, { job: 'done' });
+      await writeFile(join(repo.clone, 'docs/a.md'), 'local edit\n');
+      rgit.hook = async () => {
+        await writeFile(join(repo.clone, 'docs/a.md'), 'from GitHub\n');
+        await mkdir(join(repo.clone, 'specs'), { recursive: true });
+        await writeFile(join(repo.clone, 'specs/new.md'), '# New\n');
+      };
+      const callsBefore = llm.calls.length;
+      const res = await post(repo.id);
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as ProjectContextList;
+      expect(body.state).toBe('ok');
+      expect(body.docs.map((x) => x.path)).toEqual(['docs/a.md', 'specs/new.md']);
+      expect(await readFile(join(repo.clone, 'docs/a.md'), 'utf8')).toBe('from GitHub\n');
+      expect(rgit.syncs).toHaveLength(1);
+      expect(rgit.syncs[0]?.branch).toBe('main');
+      expect(await refreshJobs(repo.id)).toHaveLength(1);
+      expect(llm.calls.length).toBe(callsBefore);
+    });
+
+    it('answers 409 without a finished clone and starts no sync', async () => {
+      const noPath = await newRepo({}, { clone: false });
+      const running = await newRepo({ 'docs/a.md': 'x' }, { job: 'running' });
+      for (const repo of [noPath, running]) {
+        const res = await post(repo.id);
+        expect(res.statusCode).toBe(409);
+        expect(await refreshJobs(repo.id)).toHaveLength(0);
+      }
+      expect(rgit.started).toBe(0);
+    });
+
+    it('answers 404 for a repository of another workspace and starts no sync', async () => {
+      const [other] = await pg.handle.db.insert(t.workspaces).values({ name: 'other' } as typeof t.workspaces.$inferInsert).returning();
+      if (!other) throw new Error('workspace not inserted');
+      const [foreign] = await pg.handle.db
+        .insert(t.repos)
+        .values({ workspaceId: other.id, owner: 'x', name: 'foreign', fullName: 'x/foreign', clonePath: outside })
+        .returning({ id: t.repos.id });
+      if (!foreign) throw new Error('repo not inserted');
+      const res = await post(foreign.id);
+      expect(res.statusCode).toBe(404);
+      expect(rgit.started).toBe(0);
+    });
+
+    it('answers 502 on a failed sync, leaks no credential and enqueues no refresh', async () => {
+      const repo = await newRepo({ 'docs/a.md': 'x' }, { job: 'done' });
+      const token = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+      rgit.hook = async () => {
+        throw new Error(`fetch failed: https://x-access-token:${token}@github.com/acme/r.git`);
+      };
+      const res = await post(repo.id);
+      expect(res.statusCode).toBe(502);
+      expect(res.body).not.toContain(token);
+      expect(await refreshJobs(repo.id)).toHaveLength(0);
+    });
+
+    it('joins a running sync: two concurrent requests start one sync', async () => {
+      const repo = await newRepo({ 'docs/a.md': 'x' }, { job: 'done' });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      rgit.hook = () => gate;
+      const first = post(repo.id);
+      const second = post(repo.id);
+      await vi.waitFor(() => expect(rgit.started).toBe(1));
+      await new Promise((r) => setTimeout(r, 50));
+      release();
+      const [a, b] = await Promise.all([first, second]);
+      expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+      expect(rgit.started).toBe(1);
+      expect(rgit.syncs).toHaveLength(1);
+      expect(await refreshJobs(repo.id)).toHaveLength(1);
     });
   });
 

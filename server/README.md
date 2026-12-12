@@ -80,7 +80,7 @@ flowchart TB
   subgraph Agents["Agents & skills"]
     agents["agents<br/>/agents · /agents/:id · /agents/:id/skills<br/>/agents/:id/context (GET, PUT)"]
     skills["skills<br/>/skills · /skills/:id · /skills/:id/versions<br/>/skills/import/preview (1.5 MiB body limit)<br/>/skills/import/url/preview<br/>/skills/:id/context (GET, PUT)"]
-    projectContext["project-context<br/>/repos/:id/context · /repos/:id/context/file (GET, PUT)"]
+    projectContext["project-context<br/>/repos/:id/context · /repos/:id/context/file (GET, PUT)<br/>/repos/:id/context/reindex (POST)"]
     conventions["conventions<br/>/repos/:id/conventions · /extract<br/>/repos/:id/conventions/:conventionId · /skill"]
   end
   subgraph Intel["Repo intelligence"]
@@ -96,7 +96,7 @@ flowchart TB
 
 Route notes:
 
-- Project Context (seven routes: `GET /repos/:id/context`,
+- Project Context (eight routes: `GET /repos/:id/context`, `POST /repos/:id/context/reindex`,
   `GET` and `PUT /repos/:id/context/file`, `GET` and `PUT /agents/:id/context`,
   `GET` and `PUT /skills/:id/context`). The list answers `{ state, globs, docs,
   limited, total_tokens }`; `state: "clone_missing"` (empty list) while the
@@ -105,7 +105,12 @@ Route notes:
   listed document: unsafe or non-matching path `400`, not listed `404`. `PUT`
   rewrites the file in the clone's working tree only (no git, no job, no
   model): text with a NUL `400`, over 204,800 bytes `413`. No route creates,
-  renames or deletes a document. A save logs `repo_id`, `path`, `size_bytes`,
+  renames or deletes a document. `POST /repos/:id/context/reindex` runs
+  `git.sync` (fetch + `reset --hard origin/<default branch>`, so local edits
+  are replaced) inside the request, under a 60 s timeout, queues one
+  `repo-intel-refresh` job (best effort) and answers the new list; no clone
+  `409`, failed or timed-out sync `502` (message redacted), a second request
+  for the same repo joins the running sync; rate limit 10 per minute. A save logs `repo_id`, `path`, `size_bytes`,
   never the text.
 
 - `GET /repos/:id/pulls` syncs the list from GitHub, then answers the stored
