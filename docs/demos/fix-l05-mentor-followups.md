@@ -10,14 +10,13 @@ Setup: stack running (`./scripts/dev.sh`) on this branch, 1440x900, dark theme.
 
 ## Video 1 — L05: a brief for a cold pull request, the context behind it, and a tour of the repo
 
-**Status:** ⏳ not recorded
+**Status:** ✅ recorded 2026-12-12 · [l05-features.mp4](../../demo/fix-l05-mentor-followups/l05-features.mp4) · 64 s
 
 **Preconditions:**
 - `MarinaKam/dev-digest` is imported with a full index (734 files); PR #34 has a finished review and no
   stored brief. A key for the `risk_brief` model is set in Settings.
 - `MarinaKam/image-parser-lab` is imported, its clone lists 5 documents, and no document has a local edit.
-- The user adds one markdown file under `docs/` to the default branch of `image-parser-lab` on GitHub after
-  the clone was last synced, so Reindex has a new file to bring.
+- `General Reviewer` has documents of that repository attached.
 - An Onboarding Tour is stored for `dev-digest`.
 
 **Changes data:** scene 1 makes one paid model call and stores one brief for `dev-digest` PR #34; scene 4
@@ -46,38 +45,39 @@ syncs the `image-parser-lab` clone with GitHub (`reset --hard`) and refreshes it
 2. Reload the **Overview** tab.
    Caption: After a reload the brief comes from the cache, with no new call
 
-### Scene 3 — The process documents in the homework PR
+### Scene 3 — The process documents of the homework
 
-1. Open `https://github.com/MarinaKam/dev-digest/pull/35/files`, show `specs/2026-12-06-pr-brief.md` and
-   `docs/plans/pr-brief.md`.
-   Caption: The spec and the plan were written by agents, before the code
-2. Open the plan-verifier comment of that pull request.
-   Caption: plan-verifier: no open requirements
+1. Open `specs/2026-12-06-pr-brief.md` on GitHub.
+   Caption: The spec was written by spec-creator, before the code
+2. Open `docs/plans/pr-brief.md` on GitHub.
+   Caption: The plan by implementation-planner, reviewed by a model of another family
+3. Open the plan-verifier comment of pull request #35.
+   Caption: plan-verifier report: no open requirements
 
-### Scene 4 — Project Context: Reindex and Download
+### Scene 4 — Project Context: Download and Reindex
 
 1. Open **Project Context** of `image-parser-lab`.
    Caption: Project Context: the documents reviewers can be given
-2. Hover the footer with the document count.
-   Caption: Five documents in the local clone
-3. Click **Reindex**. The dialog opens.
-   Caption: Reindex warns first: edits made in DevDigest are replaced
-4. Click **Reindex from GitHub** **(changes data)**.
-   Caption: The server syncs the clone with GitHub
-5. *(off camera)* Wait until the new document is in the list.
-6. Select the new document.
-   Caption: The new file is here, with no restart
-7. Hover **Download**.
+2. Type `INVAR` into the filter, then clear it.
+   Caption: Filter by path, read or edit a document
+3. Hover **Download**.
    Caption: Download saves the open document as markdown
-8. Open an agent's **Context** tab.
+4. Click **Reindex**. The dialog opens.
+   Caption: Reindex warns first: edits made in DevDigest are replaced
+5. Click **Reindex from GitHub** **(changes data)** and wait until the list is fresh.
+   Caption: The server synced the clone with GitHub; the list is fresh, no restart
+6. Open the **Context** tab of `General Reviewer`.
    Caption: Attached documents go into every run of this agent, in this order
 
 ### Scene 5 — Onboarding Tour
 
 1. Open **Onboarding Tour** of `dev-digest`.
    Caption: Onboarding Tour: five sections over facts from the index
-2. Scroll to **Critical paths**, then to **Guided reading path**.
-   Caption: What matters most, and what to read first
+2. Scroll to **Critical paths**.
+   Caption: Critical paths: what matters most, ranked by the import graph
+3. Scroll to **Guided reading path**.
+   Caption: Guided reading path: what to open first in an unfamiliar repository
 
-**Not filmed:** the stale marker after a new commit, a failed sync (502) and the click on Download itself
-(the browser's file dialog is outside the page); all three are covered by tests.
+**Not filmed:** a new file arriving with Reindex (the clone already matched GitHub; the integration test
+covers it), the stale marker after a new commit, a failed sync (502) and the download itself (checked by
+hand: the saved file is identical to the document).
