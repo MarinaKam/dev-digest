@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -514,16 +515,61 @@ d('project context', () => {
         release = resolve;
       });
       rgit.hook = () => gate;
-      const first = post(repo.id);
-      const second = post(repo.id);
-      await vi.waitFor(() => expect(rgit.started).toBe(1));
-      await new Promise((r) => setTimeout(r, 50));
-      release();
-      const [a, b] = await Promise.all([first, second]);
-      expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+      // Each request reads the clone state once, before it reaches the join. A resolved read
+      // is the observable fact that a request has passed its repo and clone checks.
+      const latestByRepo = rapp.container.jobsRepo.latestByRepo.bind(rapp.container.jobsRepo);
+      let passedCloneCheck = 0;
+      const spy = vi.spyOn(rapp.container.jobsRepo, 'latestByRepo').mockImplementation(async (...args) => {
+        const rows = await latestByRepo(...args);
+        passedCloneCheck++;
+        return rows;
+      });
+      try {
+        const first = post(repo.id);
+        const second = post(repo.id);
+        await vi.waitFor(() => expect(rgit.started).toBe(1));
+        await vi.waitFor(() => expect(passedCloneCheck).toBe(2));
+        // vi.waitFor polls on a timer, so the second request's continuation (the join) has run too.
+        expect(rgit.started).toBe(1);
+        release();
+        const [a, b] = await Promise.all([first, second]);
+        expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+      } finally {
+        release();
+        spy.mockRestore();
+      }
       expect(rgit.started).toBe(1);
       expect(rgit.syncs).toHaveLength(1);
       expect(await refreshJobs(repo.id)).toHaveLength(1);
+    });
+
+    it('the 11th reindex POST in a minute answers 429; the first ten do not', async () => {
+      // The global rate-limit plugin is off under NODE_ENV=test: a second app with it on.
+      const limited = await buildApp({
+        config: {
+          ...loadConfig({ ...process.env, NODE_ENV: 'test' } as NodeJS.ProcessEnv),
+          nodeEnv: 'development',
+          logLevel: 'silent',
+        },
+        db: pg.handle.db,
+        overrides: {
+          embedder: new MockEmbedder(),
+          git: rgit,
+          secrets: new MockSecretsProvider({ OPENROUTER_API_KEY: 'test-key' }),
+          llm: { openrouter: llm, openai: llm },
+        },
+      });
+      try {
+        // An unknown repo id: the first ten answer 404 and start no sync.
+        const url = `/repos/${randomUUID()}/context/reindex`;
+        const codes: number[] = [];
+        for (let i = 0; i < 11; i++) codes.push((await limited.inject({ method: 'POST', url })).statusCode);
+        expect(codes.slice(0, 10)).toEqual(Array(10).fill(404));
+        expect(codes[10]).toBe(429);
+        expect(rgit.started).toBe(0);
+      } finally {
+        await limited.close();
+      }
     });
   });
 
