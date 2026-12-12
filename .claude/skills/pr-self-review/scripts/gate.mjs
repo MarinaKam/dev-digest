@@ -335,12 +335,26 @@ function runRecord(root, args) {
 
 /** The demo evidence a branch needs before it goes out: see evaluateDemo. */
 function demoState(root, scope) {
-  const requiredFor = loadConfig(root).demo?.requiredFor ?? [];
+  const demo = loadConfig(root).demo ?? {};
+  const requiredFor = demo.requiredFor ?? [];
   const scenario = scenarioPath(scope.branch);
   if (requiredFor.length === 0 || !scenario) return { allow: true };
-  const file = join(root, scenario);
-  const videos = existsSync(file) ? demoVideos(readFileSync(file, 'utf8')) : null;
-  return evaluateDemo({ paths: scope.files.map((f) => f.path), requiredFor, scenario, videos });
+  // The scenario is not in the fingerprint, so only the copy in the HEAD commit counts.
+  const committed = committedOmit(root, 'HEAD', scenario) ? tryGit(root, ['show', `HEAD:${scenario}`]) : null;
+  const onDisk = worktreeOmit(root, scenario) ? readFileSync(join(root, scenario), 'utf8') : null;
+  const hint =
+    onDisk !== null && onDisk !== committed
+      ? ` ${scenario} exists on disk, but its committed copy ${committed === null ? 'is missing' : 'differs'}: commit it.`
+      : '';
+  const videos = committed === null ? null : demoVideos(committed);
+  return evaluateDemo({
+    paths: scope.files.map((f) => f.path),
+    requiredFor,
+    exceptFor: demo.exceptFor ?? [],
+    scenario,
+    videos,
+    hint,
+  });
 }
 
 function gateState(root) {

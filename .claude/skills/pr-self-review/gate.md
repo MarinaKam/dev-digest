@@ -156,7 +156,10 @@ counts it as part of the change.
   It is left out only when the project config has a non-empty `demo.requiredFor`,
   the branch is not a detached HEAD, and the scenario is a regular file (a
   symbolic link is hashed like any other file). Another branch's scenario and
-  every other `.md` file stay in the fingerprint.
+  every other `.md` file stay in the fingerprint. Because the scenario is not in
+  the fingerprint, the video check reads it from the HEAD commit: an uncommitted
+  copy does not count. A path matching `demo.exceptFor` (test files) does not
+  trigger the video rule, but is still reviewed and fingerprinted.
 
 ## Reviewing again after a change
 

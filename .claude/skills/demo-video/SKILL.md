@@ -150,8 +150,8 @@ Skip this section when the scenario file exists and the user asked to record it.
 
 Recording is part of the work, not a step after it: the pr-self-review gate refuses
 `git push` and `gh pr create` for a branch that changes a path in `demo.requiredFor` of
-`.claude/pr-self-review.config.json` (`client/src/**`) until `docs/demos/<scenario>.md`
-exists and every `## Video N` in it is `✅ recorded`. So the order is: feature done and
+`.claude/pr-self-review.config.json` (`client/src/**`, except test files listed in `demo.exceptFor`)
+until `docs/demos/<scenario>.md` exists in the HEAD commit (commit it) and every `## Video N` in it is `✅ recorded`. So the order is: feature done and
 checked (section 0) → this skill end to end (sections 2 to 5, screenshots included) → the user
 looks at the mp4 and the sheet → commit the scenario → push and `gh pr create`. The status
 line does not make the verdict stale: the gate leaves this branch's scenario out of its

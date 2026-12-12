@@ -470,8 +470,70 @@ test('a scenario that is a symbolic link is not exempt', (t) => {
   symlinkSync('../real-1.md', join(repo, 'docs/demos/feat-x.md'));
   commit(repo, 'link scenario');
   const before = scope(repo, 'head').fingerprint;
+  const beforeWorktree = scope(repo, 'worktree').fingerprint;
   rmSync(join(repo, 'docs/demos/feat-x.md'));
   symlinkSync('../real-2.md', join(repo, 'docs/demos/feat-x.md'));
+  assert.notEqual(scope(repo, 'worktree').fingerprint, beforeWorktree);
   commit(repo, 'retarget link');
   assert.notEqual(scope(repo, 'head').fingerprint, before);
+});
+
+test('an untracked recorded scenario does not open the gate until it is committed', (t) => {
+  const repo = makeRepo(t);
+  write(repo, '.claude/pr-self-review.config.json', JSON.stringify(DEMO_CONFIG));
+  write(repo, 'web/src/view.tsx', 'export const view = 1;\n');
+  commit(repo, 'ui');
+  write(repo, 'docs/demos/feat-x.md', RECORDED);
+  assert.equal(record(repo, passingReview(repo, 'worktree')).status, 0);
+  const closed = check(repo);
+  assert.equal(closed.status, 1);
+  assert.match(closed.stdout, /does not exist/);
+  assert.match(closed.stdout, /exists on disk, but its committed copy is missing: commit it/);
+  commit(repo, 'scenario');
+  assert.match(check(repo).stdout, /^OPEN/);
+});
+
+test('a scenario committed as "not recorded" but recorded only on disk keeps the gate closed', (t) => {
+  const repo = makeDemoRepo(t);
+  write(repo, 'docs/demos/feat-x.md', RECORDED);
+  const closed = check(repo);
+  assert.equal(closed.status, 1);
+  assert.match(closed.stdout, /Video 1 \(⏳ not recorded\)/);
+  assert.match(closed.stdout, /its committed copy differs: commit it/);
+});
+
+/** A branch that changes `paths` (and nothing else), reviewed, with no scenario at all. */
+function makeTouchRepo(t, paths, config = DEMO_CONFIG) {
+  const repo = makeRepo(t);
+  write(repo, '.claude/pr-self-review.config.json', JSON.stringify(config));
+  for (const path of paths) write(repo, path, 'export const v = 1;\n');
+  commit(repo, 'touch');
+  assert.equal(record(repo, passingReview(repo)).status, 0);
+  return repo;
+}
+
+const EXCEPT_CONFIG = {
+  ...CONFIG,
+  demo: { requiredFor: ['web/src/**'], exceptFor: ['**/*.test.ts', '**/*.test.tsx', 'web/src/test/**'] },
+};
+
+test('a change that touches only test files needs no video', (t) => {
+  assert.match(check(makeTouchRepo(t, ['web/src/View.test.tsx'], EXCEPT_CONFIG)).stdout, /^OPEN/);
+  assert.match(check(makeTouchRepo(t, ['web/src/test/fixture.ts'], EXCEPT_CONFIG)).stdout, /^OPEN/);
+});
+
+test('a test file next to a component, or a name that only looks like a test, needs a video', (t) => {
+  for (const paths of [
+    ['web/src/View.test.tsx', 'web/src/View.tsx'],
+    ['web/src/app/latest.ts'],
+    ['web/src/contest.tsx'],
+  ]) {
+    const result = check(makeTouchRepo(t, paths, EXCEPT_CONFIG));
+    assert.equal(result.status, 1, paths.join());
+    assert.match(result.stdout, /does not exist/);
+  }
+});
+
+test('without exceptFor a test file under requiredFor still needs a video', (t) => {
+  assert.equal(check(makeTouchRepo(t, ['web/src/View.test.tsx'])).status, 1);
 });

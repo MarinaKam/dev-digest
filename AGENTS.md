@@ -89,8 +89,9 @@ app by the main session after `pr-self-review` passes and before any video.
   `gh pr merge` until that verdict is a pass. One critical finding blocks. A
   change that touches only `*.md` files passes without a review.
 - The same hook blocks a branch that changes `client/src/**` (`demo.requiredFor` in
-  `.claude/pr-self-review.config.json`) until its `docs/demos/<branch>.md` has every video
-  recorded. Record it with the `demo-video` skill at step 5 of the order above:
+  `.claude/pr-self-review.config.json`) until its `docs/demos/<branch>.md`, as committed in
+  HEAD, has every video recorded. A change that touches only test files (`demo.exceptFor`)
+  needs no video. Record it with the `demo-video` skill at step 5 of the order above:
   the video and the screenshots are the evidence the user checks with the diff.
 - The PR description includes the "Cost of this PR" section. After the user starts the
   DevDigest review of the PR,
