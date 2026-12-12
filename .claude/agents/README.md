@@ -45,7 +45,7 @@ you / main session — researcher (sonnet) and brainstorm (opus) answer question
         │    └─ plan-verifier (sonnet)          — traceability matrix against the plan
         ├─ fix loop: implementer per owning task → checks → re-review of the changed files only
         │    at most max-fix rounds (default 3), stops early without progress, then the user decides
-        └─ report → doc-writer if needed → pr-self-review and fixes → UI check → user's diff review → demo video → pr-self-review again → push
+        └─ report → doc-writer if needed → pr-self-review and fixes → UI check → user's diff review → demo video → push
 ```
 
 The pipeline follows Claude Code's recommended **Explore → Plan → Implement**

@@ -204,12 +204,22 @@ export function mirrorCounterpart(path, mirrors) {
   return null;
 }
 
-/** One hash for a set of changed files: path -> content hash (or a deletion marker). */
-export function fingerprintOf(contentByPath) {
+/**
+ * One hash for a set of changed files: path -> content hash (or a deletion marker).
+ * `omit` names one path that is left out (the demo scenario: recording a video rewrites it).
+ */
+export function fingerprintOf(contentByPath, omit = null) {
   const lines = [...contentByPath.entries()]
+    .filter(([path]) => path !== omit)
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .map(([path, content]) => `${path}\u0000${content}`);
   return createHash('sha256').update(lines.join('\n')).digest('hex');
+}
+
+/** The demo scenario of a branch: `docs/demos/<branch, "/" as "-">.md`; null without a real branch. */
+export function scenarioPath(branch) {
+  if (!branch || branch === 'HEAD') return null;
+  return `docs/demos/${branch.replaceAll('/', '-')}.md`;
 }
 
 /** A finding is suppressed only by a reason in words. */
@@ -364,18 +374,20 @@ export function demoVideos(markdown) {
  * Whether the branch carries its demo evidence. A branch that changes a path matched by
  * `demo.requiredFor` of the project config needs its scenario (`docs/demos/<branch>.md`,
  * written by the demo-video skill) with at least one video, every one recorded.
- * `videos` is the parsed status list of the scenario, or null when the file is missing.
+ * A path that also matches `demo.exceptFor` (test files) does not count. `videos` is the parsed
+ * status list of the scenario as committed in HEAD, or null when it is missing there; `hint`
+ * is added to a closed reason.
  */
-export function evaluateDemo({ paths, requiredFor, scenario, videos }) {
-  const touched = (paths ?? []).find((path) => matchesAny(path, requiredFor));
+export function evaluateDemo({ paths, requiredFor, exceptFor = [], scenario, videos, hint = '' }) {
+  const touched = (paths ?? []).find((path) => matchesAny(path, requiredFor) && !matchesAny(path, exceptFor));
   if (!touched) return { allow: true, reason: 'no change that needs a demo video' };
   const why = `It changes ${touched}, so it needs a recorded demo (demo-video skill).`;
-  if (!videos) return { allow: false, reason: `${why} The scenario ${scenario} does not exist.` };
-  if (videos.length === 0) return { allow: false, reason: `${why} ${scenario} has no "## Video N" section.` };
+  if (!videos) return { allow: false, reason: `${why} The scenario ${scenario} does not exist.${hint}` };
+  if (videos.length === 0) return { allow: false, reason: `${why} ${scenario} has no "## Video N" section.${hint}` };
   const open = videos.filter((video) => !video.status.startsWith('✅ recorded'));
   if (open.length > 0) {
     const list = open.map((video) => `Video ${video.n} (${video.status || 'no status'})`).join(', ');
-    return { allow: false, reason: `${why} Not recorded in ${scenario}: ${list}.` };
+    return { allow: false, reason: `${why} Not recorded in ${scenario}: ${list}.${hint}` };
   }
   return { allow: true, reason: `demo recorded in ${scenario}` };
 }

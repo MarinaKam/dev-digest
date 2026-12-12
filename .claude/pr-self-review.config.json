@@ -11,5 +11,8 @@
     "client/src/vendor/shared/**"
   ],
   "mirrors": [["server/src/vendor/shared", "client/src/vendor/shared"]],
-  "demo": { "requiredFor": ["client/src/**"] }
+  "demo": {
+    "requiredFor": ["client/src/**"],
+    "exceptFor": ["**/*.test.ts", "**/*.test.tsx", "client/src/test/**", "**/test-utils.tsx"]
+  }
 }

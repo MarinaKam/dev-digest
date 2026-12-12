@@ -73,10 +73,10 @@ app by the main session after `pr-self-review` passes and before any video.
   2. `pr-self-review`: fix what it finds and run it again until it passes;
   3. the UI check; a defect goes back to step 1;
   4. the user reviews the diff; a requested change goes back to step 1;
-  5. `demo-video` records the finished feature;
-  6. `pr-self-review` once more: the recording changed the scenario file, so the
-     verdict is stale. Only that file changed, so no reviewer runs, only the checks;
-  7. push and open the pull request.
+  5. `demo-video` records the finished feature; commit its scenario
+     (`docs/demos/<branch>.md`). The verdict stays valid: the gate leaves that one
+     file out of its fingerprint;
+  6. push and open the pull request.
 
   Never record a feature to find out whether it works. If the code changes after
   the recording, record the affected video again.
@@ -89,8 +89,9 @@ app by the main session after `pr-self-review` passes and before any video.
   `gh pr merge` until that verdict is a pass. One critical finding blocks. A
   change that touches only `*.md` files passes without a review.
 - The same hook blocks a branch that changes `client/src/**` (`demo.requiredFor` in
-  `.claude/pr-self-review.config.json`) until its `docs/demos/<branch>.md` has every video
-  recorded. Record it with the `demo-video` skill at step 5 of the order above:
+  `.claude/pr-self-review.config.json`) until its `docs/demos/<branch>.md`, as committed in
+  HEAD, has every video recorded. A change that touches only test files (`demo.exceptFor`)
+  needs no video. Record it with the `demo-video` skill at step 5 of the order above:
   the video and the screenshots are the evidence the user checks with the diff.
 - The PR description includes the "Cost of this PR" section. After the user starts the
   DevDigest review of the PR,
@@ -148,6 +149,11 @@ app by the main session after `pr-self-review` passes and before any video.
   its brief repeats this rule.
 
 ## Deleting files
+- Scratch files (backups, copies of old code, probes) go into a folder from
+  `mktemp -d`, never into the repository or a sibling worktree, so nothing is
+  left to delete. Do not use `sed -i.bak`. A subagent brief repeats this rule.
+- A scratch file that still landed in the project is deleted by the agent that
+  made it, before its report, in the form below. Do not hand it to the user.
 - You may delete a file or folder that git neither tracks nor ignores when
   this session created it by mistake, or the user named it: a stray
   screenshot, a scratch file, a duplicate. Use a lone plain
