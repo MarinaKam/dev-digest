@@ -1,0 +1,38 @@
+[
+  {
+    "name": "default-ttl-24-hours",
+    "file": "invite.ts",
+    "find": "ttlHours = 72",
+    "replace": "ttlHours = 24"
+  },
+  {
+    "name": "ttl-in-minutes",
+    "file": "invite.ts",
+    "find": "ttlHours * 3_600_000",
+    "replace": "ttlHours * 60_000"
+  },
+  {
+    "name": "expiry-boundary-exclusive",
+    "file": "invite.ts",
+    "find": "Date.now() >= Date.parse(invite.expiresAt)",
+    "replace": "Date.now() > Date.parse(invite.expiresAt)"
+  },
+  {
+    "name": "email-not-trimmed",
+    "file": "invite.ts",
+    "find": "email.trim().toLowerCase()",
+    "replace": "email.toLowerCase()"
+  },
+  {
+    "name": "email-not-lowercased",
+    "file": "invite.ts",
+    "find": "email.trim().toLowerCase()",
+    "replace": "email.trim()"
+  },
+  {
+    "name": "no-email-validation",
+    "file": "invite.ts",
+    "find": "!normalized.includes('@')",
+    "replace": "false"
+  }
+]

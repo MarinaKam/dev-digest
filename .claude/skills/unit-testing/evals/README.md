@@ -12,10 +12,10 @@ this repo.
 ```
 evals/
 ├── README.md
-├── harness.py                  # prepare / timing / grade / selftest / add-case / dismiss, shared by every case
+├── harness.py                  # prepare / timing / grade / mutate / selftest / add-case / dismiss, shared by every case
 ├── capture_hook.py             # keeps a new test that breaks a common rule although the skill was loaded
 ├── test_capture_hook.py        # tests of the hook: python3 -B test_capture_hook.py
-├── test_harness.py             # tests of selftest and add-case: python3 -B test_harness.py
+├── test_harness.py             # tests of selftest, mutate and add-case: python3 -B test_harness.py
 ├── _samples/<check-id>.ts      # good and bad examples of every regex check, for `selftest`
 ├── _common/                    # graders that add-case copies into a new case; the hook uses them too
 ├── vitest.config.mjs           # resolves vitest, zod and @devdigest/shared from server/
@@ -24,6 +24,7 @@ evals/
     ├── case.yaml               # name + what a good result looks like
     ├── place-files.sh          # copies files/ into the run dir (used by `claude plugin eval`)
     ├── files/                  # the source under test, no hint comments
+    ├── mutants.json            # deliberate bugs in files/, for `harness.py mutate`
     ├── graders/NN-<check-id>.md  # one assertion per file
     └── failure/                # real failures only: the wrong answer and note.md
 ```
@@ -33,8 +34,8 @@ Results live outside the skill, in `.claude/skills/unit-testing-workspace/` (git
 ```
 unit-testing-workspace/iteration-N/<case-name>/
 ├── eval_metadata.json
-├── with_skill/{outputs/, grading.json, timing.json}
-└── without_skill/{outputs/, grading.json, timing.json}
+├── with_skill/{outputs/, grading.json, timing.json, mutation.json}
+└── without_skill/{outputs/, grading.json, timing.json, mutation.json}
 ```
 
 With `--runs` above 1, each configuration holds `run-1/`, `run-2/`, ... with the same contents.
@@ -132,6 +133,29 @@ Needs `pnpm install` in `server/`. Run from the repo root.
 
 One run per configuration shows only large differences. Use 5 to 10 before drawing a conclusion.
 
+## Do the tests catch bugs?
+
+The graders judge how a test looks. `mutate` asks the other question: would the saved tests fail if the source
+had a bug? It calls no model.
+
+```bash
+python3 .claude/skills/unit-testing/evals/harness.py mutate 3
+```
+
+For every run of the iteration it copies `outputs/` into `.task-runs/` (the originals are never touched, and the
+copy is removed afterwards), runs the tests once on the correct code, then once per mutant of the case's
+`mutants.json`. A mutant is one deliberate bug: `{"name", "file", "find", "replace"}`, where `find` is literal text
+that occurs exactly once in `files/<file>`.
+
+- **caught**: at least one test failed. A timeout also counts as caught and is marked `timeout`.
+- **survived**: every test passed. This is a missing test, not a style issue: the bug can ship.
+- **error**: the suite did not load or vitest gave no report. The command exits non-zero; a survivor does not.
+- A run whose tests already fail on the correct code is `skipped`; no mutant is tried.
+
+It prints one line per run (`<case>/<config>[/run-N]: caught 5/6, survived: <names>`), the totals per
+configuration, and writes `mutation.json` next to `grading.json`. It changes neither `grading.json` nor the pass
+rate. A mutant that survives in every run may be no real bug: check it before adding a test for it.
+
 ## Turn a real failure into a case
 
 Real failures are better cases than invented ones. The `eval-from-failure` skill describes the steps:
@@ -153,4 +177,6 @@ Real failures are better cases than invented ones. The `eval-from-failure` skill
 3. Write one statement per file in `graders/`. Copy a `type: regex` file when the answer can be read from the
    text, and set `path` to the exact test file name (globs do not work). Use `type: llm` otherwise. Keep the id
    `tests-pass` for the vitest run. A new regex check needs samples in `_samples/<check-id>.ts`.
-4. Add the case to the tables above.
+4. Write `mutants.json` with 4 to 6 realistic bugs in `files/` (boundary, default value, missing check, wrong
+   branch). `selftest` checks that every `find` occurs exactly once; run `mutate` on an iteration to see them work.
+5. Add the case to the tables above.

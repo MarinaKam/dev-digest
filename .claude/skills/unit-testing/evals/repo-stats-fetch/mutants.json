@@ -1,0 +1,32 @@
+[
+  {
+    "name": "failed-response-not-checked",
+    "file": "repo-stats.ts",
+    "find": "if (!response.ok) {",
+    "replace": "if (false) {"
+  },
+  {
+    "name": "closed-returns-open-count",
+    "file": "repo-stats.ts",
+    "find": "pull.state === 'closed'",
+    "replace": "pull.state === 'open'"
+  },
+  {
+    "name": "size-ignores-deletions",
+    "file": "repo-stats.ts",
+    "find": "pull.additions + pull.deletions",
+    "replace": "pull.additions"
+  },
+  {
+    "name": "repo-name-not-encoded",
+    "file": "repo-stats.ts",
+    "find": "${encodeURIComponent(repo)}",
+    "replace": "${repo}"
+  },
+  {
+    "name": "median-even-returns-upper-middle",
+    "file": "median.ts",
+    "find": "(sorted[middle - 1]! + sorted[middle]!) / 2",
+    "replace": "sorted[middle]!"
+  }
+]

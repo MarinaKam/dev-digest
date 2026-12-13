@@ -1,0 +1,32 @@
+[
+  {
+    "name": "whitespace-diff-not-blank",
+    "file": "summarize-diff.ts",
+    "find": "diff.trim() === ''",
+    "replace": "diff === ''"
+  },
+  {
+    "name": "files-not-deduplicated",
+    "file": "summarize-diff.ts",
+    "find": "[...new Set(result.data.files)].sort()",
+    "replace": "[...result.data.files].sort()"
+  },
+  {
+    "name": "files-not-sorted",
+    "file": "summarize-diff.ts",
+    "find": "[...new Set(result.data.files)].sort()",
+    "replace": "[...new Set(result.data.files)]"
+  },
+  {
+    "name": "title-lost",
+    "file": "summarize-diff.ts",
+    "find": "{ ...result.data, files:",
+    "replace": "{ ...result.data, title: '', files:"
+  },
+  {
+    "name": "diff-not-sent",
+    "file": "summarize-diff.ts",
+    "find": "{ role: 'user', content: diff }",
+    "replace": "{ role: 'user', content: '' }"
+  }
+]

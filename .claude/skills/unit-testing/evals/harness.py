@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Prepare, time and grade the unit-testing skill evals. See README.md for the workflow."""
 import argparse
+import contextlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+from collections import namedtuple
 from pathlib import Path
 
 EVALS = Path(__file__).resolve().parent
@@ -18,6 +21,7 @@ RUNS = REPO / ".task-runs"
 CAPTURES = WORKSPACE / "failures"
 VITEST = REPO / "server/node_modules/.bin/vitest"
 CONFIGS = ("with_skill", "without_skill")
+MUTANT_TIMEOUT_SECONDS = 120
 
 
 def body(path):
@@ -80,14 +84,35 @@ def samples(check):
     return list(zip(parts[0::3], parts[1::3], parts[2::3]))
 
 
-def tests_pass(outputs):
-    run = subprocess.run([str(VITEST), "run", "--reporter=json"], cwd=outputs, capture_output=True, text=True)
+# report: the parsed JSON report of vitest, or None when there is none (then `note` says why)
+VitestResult = namedtuple("VitestResult", "report returncode note")
+
+
+def run_vitest(outputs, timeout=None):
+    """Run the tests in `outputs` once. A timeout gives no report and the note "timeout"."""
     try:
-        report = json.loads(run.stdout[run.stdout.index("{"):])
+        run = subprocess.run([str(VITEST), "run", "--reporter=json"], cwd=outputs, capture_output=True,
+                             text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return VitestResult(None, None, "timeout")
+    try:
+        return VitestResult(json.loads(run.stdout[run.stdout.index("{"):]), run.returncode, "")
     except ValueError:
-        return False, f"vitest gave no report: {(run.stderr or run.stdout).strip()[-300:]}"
-    passed, total = report["numPassedTests"], report["numTotalTests"]
-    return run.returncode == 0 and total > 0, f"vitest: {passed} of {total} tests passed, exit code {run.returncode}"
+        return VitestResult(None, run.returncode, f"vitest gave no report: {(run.stderr or run.stdout).strip()[-300:]}")
+
+
+def suite_not_loaded(report):
+    """A suite that failed without running a single test: broken import or syntax."""
+    return report["numFailedTestSuites"] > 0 and any(
+        r["status"] == "failed" and not r["assertionResults"] for r in report["testResults"])
+
+
+def tests_pass(outputs):
+    result = run_vitest(outputs)
+    if result.report is None:
+        return False, result.note
+    passed, total = result.report["numPassedTests"], result.report["numTotalTests"]
+    return result.returncode == 0 and total > 0, f"vitest: {passed} of {total} tests passed, exit code {result.returncode}"
 
 
 # ---------- commands ----------
@@ -186,6 +211,7 @@ def add_case(args):
         with (SAMPLES / f"{args.check}.ts").open("a") as out:
             for kind, path in (("good", args.good), ("bad", args.failed)):
                 out.write(f"//// {kind}: {args.name}\n{path.read_text().strip()}\n\n")
+    write_json(case_dir / "mutants.json", [])
     (case_dir / "failure/note.md").write_text(args.note.strip() + "\n")
     (case_dir / "graders" / f"01-{args.check}.md").write_text(f"---\n{header}\n---\n\n{args.statement.strip()}\n")
     for n, path in enumerate(sorted((EVALS / "_common").glob("*.md")), 2):
@@ -206,7 +232,41 @@ def add_case(args):
     if args.capture:
         shutil.rmtree(CAPTURES / args.capture)
     how = "fails on the failed answer, as it must" if args.pattern else "needs a reader; not checked against the failed answer"
-    print(f"created {case_dir.relative_to(REPO)}\n{args.check}: {how}")
+    print(f"created {case_dir.relative_to(REPO)}\n{args.check}: {how}\n"
+          f"add mutants to {args.name}/mutants.json (README: Do the tests catch bugs?)")
+
+
+def mutants(case):
+    return read_json(EVALS / case / "mutants.json")
+
+
+def apply_mutant(directory, mutant):
+    """Write the broken file into `directory`; return the original bytes so the caller can restore them."""
+    path = directory / mutant["file"]
+    original = path.read_bytes()
+    path.write_text(original.decode().replace(mutant["find"], mutant["replace"], 1))
+    return original
+
+
+def mutant_problems(case):
+    where = f"{case}/mutants.json"
+    items = mutants(case)
+    if items is None:
+        return [f"{where} is missing"]
+    problems, names = [], set()
+    for item in items:
+        name = item["name"]
+        if name in names:
+            problems.append(f"{where}: {name}: name is not unique")
+        names.add(name)
+        source = EVALS / case / "files" / item["file"]
+        if not source.is_file():
+            problems.append(f"{where}: {name}: files/{item['file']} does not exist")
+        elif (count := source.read_text().count(item["find"])) != 1:
+            problems.append(f"{where}: {name}: find occurs {count} times in {item['file']}, it must occur once")
+        if item["replace"] == item["find"]:
+            problems.append(f"{where}: {name}: replace equals find")
+    return problems
 
 
 def selftest(_args):
@@ -228,6 +288,8 @@ def selftest(_args):
             if regex_passes(settings, code)[0] != (kind == "good"):
                 verdict = "fails on a good" if kind == "good" else "passes on a bad"
                 problems.append(f"{where}: {verdict} sample: {name}")
+    for case in sorted(p.parent.name for p in EVALS.glob("*/prompt.md")):
+        problems += mutant_problems(case)
     problems += [f"_samples/{p.name}: no check uses it" for p in sorted(SAMPLES.glob("*.ts")) if p.stem not in used]
     for failure in sorted(EVALS.glob("*/failure/*.test.ts*")):
         case = failure.parents[1].name
@@ -236,7 +298,7 @@ def selftest(_args):
             problems.append(f"{case}: no regex check fails on failure/{failure.name}")
     if problems:
         sys.exit("\n".join(problems) + f"\n{len(problems)} problems")
-    print(f"ok: {len(used)} regex checks, {count} verdicts on samples")
+    print(f"ok: {len(used)} regex checks, {count} verdicts on samples, mutants.json of every case")
 
 
 def timing(args):
@@ -274,6 +336,10 @@ def grade_run(run_dir, case):
     return ok, len(graded), len(results) - len(graded)
 
 
+def run_outputs(iteration):
+    return sorted(iteration.glob("*/*/outputs")) + sorted(iteration.glob("*/*/run-*/outputs"))
+
+
 def grade(args):
     iteration = WORKSPACE / f"iteration-{args.iteration}"
     if not iteration.exists():
@@ -283,13 +349,101 @@ def grade(args):
             (iteration / run["target"]).mkdir(parents=True, exist_ok=True)
             shutil.move(RUNS / run_id, iteration / run["target"] / "outputs")
     pending = 0
-    for outputs in sorted(iteration.glob("*/*/outputs")) + sorted(iteration.glob("*/*/run-*/outputs")):
+    for outputs in run_outputs(iteration):
         name = outputs.parent.relative_to(iteration)
         ok, total, manual = grade_run(outputs.parent, name.parts[0])
         pending += manual
         print(f"{name}: {ok}/{total}" + (f", {manual} MANUAL" if manual else ""))
     if pending:
         sys.exit(f"{pending} checks need a manual verdict in grading.json; then run grade again")
+
+
+def judge_mutant(result):
+    """(caught | survived | error, note, up to 3 names of failing tests)"""
+    report = result.report
+    if result.note == "timeout":
+        return "caught", "timeout", []
+    if report is None:
+        return "error", result.note, []
+    if suite_not_loaded(report):
+        return "error", "the suite did not load", []
+    failing = [t.get("fullName") or t.get("title", "?") for r in report["testResults"]
+               for t in r["assertionResults"] if t["status"] == "failed"]
+    if report["numFailedTests"] > 0:
+        return "caught", "", failing[:3]
+    if result.returncode != 0 or report["numTotalTests"] == 0:
+        return "error", f"no failing test, exit code {result.returncode}", []
+    return "survived", "", []
+
+
+def try_mutants(copy, case):
+    """Run the tests of `copy` against every mutant of `case`; the copy is back to normal afterwards."""
+    results = []
+    for mutant in mutants(case):
+        if not (copy / mutant["file"]).is_file():
+            results.append({"name": mutant["name"], "result": "error", "note": f"{mutant['file']} is not in outputs"})
+            continue
+        original = apply_mutant(copy, mutant)
+        try:
+            verdict, note, failing = judge_mutant(run_vitest(copy, MUTANT_TIMEOUT_SECONDS))
+        finally:
+            (copy / mutant["file"]).write_bytes(original)
+        results.append({"name": mutant["name"], "result": verdict, **({"note": note} if note else {}),
+                        "failing_tests": failing})
+    return results
+
+
+def mutate_run(outputs, case):
+    """The mutation report of one run. Works on a copy under RUNS and removes it."""
+    RUNS.mkdir(exist_ok=True)
+    copy = Path(tempfile.mkdtemp(prefix="mutate-", dir=RUNS)) / "outputs"
+    try:
+        shutil.copytree(outputs, copy)
+        baseline = run_vitest(copy, MUTANT_TIMEOUT_SECONDS)
+        report = baseline.report
+        if (report is None or baseline.returncode != 0 or report["numFailedTests"] > 0
+                or report["numTotalTests"] == 0 or suite_not_loaded(report)):
+            return {"skipped": "the tests fail on the correct code"}
+        return {"mutants": try_mutants(copy, case)}
+    finally:
+        shutil.rmtree(copy.parent, ignore_errors=True)
+
+
+def mutation_line(name, report):
+    if "skipped" in report:
+        return f"{name}: skipped: {report['skipped']}"
+    items = report["mutants"]
+    named = lambda kind: ", ".join(m["name"] for m in items if m["result"] == kind) or "none"
+    caught = sum(m["result"] == "caught" for m in items)
+    errors = f", error: {named('error')}" if any(m["result"] == "error" for m in items) else ""
+    return f"{name}: caught {caught}/{len(items)}, survived: {named('survived')}{errors}"
+
+
+def mutate(args):
+    """Run the saved tests against broken copies of the source. Measures; changes no grade."""
+    iteration = WORKSPACE / f"iteration-{args.iteration}"
+    if not iteration.exists():
+        sys.exit(f"{iteration} does not exist")
+    totals, errors = {}, 0
+    try:
+        for outputs in run_outputs(iteration):
+            name = outputs.parent.relative_to(iteration)
+            if mutants(name.parts[0]) is None:
+                sys.exit(f"{name.parts[0]}/mutants.json is missing")
+            report = mutate_run(outputs, name.parts[0])
+            write_json(outputs.parent / "mutation.json", report)
+            print(mutation_line(name, report))
+            caught, total = totals.get(name.parts[1], (0, 0))
+            items = report.get("mutants", [])
+            errors += sum(m["result"] == "error" for m in items)
+            totals[name.parts[1]] = (caught + sum(m["result"] == "caught" for m in items), total + len(items))
+    finally:
+        with contextlib.suppress(OSError):
+            RUNS.rmdir()
+    for config, (caught, total) in sorted(totals.items()):
+        print(f"{config}: caught {caught}/{total}")
+    if errors:
+        sys.exit(f"{errors} mutants gave an error: see mutation.json")
 
 
 def main():
@@ -316,6 +470,9 @@ def main():
     p.set_defaults(func=add_case)
     p = commands.add_parser("selftest", help="test the regex checks on good and bad samples; calls no model")
     p.set_defaults(func=selftest)
+    p = commands.add_parser("mutate", help="run the saved tests against broken copies of the source; calls no model")
+    p.add_argument("iteration", type=int)
+    p.set_defaults(func=mutate)
     p = commands.add_parser("dismiss", help="drop a captured failure that does not need a case")
     p.add_argument("capture")
     p.set_defaults(func=dismiss)
