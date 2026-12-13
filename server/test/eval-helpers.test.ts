@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { groundFindings, parseUnifiedDiff } from '@devdigest/reviewer-core';
 import type { EvalCaseInput, Finding } from '@devdigest/shared';
 import { EVAL_BODY_MAX, EVAL_NAME_MAX, EVAL_TITLE_MAX } from '@devdigest/shared';
 import {
@@ -208,5 +209,81 @@ describe('endOfRunLog (NFR-5)', () => {
       trials_finished: 2, trials_total: 3, cases_passed: 1, cases_total: 3, duration_ms: 120,
       tokens_in: 10, tokens_out: 5, cost_usd: 0.5, cost_complete: false,
     });
+  });
+});
+
+describe('validateCase bounds the work of the gate (declared hunk ranges)', () => {
+  const head = (path: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n`;
+  const withDiff = (input_diff: string, file = 'a.ts'): EvalCaseInput => ({
+    name: 'c',
+    input_diff,
+    input_meta: { title: 'T', body: 'B' },
+    expectation: { type: 'must_not_flag', file, start_line: null, end_line: null },
+  });
+  const fieldOf = (input_diff: string, file = 'a.ts') => {
+    const r = validateCase(withDiff(input_diff, file));
+    return r.ok ? null : r.field;
+  };
+
+  it('refuses a huge declared range without a body line', () => {
+    expect(fieldOf(head('a.ts') + '@@ -0,0 +1,9999999999 @@')).toBe('input_diff');
+  });
+  it('refuses it in a second file that is not the expected one', () => {
+    const diff = block('a.ts') + head('b.ts') + '@@ -0,0 +1,9999999999 @@';
+    expect(fieldOf(diff, 'a.ts')).toBe('input_diff');
+  });
+  it('refuses deletions only with a huge new count', () => {
+    expect(fieldOf(head('a.ts') + '@@ -1,2 +1,9999999999 @@\n-a\n-b')).toBe('input_diff');
+  });
+  it('refuses a header followed directly by another header', () => {
+    const diff = head('a.ts') + '@@ -0,0 +1,9999999999 @@\n@@ -5,1 +5,1 @@\n x\n';
+    expect(fieldOf(diff)).toBe('input_diff');
+  });
+  it('refuses numbers near 2^53 and a 400-digit number', () => {
+    expect(fieldOf(head('a.ts') + '@@ -1,1 +9007199254740990,5 @@\n x\n')).toBe('input_diff');
+    expect(fieldOf(head('a.ts') + '@@ -9007199254740990,5 +1,1 @@\n x\n')).toBe('input_diff');
+    expect(fieldOf(head('a.ts') + `@@ -1,1 +1,${'9'.repeat(400)} @@\n x\n`)).toBe('input_diff');
+  });
+  it('refuses several hunks of 100000 lines without a body', () => {
+    const diff = head('a.ts') + '@@ -0,0 +1,100000 @@\n'.repeat(4) + '@@ -0,0 +1,100000 @@';
+    expect(fieldOf(diff)).toBe('input_diff');
+  });
+  it('keeps a pure deletion hunk, a header without counts and a lost blank last context line', () => {
+    expect(fieldOf(head('a.ts') + '@@ -5,2 +5,0 @@\n-a\n-b\n')).toBeNull();
+    expect(fieldOf(head('a.ts') + '@@ -1 +1 @@\n-a\n+b\n')).toBeNull();
+    expect(fieldOf(head('a.ts') + '@@ -1,4 +1,4 @@\n a\n+b\n c\n')).toBeNull();
+  });
+
+  it('generative: an accepted diff does bounded work and grounds', () => {
+    let seed = 12345;
+    const rnd = (n: number) => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed % n;
+    };
+    const bodyLine = () => [' ctx', '+add', '-del', '', 'junk'][rnd(5)] as string;
+    let accepted = 0;
+    for (let i = 0; i < 400; i++) {
+      let text = '';
+      for (let f = 0; f <= rnd(3); f++) {
+        const path = `f${f}.ts`;
+        text += rnd(5) === 0 ? `--- a/${path}\n+++ b/${path}\n` : head(path);
+        for (let h = 0; h <= rnd(3); h++) {
+          const counts = rnd(3) === 0 ? '' : `,${[0, 1, 3, 50, 5000][rnd(5)]}`;
+          text += `@@ -${rnd(20)}${rnd(2) ? '' : `,${rnd(6)}`} +${rnd(20)}${counts} @@\n`;
+          for (let l = rnd(5); l > 0; l--) text += `${bodyLine()}\n`;
+        }
+      }
+      const r = validateCase(withDiff(text, 'f0.ts'));
+      if (!r.ok) continue;
+      accepted++;
+      const parsed = parseUnifiedDiff(text);
+      const work = parsed.files.reduce(
+        (sum, f) => sum + f.hunks.reduce((s, h) => s + (h.newLineNumbers.length || Math.max(h.newLines, 1)), 0),
+        0,
+      );
+      expect(work).toBeLessThanOrEqual(text.length);
+      expect(() => groundFindings([], parsed)).not.toThrow();
+    }
+    expect(accepted).toBeGreaterThan(20);
   });
 });

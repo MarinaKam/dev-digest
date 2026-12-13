@@ -72,6 +72,25 @@ function checkLines(input: EvalCaseInput): CaseValidation | null {
   return null;
 }
 
+/**
+ * A hunk the engine would expand from its declared range: grounding falls back
+ * to `newStart..newStart + newLines` when a hunk has no body line, so a header
+ * such as `+1,9999999999` would spin the process. A count that merely differs a
+ * little from the body is fine; only an empty body with a declared count, or a
+ * number too large to trust, is refused. Work of the gate is then bounded by
+ * the text length for every file of the diff.
+ */
+function hasUnboundedHunk(files: ReturnType<typeof parseUnifiedDiff>['files']): boolean {
+  return files.some((f) =>
+    f.hunks.some(
+      (h) =>
+        !Number.isSafeInteger(h.newStart + h.newLines) ||
+        !Number.isSafeInteger(h.oldStart + h.oldLines) ||
+        (h.newLineNumbers.length === 0 && h.newLines > 0),
+    ),
+  );
+}
+
 /** The refusal with its field, or the normalised case (AC-10, D-P9). */
 export function validateCase(input: EvalCaseInput): CaseValidation {
   const name = input.name.trim();
@@ -80,6 +99,9 @@ export function validateCase(input: EvalCaseInput): CaseValidation {
   if (parsed.files.length === 0) return refuse('input_diff', 'the diff cannot be parsed');
   if (parsed.files.some((f) => f.hunks.some((h) => h.file !== f.path))) {
     return refuse('input_diff', 'separate the files with diff --git lines');
+  }
+  if (hasUnboundedHunk(parsed.files)) {
+    return refuse('input_diff', 'a hunk declares lines that its body does not hold');
   }
   if (!parsed.files.some((f) => f.path === input.expectation.file)) {
     return refuse('file', 'the file is not in the diff');
