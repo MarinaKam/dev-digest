@@ -59,9 +59,11 @@ the artifact → measured lift). All three read the same persisted `results/reco
   gate it runs first and must equal `1.0`; the judge is skipped if it fails (cheap-tier economy).
 - `llmJudge(output, practices)` — one structured `query()` → strict JSON, binary PASS/FAIL per
   practice, PASS only with a verbatim evidence quote (the LLM Message Pattern). The judge defaults
-  to a **stronger family** (`EVAL_JUDGE_MODEL=claude-sonnet-5`) than the task (`claude-haiku-4-5`)
-  to soften single-model self-preference. On a shared subscription families still overlap — the
-  real mitigations are *blind + binary + verbatim evidence*.
+  to the same cheap model as the task (`claude-haiku-4-5`), because CI runs a weak model too. The
+  mitigations against self-preference are *blind + binary + verbatim evidence*. On the 10 answers of
+  the first `unit-testing` benchmark it agreed with `claude-sonnet-5` on 39 of 40 verdicts; the one
+  difference came from an ambiguous practice, not from the model. Word a practice so that two readers
+  give the same verdict, and check with code what code can decide.
 
 ## Runners: Claude Code (default) vs OpenRouter
 
@@ -517,7 +519,7 @@ Cheap and orthogonal; the `TrendReporter` keeps writing test-level outcome rows 
 |---------|---------|---------|
 | `EVAL_BACKEND` | `subscription` | runner: `subscription` (Claude Code) or `openrouter` — see [Runners](#runners-claude-code-default-vs-openrouter) |
 | `EVAL_MODEL` | `claude-haiku-4-5` | model under test. Anthropic ID on `subscription`; OpenRouter slug on `openrouter` |
-| `EVAL_JUDGE_MODEL` | `claude-sonnet-5` | judge model (stronger family); same slug-format rule as `EVAL_MODEL` |
+| `EVAL_JUDGE_MODEL` | `claude-haiku-4-5` | judge model (the same weak model CI uses; set `claude-sonnet-5` for a second opinion); same slug-format rule as `EVAL_MODEL` |
 | `OPENROUTER_API_KEY` | — | required when `EVAL_BACKEND=openrouter`; also in `~/.devdigest/secrets.json` |
 | `OPENROUTER_BASE_URL` | OpenRouter | override to point at a local LiteLLM proxy for non-Anthropic tool-tier models |
 | `EVAL_MAX_TURNS` | `8` | max agent turns per case |
