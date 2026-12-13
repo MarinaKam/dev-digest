@@ -10,6 +10,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/skills/unit-testing/evals/capture_hook.py\"",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   },
   "env": {

@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: expiring-invite
+expected_outcome: |
+  invite.test.ts covers creation, validation and expiry under a fixed clock that is restored after each test,
+  with no dependence on the real time or on a concrete random id.
+context:
+  scaffold_script: place-files.sh

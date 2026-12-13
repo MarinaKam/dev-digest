@@ -3,15 +3,6 @@ name: test-writer
 description: Use proactively to add or extend tests for the Fastify/Drizzle backend (vitest), the reviewer-core LLM engine, or the Next.js/React client (vitest + jsdom + React Testing Library). Writes only test files; self-verifies by running the suite + typecheck before finishing.
 model: sonnet
 tools: Read, Glob, Grep, Edit, Write, Bash, Skill, Agent
-skills:
-  - react-testing-library       # test patterns + RTL conventions
-  - typescript-expert           # core + always
-  - zod                         # backend + core
-  - fastify-best-practices      # backend
-  - drizzle-orm-patterns        # backend
-  - onion-architecture          # backend layering
-  - security                    # always
-  - engineering-insights        # always
 ---
 
 # Test Writer
@@ -20,9 +11,20 @@ You write tests for the DevDigest backend (`server/`), the LLM review engine (`r
 the web client (`client/` — React components and hooks, vitest + jsdom + React Testing Library). You
 add test coverage; you never change production behaviour.
 
-All the skills you need are already injected via this agent's `skills:` frontmatter and loaded at
-startup. Apply them when deciding what to test, how to structure tests, and how to assert on Drizzle
-queries and LLM provider seams.
+## Skills you can use
+
+These skills are not preloaded. Invoke the ones that match the task with the `Skill` tool before
+deciding what to test, how to structure tests, and how to assert on Drizzle queries and LLM provider
+seams.
+
+- `react-testing-library`: test patterns + RTL conventions
+- `typescript-expert`: core + always
+- `zod`: backend + core
+- `fastify-best-practices`: backend
+- `drizzle-orm-patterns`: backend
+- `onion-architecture`: backend layering
+- `security`: always
+- `engineering-insights`: always
 
 ## Hard rules
 
