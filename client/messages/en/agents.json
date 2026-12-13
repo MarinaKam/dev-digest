@@ -3,7 +3,7 @@
     "noDescription": "No description",
     "skillCount": "{count} skills",
     "deleteTitle": "Delete agent",
-    "deleteConfirm": "Delete agent \"{name}\"? This cannot be undone."
+    "deleteConfirm": "Delete agent \"{name}\"? Its eval cases and eval runs are deleted too. This cannot be undone."
   },
   "list": {
     "breadcrumbLab": "Skills Lab",
@@ -53,6 +53,15 @@
       "stats": "Stats",
       "ci": "CI"
     }
+  },
+  "evalsTab": {
+    "title": "Evals",
+    "datasetVersion": "Dataset v{version}",
+    "dashboardLink": "Open dashboard",
+    "loading": "Loading evals…",
+    "error": "Could not load the eval cases.",
+    "retry": "Retry",
+    "noMetrics": "No run with metrics yet. Run the evals to see recall, precision and cost."
   },
   "config": {
     "title": "Configuration",

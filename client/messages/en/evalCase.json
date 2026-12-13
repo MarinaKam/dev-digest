@@ -1,0 +1,84 @@
+{
+  "editor": {
+    "titleCreate": "New eval case",
+    "titleEdit": "Edit eval case",
+    "titleDraft": "Eval case from a finding",
+    "subtitleDraft": "Nothing is saved until you confirm.",
+    "subtitleAgent": "A fixed pull request and one expectation for this agent.",
+    "cancel": "Cancel",
+    "saveCreate": "Create case",
+    "saveEdit": "Save changes",
+    "saveDraftFind": "Save case",
+    "saveDraftSilent": "Confirm: the agent must stay silent here",
+    "saving": "Saving…",
+    "draftCommit": "Frozen from the diff at commit {sha}.",
+    "draftOlder": "The finding may come from an older commit.",
+    "silentNote": "A dismissal does not always mean there is no problem. Save this only if the agent should stay silent here.",
+    "statementFind": "The agent must report a finding in {location}.",
+    "statementSilent": "The agent must not report a finding in {location}.",
+    "wholeFile": "the whole file {file}",
+    "lines": "{file}, lines {start}-{end}",
+    "noLocation": "the chosen file",
+    "knownSeverity": "Severity {severity}",
+    "knownCategory": "Category {category}",
+    "fields": {
+      "name": "Name",
+      "diff": "Pull request diff (unified)",
+      "diffHint": "Paste the diff. Only text is kept; it is never run.",
+      "title": "Pull request title",
+      "body": "Pull request description",
+      "type": "Expectation",
+      "file": "File",
+      "filePlaceholder": "Choose a file of the diff",
+      "start": "First line",
+      "end": "Last line",
+      "wholeFile": "Whole file",
+      "notes": "Notes"
+    },
+    "types": {
+      "must_find": "Must find a finding",
+      "must_not_flag": "Must not flag"
+    }
+  },
+  "errors": {
+    "required": "This field is required.",
+    "tooLong": "At most {max} characters.",
+    "noFileInDiff": "No file found in this text. Paste a unified diff (it has lines like \"diff --git a/… b/…\" or \"+++ b/…\").",
+    "fileNotInDiff": "This file is not in the diff.",
+    "lineNumber": "Enter a whole number above 0.",
+    "lineOrder": "The first line must not be after the last line.",
+    "nameTaken": "This agent already has a case with that name.",
+    "invalid": "This value was refused.",
+    "general": "The case could not be saved."
+  },
+  "list": {
+    "title": "Eval cases",
+    "new": "New eval case",
+    "edit": "Edit",
+    "delete": "Delete",
+    "empty": "No eval cases yet.",
+    "passing": "{passed} / {withOutcome} passing",
+    "size": "{count, plural, one {# case} other {# cases}}",
+    "wholeFile": "whole file",
+    "type": {
+      "must_find": "must find",
+      "must_not_flag": "must not flag"
+    },
+    "outcome": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "error": "Error",
+      "never": "never run"
+    },
+    "gotFind": "expected 1 finding, got {matched}",
+    "gotSilent": "expected no findings, got {matched}",
+    "trials": "passed {passed} of {trials} trials",
+    "outdated": "changed since the last run",
+    "confirmTitle": "Delete “{name}”?",
+    "confirmBody": "Past runs keep their copy of this case.",
+    "confirmYes": "Delete case",
+    "confirmNo": "Keep",
+    "deleting": "Deleting…",
+    "deleteFailed": "The case could not be deleted."
+  }
+}

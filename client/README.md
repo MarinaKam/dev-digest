@@ -33,6 +33,7 @@ flowchart TD
   CTX["/repos/:repoId/context<br/>Project Context<br/>(documents · preview · edit)"]
   TOUR["/repos/:repoId/onboarding<br/>Onboarding Tour"]
   AGENTS["/agents"] --> AGENT["/agents/:id<br/>editor (config)"]
+  EVALS["/eval<br/>Eval Dashboard"] --> EVALAGENT["/eval/:agentId<br/>trend per agent"]
   SKILLS["/skills<br/>skill list + editor"]
   CONV["/conventions<br/>extractor (active repo)"]
   SETTINGS["/settings/:section<br/>API keys · models"]
@@ -42,11 +43,22 @@ flowchart TD
   CTX -->|"GET /repos/:id/context · /context/file<br/>PUT /repos/:id/context/file"| API
   TOUR -->|"GET /repos/:id/onboarding (polled while generating)<br/>POST /repos/:id/onboarding/generate"| API
   AGENTS -->|"/agents · /agents/:id"| API
+  EVALS -->|"GET /eval/dashboard"| API
+  EVALAGENT -->|"GET /eval/dashboard · /agents/:id/eval-cases · /agents/:id/eval-runs"| API
+  AGENT -->|"Evals tab: /agents/:id/eval-cases · /agents/:id/eval-runs · /eval/runs/:id · /findings/:id/eval-case-draft"| API
   SKILLS -->|"/skills · /skills/import/preview · /skills/import/url/preview"| API
   CONV -->|"/repos/:id/conventions · /extract · /skill"| API
   CONV -->|"Create skill"| SKILLS
   SETTINGS -->|"/settings · /providers"| API
 ```
+
+`/eval` (`useEvalDashboard`) and `/eval/:agentId` show the latest run and the
+trend of each agent. The Evals tab of `/agents/:id` (`?tab=evals`, `EvalsTab`)
+lists the cases, starts a run and opens a run or a comparison of two. All
+server state is in `src/lib/hooks/evals.ts` (`useEvalCases`, `useEvalRuns`,
+`useEvalRun`, `useEvalDashboard`, `useEvalCaseDraft`, the case and run
+mutations); a list polls every 2 s while a run is `running`. The runs live in
+the API process, so a server restart turns a running run into `failed`.
 
 `/repos/:repoId/onboarding` is the Onboarding Tour of a repo (`useOnboarding`,
 `useGenerateOnboarding` in `src/lib/hooks/onboarding.ts`); it is not the add-repo

@@ -83,6 +83,9 @@ flowchart TB
     projectContext["project-context<br/>/repos/:id/context · /repos/:id/context/file (GET, PUT)<br/>/repos/:id/context/reindex (POST)"]
     conventions["conventions<br/>/repos/:id/conventions · /extract<br/>/repos/:id/conventions/:conventionId · /skill"]
   end
+  subgraph Evals["Evals"]
+    eval["eval<br/>/findings/:id/eval-case-draft · /agents/:id/eval-cases<br/>/eval/cases/:id · /agents/:id/eval-runs<br/>/eval/runs/:id · /eval/dashboard"]
+  end
   subgraph Intel["Repo intelligence"]
     repoIntel["repo-intel<br/>/repos/:id/index-state · /resync"]
     onboarding["onboarding<br/>/repos/:id/onboarding · /onboarding/generate"]
@@ -318,6 +321,35 @@ Route notes:
     `outcome` (`ok` or `skeleton:<reason>`) and `tokens_estimate`. Never prompt
     or file text. A run that throws logs `onboarding generation failed` at
     `error` with `repo` and the error's `name` only.
+
+## Eval pipeline
+
+A saved case (a frozen diff, the PR title and body, one expected zone) is run
+through an agent's current prompt and skills, and the answer is scored against
+the zone. Spec: [`../specs/eval-pipeline.md`](../specs/eval-pipeline.md).
+
+- **Routes** (`src/modules/eval/routes.ts`): `GET /findings/:id/eval-case-draft`
+  (preview, stores nothing), `GET` and `POST /agents/:id/eval-cases`,
+  `PUT` and `DELETE /eval/cases/:id`, `POST` and `GET /agents/:id/eval-runs`
+  (`POST` takes `{ trials }`, 1 to 5, and answers the summary at once; `409
+  eval_no_cases` or `eval_run_in_progress`; 10 requests a minute),
+  `GET /eval/runs/:id`, `GET /eval/dashboard`. A name taken is `409
+  eval_case_name_taken`; a case that breaks a rule is `422 eval_case_invalid`.
+- **Where a run lives.** In the API process, like a review run (`run-executor.ts`,
+  3 trials at a time). A restart ends it: on boot every run still `running` becomes
+  `failed` with the reason `interrupted by a server restart`.
+- **What an eval sends.** The system prompt, the agent's skills, the frozen diff,
+  the PR title and body, and the fixed review instructions (`evalTaskLine` in
+  `src/modules/_shared/review-task.ts`). It does not send the repository map,
+  callers, intent or project context. Every answer goes through `groundFindings`.
+- **Scoring** (`scoring.ts`) is pure: no model call and no storage. How a line is
+  matched, and the limits of that match, are in the spec, not here.
+- **Starter cases.** `pnpm eval:load-cases --agent "Security Reviewer"` adds the
+  missing cases of the curated file and skips a name that exists. It is never run
+  by boot, seed or a test, and it writes to the database of `server/.env`.
+- **`pnpm verify:l06`** is `vitest run` over the scoring, snapshot, shared-contract
+  mirror and curated-file tests plus `test/eval.it.test.ts`. It needs no model key
+  and makes no model call; without Docker the integration part skips.
 
 ## Environment
 

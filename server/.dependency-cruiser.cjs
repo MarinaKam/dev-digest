@@ -87,7 +87,7 @@ module.exports = {
         'a rule takes a domain type from types.ts, not a row type re-exported by a repository.',
       severity: 'error',
       from: {
-        path: '^src/modules/[^/]+/(helpers|constants|status|types|ports|run-log|redact)\\.ts$',
+        path: '^src/modules/[^/]+/(helpers|constants|status|types|ports|run-log|redact|scoring)\\.ts$',
       },
       to: {
         path:
