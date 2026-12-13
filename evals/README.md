@@ -65,6 +65,25 @@ the artifact → measured lift). All three read the same persisted `results/reco
   difference came from an ambiguous practice, not from the model. Word a practice so that two readers
   give the same verdict, and check with code what code can decide.
 
+## Keep the checks stable
+
+A model answers differently every time. The check must not: only the answer may vary, not the ruler.
+
+1. **Code decides what code can decide.** The judge gets only questions of meaning.
+2. **One check, one fact.** Two people must give the same verdict. If they argue, the judge will waver.
+3. **The rule in the artifact and the check say the same thing.** Otherwise a model that follows the rule fails.
+4. **Do not cure a wavering judge with votes.** If it changes its verdict on the same answer, reword the
+   criterion or move it to code.
+5. **Change the artifact or the check, not both at once.** After a change of a check, grade the old answers
+   again. After a change of the artifact, make new runs.
+6. **Look at several runs and a threshold, not at one result.** Use at least 5 runs. "The tests pass" needs
+   about 100%, a style rule can live with 80%. Always compare with the run without the artifact.
+7. **Take new cases from real failures.** For unit tests the `eval-from-failure` skill does it.
+8. **Test the checks themselves** on good and bad samples
+   (`.claude/skills/unit-testing/evals/harness.py selftest`).
+
+The aim is a check that catches real mistakes, not a green run.
+
 ## Runners: Claude Code (default) vs OpenRouter
 
 The same eval tests run against two backends, chosen by `EVAL_BACKEND` — you never edit a test to
