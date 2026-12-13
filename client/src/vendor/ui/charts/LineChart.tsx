@@ -120,8 +120,8 @@ function markerDot(l: SegmentLine, dots: boolean) {
   if (!dots) return false;
   if (!l.marker) return true;
   const d = MARKER_PATHS[l.marker];
-  return ({ cx, cy, index }: { cx?: number; cy?: number; index?: number }) =>
-    cx === undefined || cy === undefined ? <g key={index} /> : (
+  return ({ cx, cy, index, value }: { cx?: number | null; cy?: number | null; index?: number; value?: unknown }) =>
+    value == null || !Number.isFinite(cx) || !Number.isFinite(cy) ? <g key={index} /> : (
       <path key={index} d={d} transform={`translate(${cx} ${cy})`} fill={l.color} />
     );
 }

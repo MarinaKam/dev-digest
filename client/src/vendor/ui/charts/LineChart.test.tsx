@@ -134,6 +134,23 @@ describe("LineChart", () => {
     expect(keys).toEqual(["|circle", "6 3|square", "2 3|triangle"]);
   });
 
+  it("draws no marker for a gap: one marker per non-null value in every series", () => {
+    const series = [
+      { name: "a", color: "red", data: [0.7, 0.8, 0.9, null], marker: "circle" as const },
+      { name: "b", color: "blue", data: [0.5, null, 0.6, 0.7], marker: "triangle" as const },
+      { name: "c", color: "green", data: [0.6, 0.65, 0.7, 0.75], marker: "diamond" as const },
+    ];
+    const { container } = render(<LineChart series={series} segments={["v1", "v1", "v2", "v2"]} dots />);
+    const lines = [...container.querySelectorAll(".recharts-line")];
+    expect(lines).toHaveLength(6);
+    const counts = lines.map((l) => l.querySelectorAll("path[transform^='translate(']").length);
+    // per series, one line per segment: a, b, c
+    expect(counts).toEqual([2, 1, 1, 2, 2, 2]);
+    for (const m of container.querySelectorAll("path[transform^='translate(']")) {
+      expect(m.getAttribute("transform")).not.toMatch(/null|NaN|undefined/);
+    }
+  });
+
   it("keeps a series without dash or marker solid", () => {
     const { container } = render(<LineChart series={[s([0.5, 0.6])]} dots legend />);
     expect(container.querySelector(".recharts-line-curve")?.getAttribute("stroke-dasharray")).toBeNull();
