@@ -358,3 +358,24 @@ describe('draftCase cuts the finding title of the expectation', () => {
     expect(d.expectation.title?.length).toBe(EVAL_TITLE_MAX);
   });
 });
+
+describe('draftCase cuts through an emoji', () => {
+  const emoji = String.fromCodePoint(0x1f600);
+  const across = (limit: number) => 'x'.repeat(limit - 1) + emoji;
+  it('leaves a draft that validateCase accepts, for title, body and finding title', () => {
+    const finding = {
+      id: 'f', severity: 'critical', category: 'security', title: across(EVAL_TITLE_MAX),
+      file: 'a.ts', start_line: 2, end_line: 2,
+    } as const;
+    const d = draftCase({
+      type: 'must_find',
+      finding,
+      diff: block('a.ts'),
+      meta: { title: across(EVAL_TITLE_MAX), body: across(EVAL_BODY_MAX) },
+    });
+    expect(d.input_meta.title.length).toBe(EVAL_TITLE_MAX - 1);
+    expect(d.input_meta.body.length).toBe(EVAL_BODY_MAX - 1);
+    expect(d.expectation.title?.length).toBe(EVAL_TITLE_MAX - 1);
+    expect(validateCase(d).ok).toBe(true);
+  });
+});

@@ -198,8 +198,8 @@ export function draftCase({ type, finding, diff, meta }: DraftCaseArgs): EvalCas
     name: draftName(type, finding.title),
     input_diff: diff,
     input_meta: {
-      title: meta.title.slice(0, EVAL_TITLE_MAX),
-      body: meta.body.slice(0, EVAL_BODY_MAX),
+      title: stripUnstorable(meta.title.slice(0, EVAL_TITLE_MAX)),
+      body: stripUnstorable(meta.body.slice(0, EVAL_BODY_MAX)),
       head_sha: meta.head_sha ?? null,
     },
     expectation: {
@@ -209,7 +209,7 @@ export function draftCase({ type, finding, diff, meta }: DraftCaseArgs): EvalCas
       end_line: Math.max(finding.start_line, finding.end_line),
       severity: finding.severity,
       category: finding.category,
-      title: finding.title.slice(0, EVAL_TITLE_MAX),
+      title: stripUnstorable(finding.title.slice(0, EVAL_TITLE_MAX)),
     },
     source_finding_id: finding.id,
     notes: null,
