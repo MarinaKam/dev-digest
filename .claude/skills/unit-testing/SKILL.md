@@ -61,9 +61,6 @@ A mocked unit proves nothing about the real one.
 
 - Pass a fake typed as the interface: `MockLLMProvider` from `server/src/adapters/mocks.ts`, or your own
   `const llm: LLMProvider = ...`. Never call a real model from a unit test.
-- Assert on the **parsed structure** of the output (fields, types, counts), never on exact text a model would
-  write. Text that the fake itself returned is a fixed fixture and may be compared exactly, for example to
-  show that it passes through unchanged.
 - Check a prompt with `toContain(<input>)`, not by its full wording.
 - Prompt quality belongs in the eval harness (`evals/`), not in vitest.
 
@@ -73,43 +70,10 @@ A mocked unit proves nothing about the real one.
   random ids.
 - Use `toMatchObject()` with `expect.any(String)` / `expect.any(Number)` for the dynamic parts.
 
-## 6. Expected-behaviour comment directly above every assertion
+## 6. Numbers from the contract
 
-The comment states what must be true, so the test checks intent, not whatever the code does today.
-
-- Put it on the line directly above the `expect`. Everything else goes above the comment: setup, the call under
-  test, and any value computed for the assertion.
-
-  ```ts
-  // wrong: a line stands between the comment and the expect
-  // the total includes tax
-  const total = cart.total();
-  expect(total).toBe(120);
-
-  // right
-  const total = cart.total();
-  // the total includes tax
-  expect(total).toBe(120);
-  ```
-
-- Before you answer, look at the line above each `expect`. If it is code, write or move the comment.
-- After another action, the next `expect` gets its own comment. Only adjacent `expect` lines that check one
-  behaviour may share one.
 - Write a number from the contract (a limit, a deadline, a price) as a literal in the test. A test that takes it
   from a constant of the code under test moves along with a wrong value and stays green.
-
-  ```ts
-  it('drops an entry after its time to live', () => {
-    const cache = new TtlCache({ ttlMs: 1000 });
-    cache.set('a', 1);
-    // an entry is readable while its time to live lasts
-    expect(cache.get('a')).toBe(1);
-
-    vi.advanceTimersByTime(1000);
-    // an entry is gone once its time to live has passed
-    expect(cache.get('a')).toBeUndefined();
-  });
-  ```
 
 ## 7. Keep doubtful cases visible
 
