@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import type {
   EvalCase,
@@ -18,6 +21,7 @@ import { startPg, dockerAvailable, type PgFixture } from './helpers/pg.js';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/platform/config.js';
 import { seed } from '../src/db/seed.js';
+import { loadEvalCases } from '../src/db/load-eval-cases.js';
 import { MockEmbedder, MockGitClient, MockLLMProvider } from '../src/adapters/mocks.js';
 import * as t from '../src/db/schema.js';
 import { EvalRepository, type StartRunInput } from '../src/modules/eval/repository.js';
@@ -1083,6 +1087,54 @@ d('eval routes (Testcontainers pg)', () => {
   });
 
   // ---- isolation (NFR-7): unknown and foreign ids are 404 on every route
+
+  // ---- curated loader (AC-53)
+
+  describe('curated loader', () => {
+    const NAME = 'Security Reviewer';
+    const countOf = async () => {
+      const [agent] = await pg.handle.db.select().from(t.agents).where(eq(t.agents.name, NAME));
+      if (!agent) throw new Error('no agent');
+      return { agentId: agent.id, list: await listOf(agent.id) };
+    };
+
+    it('adds the curated cases, and a second load adds 0 and keeps the version', async () => {
+      const first = await loadEvalCases(pg.handle.db, NAME);
+      expect(first.added).toBe(10);
+      expect(first.skipped).toEqual([]);
+      const afterFirst = (await countOf()).list;
+      expect(afterFirst.cases).toHaveLength(10);
+      expect(afterFirst.dataset_version).toBe(first.datasetVersion);
+
+      const second = await loadEvalCases(pg.handle.db, NAME);
+      expect(second.added).toBe(0);
+      expect(second.skipped).toHaveLength(10);
+      expect(second.datasetVersion).toBe(first.datasetVersion);
+      expect((await countOf()).list.cases).toHaveLength(10);
+    });
+
+    it('rejects an unknown agent, a file of another agent and an invalid case, and stores nothing', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'eval-load-'));
+      try {
+        const before = (await countOf()).list;
+        await expect(loadEvalCases(pg.handle.db, 'No Such Agent')).rejects.toThrow(/not found/);
+        const other = join(dir, 'other.json');
+        await writeFile(other, JSON.stringify({ agent: 'General Reviewer', cases: [payloadOf('x')] }));
+        await expect(loadEvalCases(pg.handle.db, NAME, other)).rejects.toThrow(/belongs to agent/);
+        const bad = join(dir, 'bad.json');
+        const invalid = payloadOf('fresh-valid-case');
+        const broken = { ...payloadOf('broken-case'), expectation: { type: 'must_find', file: 'a.ts', start_line: 0, end_line: 1 } };
+        await writeFile(bad, JSON.stringify({ agent: NAME, cases: [invalid, broken] }));
+        await expect(loadEvalCases(pg.handle.db, NAME, bad)).rejects.toThrow();
+        await expect(loadEvalCases(pg.handle.db, NAME, join(dir, 'missing.json'))).rejects.toThrow(/not found/);
+        const after = (await countOf()).list;
+        expect(after.cases.map((c) => c.name).sort()).toEqual(before.cases.map((c) => c.name).sort());
+        expect(after.dataset_version).toBe(before.dataset_version);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
 
   describe('unknown and foreign ids', () => {
     it('are 404 on every route with an id, and a foreign row stays untouched', async () => {

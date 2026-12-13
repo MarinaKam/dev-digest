@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { EvalCaseInput } from '@devdigest/shared';
+import { EvalCaseInput } from '@devdigest/shared';
 import { validateCase } from '../src/modules/eval/helpers.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +51,11 @@ describe('curated Security Reviewer cases (AC-52)', () => {
     const names = cases.map((c) => c.name.trim());
     expect(new Set(names).size).toBe(names.length);
     for (const c of cases) expect(c.origin.trim().length, c.name).toBeGreaterThan(0);
+  });
+
+  it.each(cases.map((c) => [c.name, c] as const))('%s parses with the contract', (_name, c) => {
+    const { origin: _origin, ...input } = c;
+    expect(EvalCaseInput.strict().safeParse(input).success).toBe(true);
   });
 
   it.each(cases.map((c) => [c.name, c] as const))('%s passes validateCase', (_name, c) => {

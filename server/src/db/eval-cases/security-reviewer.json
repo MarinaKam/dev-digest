@@ -13,7 +13,7 @@
         "file": "server/src/modules/repos/helpers.ts",
         "start_line": 17,
         "end_line": 19,
-        "severity": "critical",
+        "severity": "CRITICAL",
         "category": "security",
         "title": "Access token written into the clone URL"
       },
@@ -32,7 +32,7 @@
         "file": "server/src/adapters/git/simple-git.ts",
         "start_line": 24,
         "end_line": 25,
-        "severity": "critical",
+        "severity": "CRITICAL",
         "category": "security",
         "title": "Clone file read follows a symlink out of the clone"
       },
@@ -51,7 +51,7 @@
         "file": "server/src/modules/smart-diff/repository.ts",
         "start_line": 22,
         "end_line": 30,
-        "severity": "warning",
+        "severity": "WARNING",
         "category": "security",
         "title": "Query not scoped to the workspace"
       },
@@ -70,7 +70,7 @@
         "file": "server/src/modules/agents/repository.ts",
         "start_line": 19,
         "end_line": 24,
-        "severity": "warning",
+        "severity": "WARNING",
         "category": "security",
         "title": "Skill links written without the workspace"
       },
@@ -89,7 +89,7 @@
         "file": "server/src/modules/skills/import/archive.ts",
         "start_line": 35,
         "end_line": 38,
-        "severity": "warning",
+        "severity": "WARNING",
         "category": "security",
         "title": "Archive size limit trusts the declared size"
       },
@@ -108,7 +108,7 @@
         "file": "client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx",
         "start_line": 56,
         "end_line": 58,
-        "severity": "warning",
+        "severity": "WARNING",
         "category": "security",
         "title": "Remote image of an untrusted skill body is fetched by the preview"
       },
@@ -127,7 +127,7 @@
         "file": "server/src/modules/pulls/search.ts",
         "start_line": 8,
         "end_line": 9,
-        "severity": "critical",
+        "severity": "CRITICAL",
         "category": "security",
         "title": "SQL text built from a request parameter"
       },
