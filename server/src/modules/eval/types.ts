@@ -62,6 +62,8 @@ export interface EvalRunRecord extends EvalRunTotals {
 export interface EvalRunSnapshot {
   runId: string;
   agentId: string;
+  provider: Provider;
+  model: string;
   trials: number;
   datasetVersion: number;
   config: EvalRunConfig;
