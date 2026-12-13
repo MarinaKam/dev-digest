@@ -26,7 +26,8 @@ A test that reads the real clock passes today and fails next month.
 
 - Never call `Date.now()`, `new Date()` without arguments, `Math.random()` or `crypto.randomUUID()` in a test.
 - Ids in fixtures are fixed strings. An id that the code under test generates is checked by shape, with
-  `expect.any(String)` or a pattern, never by value.
+  `expect.any(String)` or a pattern, never by value. Do not assert that two generated ids differ:
+  that tests the id library.
 
 ## 2. Cleanup after every test
 
