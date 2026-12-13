@@ -1,5 +1,5 @@
 /* LineChart — multi-series line chart on Recharts. */
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import {
   LineChart as RLineChart,
@@ -119,7 +119,9 @@ function PointButtons({
   pointLabel,
   active,
   onActive,
+  tooltipId,
 }: {
+  tooltipId: string;
   n: number;
   pointLabel?: (i: number) => string;
   active: number | null;
@@ -133,7 +135,7 @@ function PointButtons({
           key={i}
           type="button"
           aria-label={pointLabel?.(i) ?? `Point ${i + 1}`}
-          aria-describedby={active === i ? "line-chart-tooltip" : undefined}
+          aria-describedby={active === i ? tooltipId : undefined}
           onMouseEnter={() => onActive(i)}
           onMouseLeave={() => onActive(null)}
           onFocus={() => onActive(i)}
@@ -160,6 +162,7 @@ export function LineChart({
   legend = false,
 }: LineChartProps) {
   const [active, setActive] = useState<number | null>(null);
+  const tooltipId = useId();
   const { rows, lines } = buildRows(series, segments);
   const [lo, hi] = autoRange ? autoRangeOf(series) : [yMin, yMax];
   const interactive = Boolean(renderTooltip || pointLabel);
@@ -195,11 +198,11 @@ export function LineChart({
           </RLineChart>
         </ResponsiveContainer>
         {interactive && (
-          <PointButtons n={rows.length} pointLabel={pointLabel} active={active} onActive={setActive} />
+          <PointButtons tooltipId={tooltipId} n={rows.length} pointLabel={pointLabel} active={active} onActive={setActive} />
         )}
         {renderTooltip && active !== null && (
           <div
-            id="line-chart-tooltip"
+            id={tooltipId}
             role="tooltip"
             style={{
               position: "absolute",

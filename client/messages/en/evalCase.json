@@ -6,7 +6,6 @@
     "subtitleDraft": "Nothing is saved until you confirm.",
     "subtitleAgent": "A fixed pull request and one expectation for this agent.",
     "cancel": "Cancel",
-    "close": "Close",
     "saveCreate": "Create case",
     "saveEdit": "Save changes",
     "saveDraftFind": "Save case",
@@ -20,7 +19,6 @@
     "wholeFile": "the whole file {file}",
     "lines": "{file}, lines {start}-{end}",
     "noLocation": "the chosen file",
-    "known": "Severity {severity}, category {category}",
     "knownSeverity": "Severity {severity}",
     "knownCategory": "Category {category}",
     "fields": {

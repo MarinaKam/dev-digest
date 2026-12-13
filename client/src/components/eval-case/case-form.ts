@@ -52,15 +52,26 @@ export function formFromInput(c: EvalCaseInput): CaseForm {
   };
 }
 
-/** Files named by a pasted unified diff, in order, without duplicates (new-side path). */
+const GIT_HEADER = "diff --git a/";
+const NEW_SIDE = " b/";
+
+/** New-side path of a `diff --git` or `+++ b/` line; linear, no backtracking. */
+function pathOfLine(line: string): string | undefined {
+  if (line.startsWith("+++ b/")) return line.slice(6);
+  if (!line.startsWith(GIT_HEADER)) return undefined;
+  const at = line.lastIndexOf(NEW_SIDE);
+  return at < GIT_HEADER.length - 1 ? undefined : line.slice(at + NEW_SIDE.length);
+}
+
+/** Files named by a pasted unified diff, in order, without duplicates (new-side path); a text over the limit is not parsed. */
 export function diffFiles(diff: string): string[] {
-  const files: string[] = [];
+  if (diff.length > LIMITS.input_diff) return [];
+  const files = new Set<string>();
   for (const line of diff.split("\n")) {
-    const m = /^diff --git a\/.+? b\/(.+)$/.exec(line) ?? /^\+\+\+ b\/(.+)$/.exec(line);
-    const file = m?.[1]?.trim();
-    if (file && !files.includes(file)) files.push(file);
+    const file = pathOfLine(line)?.trim();
+    if (file) files.add(file);
   }
-  return files;
+  return [...files];
 }
 
 /** The chosen file; a diff with a single file needs no choice. */

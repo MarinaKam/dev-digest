@@ -14,6 +14,7 @@ vi.mock("@/lib/hooks/evals", () => ({
 }));
 
 import { CaseEditorModal, type CaseEditorModalProps } from "./CaseEditorModal";
+import { LIMITS, diffFiles } from "../case-form";
 
 const onClose = vi.fn();
 const DIFF = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1,2 @@\n+x\ndiff --git a/src/b.ts b/src/b.ts\n+++ b/src/b.ts\n";
@@ -151,5 +152,21 @@ describe("CaseEditorModal", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "d" });
     window.removeEventListener("keydown", onWindowKey);
     expect(onWindowKey).not.toHaveBeenCalled();
+  });
+
+  it("reads the files of ordinary diffs, paths with spaces included", () => {
+    expect(diffFiles(DIFF)).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(diffFiles("diff --git a/my dir/a b.ts b/my dir/a b.ts\n+++ b/my dir/a b.ts\n")).toEqual(["my dir/a b.ts"]);
+    expect(diffFiles("--- a/x.ts\n+++ b/x.ts\n")).toEqual(["x.ts"]);
+    expect(diffFiles("not a diff")).toEqual([]);
+  });
+
+  it("parses a hostile line of repeated ' b/' without backtracking, and skips a text over the limit", () => {
+    const hostile = `diff --git a/${" b/".repeat(66_000)}\u2028`;
+    const started = performance.now();
+    diffFiles(hostile);
+    diffFiles(`${hostile}\n${"x".repeat(LIMITS.input_diff)}`);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(diffFiles("x".repeat(LIMITS.input_diff + 1))).toEqual([]);
   });
 });

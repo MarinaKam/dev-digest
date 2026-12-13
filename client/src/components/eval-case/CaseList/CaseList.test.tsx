@@ -80,4 +80,18 @@ describe("CaseList", () => {
     expect(screen.getByText("No eval cases yet.")).toBeInTheDocument();
     expect(screen.getByText("0 cases")).toBeInTheDocument();
   });
+
+  it("moves focus to Keep when the confirmation opens, closes it on Escape and returns focus to Delete", () => {
+    renderList([makeEvalCase()]);
+    const del = screen.getByRole("button", { name: "Delete" });
+    fireEvent.click(del);
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
+    expect(deleteAsync).not.toHaveBeenCalled();
+  });
 });

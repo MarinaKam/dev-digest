@@ -2,7 +2,7 @@
    Mount it fresh per case (conditional render, or `key` = case id): the form starts from the props. */
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Modal } from "@devdigest/ui";
@@ -50,7 +50,7 @@ export function CaseEditorModal(props: CaseEditorModalProps) {
   const create = useCreateEvalCase(props.mode === "create" ? props.agentId : props.mode === "draft" ? props.draft.agent_id : null);
   const update = useUpdateEvalCase();
   const pending = create.isPending || update.isPending;
-  const files = diffFiles(form.diff);
+  const files = useMemo(() => diffFiles(form.diff), [form.diff]);
   const file = effectiveFile(form, files);
   const silent = props.mode === "draft" && form.type === "must_not_flag";
 

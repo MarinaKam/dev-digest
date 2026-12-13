@@ -87,6 +87,16 @@ describe("LineChart", () => {
     expect(screen.getByText("recall")).toBeTruthy();
   });
 
+  it("gives every chart its own tooltip id", () => {
+    render(<><div data-testid="a">{tip}</div><div data-testid="b">{tip}</div></>);
+    const [first, second] = screen.getAllByRole("button", { name: "Run 1" });
+    fireEvent.focus(first as HTMLElement);
+    fireEvent.focus(second as HTMLElement);
+    const ids = screen.getAllByRole("tooltip").map((el) => el.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).not.toContain("line-chart-tooltip");
+  });
+
   it("renders no buttons without a tooltip or label", () => {
     render(<LineChart series={[s([0.5])]} />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);

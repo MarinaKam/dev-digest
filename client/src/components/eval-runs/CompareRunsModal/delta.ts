@@ -1,7 +1,7 @@
 import type { EvalRunSummary } from "@devdigest/shared";
 import { deltaPoints, formatMetric, formatRunCost, hasMetrics, type CostNote } from "@/lib/eval-metrics";
 
-export type Delta = { kind: "missing" } | { kind: "none" } |{ kind: "up" | "down"; amount: number };
+export type Delta = { kind: "missing" } | { kind: "none" } | { kind: "up" | "down"; amount: number };
 export type DeltaUnit = "points" | "count" | "cost";
 /** Which way is better; cost has no good or bad direction (AC-42). */
 export type Direction = "higherBetter" | "lowerBetter" | "neutral";

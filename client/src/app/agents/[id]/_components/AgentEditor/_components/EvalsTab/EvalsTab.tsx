@@ -15,13 +15,57 @@ type Editing = { kind: "create" } | { kind: "edit"; evalCase: EvalCase } | null;
 
 const STACK = { display: "flex", flexDirection: "column", gap: 20 } as const;
 
+interface ContentProps {
+  agent: Agent;
+  cases: ReturnType<typeof useEvalCases>;
+  runs: ReturnType<typeof useEvalRuns>;
+  onEditing: (editing: Editing) => void;
+}
+
+function EvalsContent({ agent, cases, runs, onEditing }: ContentProps) {
+  const t = useTranslations("agents.evalsTab");
+  const latest = runs.data?.find(hasMetrics);
+  const loading = cases.isLoading || runs.isLoading;
+  if (loading) {
+    return (
+      <p role="status" aria-busy="true">
+        {t("loading")}
+      </p>
+    );
+  }
+  if (cases.isError) {
+    return (
+      <div role="alert">
+        <p>{t("error")}</p>
+        <Button size="sm" onClick={() => cases.refetch()}>
+          {t("retry")}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <>
+      {latest ? <EvalMetricCards run={latest} /> : <p style={{ fontSize: 13 }}>{t("noMetrics")}</p>}
+      <CaseList
+        cases={cases.data?.cases ?? []}
+        onNew={() => onEditing({ kind: "create" })}
+        onEdit={(evalCase) => onEditing({ kind: "edit", evalCase })}
+      />
+      <EvalRunsPanel
+        agentId={agent.id}
+        agentName={agent.name}
+        model={agent.model}
+        caseCount={cases.data?.cases.length ?? 0}
+      />
+    </>
+  );
+}
+
 export function EvalsTab({ agent }: { agent: Agent }) {
   const t = useTranslations("agents.evalsTab");
   const cases = useEvalCases(agent.id);
   const runs = useEvalRuns(agent.id);
   const [editing, setEditing] = useState<Editing>(null);
-  const latest = runs.data?.find(hasMetrics);
-  const loading = cases.isLoading || runs.isLoading;
 
   return (
     <div style={STACK}>
@@ -32,33 +76,7 @@ export function EvalsTab({ agent }: { agent: Agent }) {
           {t("dashboardLink")}
         </Link>
       </div>
-      {loading ? (
-        <p role="status" aria-busy="true">
-          {t("loading")}
-        </p>
-      ) : cases.isError ? (
-        <div role="alert">
-          <p>{t("error")}</p>
-          <Button size="sm" onClick={() => cases.refetch()}>
-            {t("retry")}
-          </Button>
-        </div>
-      ) : (
-        <>
-          {latest ? <EvalMetricCards run={latest} /> : <p style={{ fontSize: 13 }}>{t("noMetrics")}</p>}
-          <CaseList
-            cases={cases.data?.cases ?? []}
-            onNew={() => setEditing({ kind: "create" })}
-            onEdit={(evalCase) => setEditing({ kind: "edit", evalCase })}
-          />
-          <EvalRunsPanel
-            agentId={agent.id}
-            agentName={agent.name}
-            model={agent.model}
-            caseCount={cases.data?.cases.length ?? 0}
-          />
-        </>
-      )}
+      <EvalsContent agent={agent} cases={cases} runs={runs} onEditing={setEditing} />
       {editing?.kind === "create" && <CaseEditorModal mode="create" agentId={agent.id} onClose={() => setEditing(null)} />}
       {editing?.kind === "edit" && (
         <CaseEditorModal key={editing.evalCase.id} mode="edit" evalCase={editing.evalCase} onClose={() => setEditing(null)} />
