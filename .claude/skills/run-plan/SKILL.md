@@ -4,7 +4,7 @@ description: "Implements an approved Implementation Plan (docs/plans/<feature>.m
 argument-hint: "plan:<docs/plans/<feature>.md> [mode:multi|single] [max-fix:<n>]"
 disable-model-invocation: true
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
 ---
 
 # Run plan
@@ -210,15 +210,17 @@ accept / abort**.
 
 The main session does this itself.
 
-1. Commit the run's files, staged by path, as `<type>: <description>` commits,
+1. Run the `engineering-insights` skill over what the run showed (agents' concerns, retries,
+   review findings) and include its entries.
+2. Commit the run's files, staged by path, as `<type>: <description>` commits,
    without an AI attribution line.
-2. Run `pr-self-review`. Send what it finds to the owning `implementer`, commit
+3. Run `pr-self-review`. Send what it finds to the owning `implementer`, commit
    and run it again, at most `max-fix` rounds. Its override is the user's
    decision: never add it to a command.
-3. A branch that changes `client/src/**` beyond tests needs the UI check and a
+4. A branch that changes `client/src/**` beyond tests needs the UI check and a
    recorded demo video, and the project has no isolated app for them. Stop here,
    committed and not pushed, and hand both to the user.
-4. Otherwise `git push -u origin <branch>` and open the pull request as in the
+5. Otherwise `git push -u origin <branch>` and open the pull request as in the
    root `AGENTS.md` "Homework pull requests", every section of the template filled
    in. "Not done / known limits" lists every open item of the report, with the UI
    check when the change reaches a route the UI calls.

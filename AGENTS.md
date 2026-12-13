@@ -220,10 +220,17 @@ other flag, quote or extra segment, and never for the main checkout:
 - Read `TESTING.md` before you add or move a test.
 - Read `<module>/specs/` before you implement or change a feature in that module.
   A feature that spans modules is specified in the top-level `specs/`.
-- Read `<module>/INSIGHTS.md` before you start any work in that module. Before
-  the session ends, append what you learned that the code does not show and that
-  the file does not already hold (skill `engineering-insights`). Never rewrite
-  entries.
+- Read `<module>/INSIGHTS.md` before you start any work in that module.
+
+## Insights
+- When the user reports a discovery or asks to keep one, invoke the skill
+  `engineering-insights` first, before you explore any code.
+- Run the same skill yourself before the pull request of every code change: append what
+  you learned that the code does not show and that the file does not already hold. Never
+  rewrite entries, and never ask the user whether to record. With nothing to relearn,
+  write nothing.
+- A hook (`.claude/hooks/insights-reminder.mjs`) reminds you after a commit that changed
+  a module's code while the branch has no new entry in its `INSIGHTS.md`.
 
 ## Homework pull requests
 - Homework is submitted as a pull request in my fork: `gh pr create --repo MarinaKam/dev-digest --base main`.

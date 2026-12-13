@@ -1,6 +1,6 @@
 ---
 name: engineering-insights
-description: Reads and captures non-obvious engineering insights in the touched module's INSIGHTS.md (client, server, repo-intel, reviewer-core, e2e). Use at the start of any task, right after the user's first request, to read the INSIGHTS.md of every module the task touches or discusses; during a session the moment something appears that a future agent would otherwise relearn — a gotcha, a working approach, a dead-end antipattern, a codebase convention, a tool or library quirk, a recurring error and its fix, or an open question; and again at session end, on "wrap up" or "retro", or when /engineering-insights is invoked. Reads the existing file first, never duplicates, writes only substantial file-grounded entries, and is strictly append-only (never overwrites).
+description: "Records and reads engineering insights in the INSIGHTS.md of the touched module (client, server, repo-intel, reviewer-core, mcp-server, e2e, evals). Invoke it FIRST, before exploring any code, when the user reports a discovery or asks to keep one: 'found out why', 'write this down', 'remember this', 'so we do not step on it again', 'запиши', 'зафиксируй', 'зафіксуй', 'щоб не наступати знову'. Invoke it yourself, without being asked, the moment work shows something the code does not (a gotcha, a dead end, a library quirk, a recurring error and its fix) and before the pull request of any code change; also at the start of a code task to read the file, at session end ('wrap up', 'retro'), and on /engineering-insights. Not for a question or a request to explain a topic. Append-only, never duplicates."
 ---
 
 # Engineering Insights
@@ -19,7 +19,9 @@ Use the file of the package the work actually touched; the deepest match wins:
 | server (`@devdigest/api`), outside repo-intel | `server/INSIGHTS.md` |
 | `server/src/modules/repo-intel/` | `server/src/modules/repo-intel/INSIGHTS.md` |
 | reviewer-core | `reviewer-core/INSIGHTS.md` |
+| mcp-server | `mcp-server/INSIGHTS.md` |
 | e2e | `e2e/INSIGHTS.md` |
+| evals | `evals/INSIGHTS.md` |
 | spans several packages | the part relevant to each, in each file |
 | pure root config / CI only | usually not a module insight — skip it |
 
@@ -29,6 +31,13 @@ Never write insights into this SKILL.md itself.
 
 Right after the user's first request, before any other work, read the `INSIGHTS.md` of every
 module the task touches or discusses, and apply what it says.
+
+## When the user reports a discovery
+
+"I found out why X happened, write it down" already holds the insight. Do not investigate the
+topic again: read the module's `INSIGHTS.md`, look up the one `file:line` that proves the
+insight, and append the entry. If you cannot write (a read-only session), return the exact
+entry, its file and its section.
 
 ## What counts (the 7 sections)
 
