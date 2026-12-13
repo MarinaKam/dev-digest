@@ -4,7 +4,8 @@
 "use client";
 
 import { useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { Button, Modal } from "@devdigest/ui";
 import type { FindingRecord } from "@devdigest/shared";
@@ -14,6 +15,8 @@ import { useEvalCaseDraft } from "@/lib/hooks/evals";
 
 /** Keys pressed in the dialog must not reach the window shortcuts of the findings panel. */
 const stopKeys = (e: KeyboardEvent) => e.stopPropagation();
+/** React events bubble through a portal to the React parent: a click in the dialog must not toggle the card. */
+const stopClicks = (e: MouseEvent) => e.stopPropagation();
 
 const WRAP_STYLE = { display: "inline-block", position: "relative" } as const;
 const HINT_STYLE = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" } as const;
@@ -79,7 +82,14 @@ export function EvalCaseButton({ f }: { f: FindingRecord }) {
           </span>
         )}
       </span>
-      {open && <EvalCaseDialog findingId={f.id} onClose={() => setOpen(false)} />}
+      {open &&
+        createPortal(
+          // biome-ignore lint/a11y/noStaticElementInteractions: only stops events from reaching the card and window shortcuts
+          <div onClick={stopClicks} onKeyDown={stopKeys}>
+            <EvalCaseDialog findingId={f.id} onClose={() => setOpen(false)} />
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

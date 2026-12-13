@@ -105,6 +105,28 @@ describe("FindingCard: Turn into eval case", () => {
     }
   });
 
+  it("mounts the dialog outside the card, and its clicks and keys do not reach the card or the window", () => {
+    const onWindowKey = vi.fn();
+    window.addEventListener("keydown", onWindowKey);
+    for (const data of [makeEvalCaseDraft(), undefined]) {
+      draftQuery.mockReturnValue({ data, isError: false, error: null });
+      const { container } = renderWithIntl(
+        <FindingCard f={{ ...FINDING, accepted_at: "2026-01-01T00:00:00Z" }} defaultExpanded onAction={() => {}} />,
+      );
+      const card = container.querySelector("[data-finding-id]") as HTMLElement;
+      fireEvent.click(screen.getByRole("button", { name: "Turn into eval case" }));
+      const dialog = screen.getByRole("dialog");
+      expect(card).not.toContainElement(dialog);
+      expect(document.body).toContainElement(dialog);
+      fireEvent.click(dialog);
+      fireEvent.keyDown(dialog, { key: "a" });
+      expect(screen.getByText("Move the key to an environment variable.")).toBeInTheDocument();
+      cleanup();
+    }
+    window.removeEventListener("keydown", onWindowKey);
+    expect(onWindowKey).not.toHaveBeenCalled();
+  });
+
   it("says why no case can be made for the 409 states and offers no save", () => {
     const onWindowKey = vi.fn();
     window.addEventListener("keydown", onWindowKey);
