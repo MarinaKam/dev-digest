@@ -82,6 +82,10 @@ describe("FindingCard: Turn into eval case", () => {
     const button = open(FINDING);
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription("Accept or dismiss this finding first.");
+    expect(button.parentElement).toHaveAttribute("title", "Accept or dismiss this finding first.");
+    const hint = screen.getByText("Accept or dismiss this finding first.");
+    expect(hint).not.toHaveStyle({ display: "none" });
+    expect(hint).toHaveAttribute("id", button.getAttribute("aria-describedby"));
     fireEvent.click(button);
     expect(draftQuery).not.toHaveBeenCalled();
   });
@@ -92,6 +96,7 @@ describe("FindingCard: Turn into eval case", () => {
       const button = open({ ...FINDING, ...decided });
       expect(button).toBeEnabled();
       expect(button).not.toHaveAttribute("aria-describedby");
+      expect(button.parentElement).not.toHaveAttribute("title");
       fireEvent.click(button);
       expect(draftQuery).toHaveBeenLastCalledWith("f1");
       expect(screen.getByRole("button", { name: /^Save/ })).toBeInTheDocument();

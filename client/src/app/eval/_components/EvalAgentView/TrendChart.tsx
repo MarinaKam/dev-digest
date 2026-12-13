@@ -1,20 +1,23 @@
 import { useTranslations } from "next-intl";
 import type { EvalRunSummary } from "@devdigest/shared";
 import { LineChart } from "@devdigest/ui";
-import { formatStarted } from "@/components/eval-runs/RunHistory/helpers";
+import { formatStarted } from "@/components/eval-runs";
 import { costText } from "../helpers";
 
 const DD = { margin: 0 } as const;
 
-/** Trend of `done` runs, oldest first (AC-46..48). Colours are paired with a text legend. */
+/** Trend of `done` runs, oldest first (AC-46..48). Lines differ by dash and marker as well as colour (WCAG 1.4.1). */
 export function TrendChart({ runs }: { runs: readonly EvalRunSummary[] }) {
   const t = useTranslations("eval.dashboard.trend");
   const h = useTranslations("eval.history");
   const versions = new Set(runs.map((r) => r.dataset_version));
   const series = [
-    { name: t("recall"), color: "var(--accent)", data: runs.map((r) => r.recall) },
-    { name: t("precision"), color: "var(--ok)", data: runs.map((r) => r.precision) },
-    { name: t("grounding"), color: "var(--warn)", data: runs.map((r) => r.grounding_pass_rate) },
+    { name: t("recall"), color: "var(--accent)", data: runs.map((r) => r.recall), marker: "circle" as const },
+    { name: t("precision"), color: "var(--ok)", data: runs.map((r) => r.precision), dash: "6 3", marker: "square" as const },
+    { name: t("grounding"), color: "var(--warn)", data: runs.map((r) => r.grounding_pass_rate),
+      dash: "2 3",
+      marker: "triangle" as const,
+    },
   ];
   return (
     <section aria-label={t("label")}>

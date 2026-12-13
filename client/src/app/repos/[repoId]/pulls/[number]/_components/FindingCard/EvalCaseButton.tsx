@@ -15,6 +15,9 @@ import { useEvalCaseDraft } from "@/lib/hooks/evals";
 /** Keys pressed in the dialog must not reach the window shortcuts of the findings panel. */
 const stopKeys = (e: KeyboardEvent) => e.stopPropagation();
 
+const WRAP_STYLE = { display: "inline-block" } as const;
+const HINT_STYLE = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" } as const;
+
 const KNOWN_CODES = ["finding_without_agent", "finding_not_in_diff", "finding_not_decided"];
 
 /** Own text per known 409 code; any other failure gets a generic line (the global toast shows the raw message). */
@@ -56,23 +59,26 @@ export function EvalCaseButton({ f }: { f: FindingRecord }) {
   const [open, setOpen] = useState(false);
   const decided = !!f.accepted_at || !!f.dismissed_at;
   const hintId = `eval-case-hint-${f.id}`;
+  const hint = decided ? null : t("evalCase.undecidedHint");
   return (
     <>
-      <Button
-        kind="ghost"
-        size="sm"
-        icon="Plus"
-        disabled={!decided}
-        aria-describedby={decided ? undefined : hintId}
-        onClick={() => setOpen(true)}
-      >
-        {t("evalCase.button")}
-      </Button>
-      {!decided && (
-        <span id={hintId} style={{ display: "none" }}>
-          {t("evalCase.undecidedHint")}
-        </span>
-      )}
+      <span style={WRAP_STYLE} title={hint ?? undefined}>
+        <Button
+          kind="ghost"
+          size="sm"
+          icon="Plus"
+          disabled={!decided}
+          aria-describedby={hint ? hintId : undefined}
+          onClick={() => setOpen(true)}
+        >
+          {t("evalCase.button")}
+        </Button>
+        {hint && (
+          <span id={hintId} style={HINT_STYLE}>
+            {hint}
+          </span>
+        )}
+      </span>
       {open && <EvalCaseDialog findingId={f.id} onClose={() => setOpen(false)} />}
     </>
   );

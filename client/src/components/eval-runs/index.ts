@@ -10,3 +10,4 @@ export { CompareRunsModal } from "./CompareRunsModal";
 export type { CompareRunsModalProps } from "./CompareRunsModal";
 export { EvalRunsPanel, EvalMetricCards } from "./EvalRunsPanel";
 export type { EvalRunsPanelProps, EvalMetricCardsProps } from "./EvalRunsPanel";
+export { formatStarted } from "./RunHistory/helpers";

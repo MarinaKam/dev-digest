@@ -14,6 +14,10 @@ export interface ChartSeries {
   name: string;
   color: string;
   data: (number | null)[];
+  /** Optional SVG dash pattern (e.g. "6 3"); with `marker` it keeps series apart without colour (WCAG 1.4.1). */
+  dash?: string;
+  /** Optional dot shape; needs `dots`. */
+  marker?: "circle" | "square" | "triangle" | "diamond";
 }
 
 export interface LineChartProps {
@@ -36,6 +40,8 @@ export interface SegmentLine {
   dataKey: string;
   name: string;
   color: string;
+  dash?: string;
+  marker?: ChartSeries["marker"];
 }
 
 /** Axis range for autoRange: 0.6..1.0, lower only when a value is below 0.6. */
@@ -67,7 +73,7 @@ export function buildRows(
   const n = series[0]?.data.length ?? 0;
   const runs = segments ? segmentRuns(n, segments) : [[0, n] as [number, number]];
   const lines: SegmentLine[] = series.flatMap((s) =>
-    runs.map((_, r) => ({ dataKey: `${s.name}#${r}`, name: s.name, color: s.color })),
+    runs.map((_, r) => ({ dataKey: `${s.name}#${r}`, name: s.name, color: s.color, dash: s.dash, marker: s.marker })),
   );
   const rows = Array.from({ length: n }, (_, i) => {
     const row: Record<string, number | null> = { i };
@@ -79,6 +85,33 @@ export function buildRows(
     return row;
   });
   return { rows, lines };
+}
+
+const MARKER_PATHS: Record<NonNullable<ChartSeries["marker"]>, string> = {
+  circle: "M-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0",
+  square: "M-4 -4h8v8h-8z",
+  triangle: "M0 -5L5 4H-5z",
+  diamond: "M0 -5L5 0L0 5L-5 0z",
+};
+
+/** A small SVG glyph of the series: its dash pattern and marker, drawn in the series colour. */
+function SeriesKey({ s }: { s: ChartSeries }) {
+  return (
+    <svg width={28} height={10} viewBox="0 0 28 10" aria-hidden="true" data-testid="legend-key" data-dash={s.dash ?? ""} data-marker={s.marker ?? ""}>
+      <line x1={0} y1={5} x2={28} y2={5} stroke={s.color} strokeWidth={2} strokeDasharray={s.dash} />
+      {s.marker && <path d={MARKER_PATHS[s.marker]} transform="translate(14 5) scale(0.9)" fill={s.color} />}
+    </svg>
+  );
+}
+
+function markerDot(l: SegmentLine, dots: boolean) {
+  if (!dots) return false;
+  if (!l.marker) return true;
+  const d = MARKER_PATHS[l.marker];
+  return ({ cx, cy, index }: { cx?: number; cy?: number; index?: number }) =>
+    cx === undefined || cy === undefined ? <g key={index} /> : (
+      <path key={index} d={d} transform={`translate(${cx} ${cy})`} fill={l.color} />
+    );
 }
 
 function PointButtons({
@@ -153,7 +186,8 @@ export function LineChart({
                 name={l.name}
                 stroke={l.color}
                 strokeWidth={2}
-                dot={dots}
+                strokeDasharray={l.dash}
+                dot={markerDot(l, dots)}
                 connectNulls={false}
                 isAnimationActive={false}
               />
@@ -186,7 +220,8 @@ export function LineChart({
       {legend && (
         <div style={{ display: "flex", gap: 12, fontSize: 12, marginTop: 4 }}>
           {series.map((s) => (
-            <span key={s.name} style={{ color: s.color }}>
+            <span key={s.name} style={{ color: s.color, display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <SeriesKey s={s} />
               {s.name}
             </span>
           ))}

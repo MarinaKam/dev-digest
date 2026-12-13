@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { renderHook, waitFor, cleanup } from "@testing-library/react";
+import { renderHook, waitFor, cleanup, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeEvalCaseList, makeEvalRun } from "@/test/fixtures/evals";
 
@@ -61,6 +61,44 @@ describe("useEvalCases", () => {
 });
 
 describe("useEvalRuns", () => {
+  it("polls a run found running on mount until it is done, then stops", async () => {
+    vi.useFakeTimers();
+    try {
+      const progress = (trials_finished: number, status: "running" | "done" = "running") => [
+        makeEvalRun({ status, trials_finished, trials_total: 30 }),
+      ];
+      const replies = [progress(4), progress(12), progress(20), progress(30, "done")];
+      apiMock.get.mockImplementation(() => Promise.resolve(replies[Math.min(apiMock.get.mock.calls.length - 1, 3)]));
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useEvalRuns("a1"), { wrapper });
+      const finished = () => result.current.data?.[0]?.trials_finished;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(finished()).toBe(4);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(EVAL_POLL_MS + 10);
+      });
+      expect(finished()).toBe(12);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(EVAL_POLL_MS + 10);
+      });
+      expect(finished()).toBe(20);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(EVAL_POLL_MS + 10);
+      });
+      expect(result.current.data?.[0]?.status).toBe("done");
+      expect(finished()).toBe(30);
+      const calls = apiMock.get.mock.calls.filter(([path]) => path === "/agents/a1/eval-runs").length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(EVAL_POLL_MS * 5);
+      });
+      expect(apiMock.get.mock.calls.filter(([path]) => path === "/agents/a1/eval-runs")).toHaveLength(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refetches cases, runs and dashboard once when the last running run ends", async () => {
     const running = [makeEvalRun({ status: "running" })];
     const ended = [makeEvalRun()];

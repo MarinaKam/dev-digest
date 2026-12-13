@@ -91,4 +91,26 @@ describe("LineChart", () => {
     render(<LineChart series={[s([0.5])]} />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
+
+  it("gives each series its own dash and marker on the lines and in the legend", () => {
+    const series = [
+      { name: "a", color: "red", data: [0.7, 0.8], marker: "circle" as const },
+      { name: "b", color: "red", data: [0.7, 0.8], dash: "6 3", marker: "square" as const },
+      { name: "c", color: "red", data: [0.7, 0.8], dash: "2 3", marker: "triangle" as const },
+    ];
+    const { container } = render(<LineChart series={series} dots legend />);
+    const dashes = [...container.querySelectorAll(".recharts-line .recharts-line-curve")].map((p) =>
+      p.getAttribute("stroke-dasharray"),
+    );
+    expect(dashes).toEqual([null, "6 3", "2 3"]);
+    const keys = screen.getAllByTestId("legend-key").map((k) => `${k.dataset.dash}|${k.dataset.marker}`);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys).toEqual(["|circle", "6 3|square", "2 3|triangle"]);
+  });
+
+  it("keeps a series without dash or marker solid", () => {
+    const { container } = render(<LineChart series={[s([0.5, 0.6])]} dots legend />);
+    expect(container.querySelector(".recharts-line-curve")?.getAttribute("stroke-dasharray")).toBeNull();
+    expect(screen.getByTestId("legend-key").dataset.dash).toBe("");
+  });
 });

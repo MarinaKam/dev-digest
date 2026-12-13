@@ -1,8 +1,7 @@
 import { useTranslations } from "next-intl";
 import type { EvalRunSummary } from "@devdigest/shared";
 import { formatMetric, hasMetrics, NO_VALUE } from "@/lib/eval-metrics";
-import { RunStatus } from "@/components/eval-runs";
-import { formatStarted } from "@/components/eval-runs/RunHistory/helpers";
+import { RunStatus, formatStarted } from "@/components/eval-runs";
 import { costText } from "../helpers";
 
 const COLUMNS = [
