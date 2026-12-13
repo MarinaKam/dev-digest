@@ -1,7 +1,24 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq } from 'drizzle-orm';
-import type { EvalCaseInput, EvalRunConfig, EvalTrialResult } from '@devdigest/shared';
+import { randomUUID } from 'node:crypto';
+import { eq, inArray } from 'drizzle-orm';
+import type {
+  EvalCase,
+  EvalCaseDraft,
+  EvalCaseInput,
+  EvalCaseList,
+  EvalDashboard,
+  EvalRunConfig,
+  EvalRunDetail,
+  EvalRunSummary,
+  EvalTrialResult,
+  StructuredRequest,
+  StructuredResult,
+} from '@devdigest/shared';
 import { startPg, dockerAvailable, type PgFixture } from './helpers/pg.js';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/platform/config.js';
+import { seed } from '../src/db/seed.js';
+import { MockEmbedder, MockGitClient, MockLLMProvider } from '../src/adapters/mocks.js';
 import * as t from '../src/db/schema.js';
 import { EvalRepository, type StartRunInput } from '../src/modules/eval/repository.js';
 import type { EvalRunFinish } from '../src/modules/eval/types.js';
@@ -453,6 +470,683 @@ d('eval repository', () => {
       expect((await repo.getRun(ws, rb.run.id))?.run.costUsd).toBe(0);
       const row = await pg.handle.db.select().from(t.evalRuns).where(eq(t.evalRuns.id, ra.run.id));
       expect(row[0]?.status).toBe('failed');
+    });
+  });
+});
+
+
+// ============================================================ routes (T14)
+
+const A_DIFF = 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,1 +1,2 @@\n const a = 1;\n+const b = 2;\n';
+/** The pull request's current diff: `a.ts` sits next to `a.tsx` (AC-5). */
+const PR_DIFF =
+  A_DIFF +
+  'diff --git a/src/a.tsx b/src/a.tsx\n--- a/src/a.tsx\n+++ b/src/a.tsx\n@@ -1,1 +1,2 @@\n const x = 1;\n+const y = 2;\n';
+const REVIEW = { verdict: 'comment', summary: 's', score: 80, findings: [] };
+
+/** Answers a fixed review; every call waits for the gate while it is held. */
+class GatedLLM extends MockLLMProvider {
+  private gate: Promise<void> = Promise.resolve();
+  private open: () => void = () => {};
+  constructor() {
+    super('openai', { structured: REVIEW });
+  }
+  hold() {
+    this.gate = new Promise((resolve) => {
+      this.open = resolve;
+    });
+  }
+  release() {
+    this.open();
+  }
+  get requests(): StructuredRequest<unknown>[] {
+    return this.calls.filter((c) => c.method === 'completeStructured').map((c) => c.req as StructuredRequest<unknown>);
+  }
+  override async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
+    // Record and compute first, so a test sees the request before it opens the gate.
+    const result = super.completeStructured(req);
+    await this.gate;
+    return result;
+  }
+}
+
+/** A git that can fail, so a diff has to come from the stored files (or nothing). */
+class SwitchGit extends MockGitClient {
+  offline = false;
+  override async diff(...args: Parameters<MockGitClient['diff']>) {
+    if (this.offline) throw new Error('offline');
+    return super.diff(...args);
+  }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(check: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < 500 && !(await check()); i++) await wait(10);
+  if (!(await check())) throw new Error('condition not reached');
+}
+
+d('eval routes (Testcontainers pg)', () => {
+  let pg: PgFixture;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let ws: string;
+  let otherWs: string;
+  let llm: GatedLLM;
+  let git: SwitchGit;
+  let repo: EvalRepository;
+  let n = 0;
+
+  const overrides = () => ({
+    embedder: new MockEmbedder(),
+    git,
+    llm: { openai: llm, openrouter: llm, anthropic: llm },
+  });
+  const configOf = (extra: Record<string, unknown> = {}) => ({
+    ...loadConfig({ ...process.env, NODE_ENV: 'test' } as NodeJS.ProcessEnv),
+    logLevel: 'silent' as const,
+    ...extra,
+  });
+
+  beforeAll(async () => {
+    pg = await startPg();
+    await seed(pg.handle.db);
+    const [a] = await pg.handle.db.select().from(t.workspaces);
+    const [b] = await pg.handle.db.insert(t.workspaces).values({ name: 'eval-routes-other' }).returning();
+    if (!a || !b) throw new Error('no workspace');
+    ws = a.id;
+    otherWs = b.id;
+    llm = new GatedLLM();
+    git = new SwitchGit({ diff: PR_DIFF });
+    repo = new EvalRepository(pg.handle.db);
+    app = await buildApp({ config: configOf(), db: pg.handle.db, overrides: overrides() });
+  });
+  afterAll(async () => {
+    llm?.release();
+    await app?.close();
+    await pg?.stop();
+  });
+
+  // ---- helpers
+
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown) =>
+    app.inject({ method, url, ...(payload === undefined ? {} : { payload: payload as object }) });
+  const body = <T>(res: { json: () => unknown }) => res.json() as T;
+  const payloadOf = (name: string, over: Partial<EvalCaseInput> = {}): EvalCaseInput => ({
+    name,
+    input_diff: A_DIFF,
+    input_meta: { title: 'Add b', body: 'Adds b.', head_sha: null },
+    expectation: { type: 'must_find', file: 'src/a.ts', start_line: 2, end_line: 2 },
+    ...over,
+  });
+
+  async function newAgent(extra: Record<string, unknown> = {}): Promise<string> {
+    const res = await call('POST', '/agents', {
+      name: `Eval Routes Agent ${++n}`,
+      provider: 'openai',
+      model: 'gpt-4.1',
+      system_prompt: 'Original prompt.',
+      repo_intel: false,
+      ...extra,
+    });
+    expect(res.statusCode).toBe(201);
+    return body<{ id: string }>(res).id;
+  }
+  async function newSkill(name: string, text: string, extra: Record<string, unknown> = {}): Promise<string> {
+    const res = await call('POST', '/skills', { name, description: `Apply ${name}.`, type: 'rubric', body: text, ...extra });
+    expect(res.statusCode).toBe(200);
+    return body<{ id: string }>(res).id;
+  }
+  async function addCase(agentId: string, name: string, over: Partial<EvalCaseInput> = {}): Promise<EvalCase> {
+    const res = await call('POST', `/agents/${agentId}/eval-cases`, payloadOf(name, over));
+    expect(res.statusCode).toBe(201);
+    return body<EvalCase>(res);
+  }
+  const listOf = async (agentId: string) => body<EvalCaseList>(await call('GET', `/agents/${agentId}/eval-cases`));
+  const startRun = (agentId: string, payload: unknown = {}) => call('POST', `/agents/${agentId}/eval-runs`, payload);
+  const detailOf = async (runId: string) => {
+    const res = await call('GET', `/eval/runs/${runId}`);
+    expect(res.statusCode).toBe(200);
+    return body<EvalRunDetail>(res);
+  };
+  const settle = async (runId: string) => {
+    await waitFor(async () => (await detailOf(runId)).status !== 'running');
+    return detailOf(runId);
+  };
+  /** Hold the model for the body, and always open the gate again. */
+  async function gated(run: () => Promise<void>) {
+    llm.hold();
+    try {
+      await run();
+    } finally {
+      llm.release();
+    }
+  }
+  async function newPull(workspaceId = ws) {
+    const k = ++n;
+    const [r] = await pg.handle.db
+      .insert(t.repos)
+      .values({ workspaceId, owner: 'acme', name: `er-${k}`, fullName: `acme/er-${k}` })
+      .returning();
+    if (!r) throw new Error('no repo');
+    const [pull] = await pg.handle.db
+      .insert(t.pullRequests)
+      .values({
+        workspaceId,
+        repoId: r.id,
+        number: k,
+        title: 'Pull title',
+        author: 'dev',
+        branch: 'feat/x',
+        base: 'main',
+        headSha: `abcdef${k}`,
+        body: 'Pull body.',
+      })
+      .returning();
+    if (!pull) throw new Error('no pull');
+    return pull.id;
+  }
+  /** A review (of `agentId`, or none) holding one finding on `src/a.ts`. */
+  async function newFinding(
+    opts: { agentId?: string | null; workspaceId?: string; decided?: 'accepted' | 'dismissed' | null; line?: number } = {},
+  ) {
+    const workspaceId = opts.workspaceId ?? ws;
+    const prId = await newPull(workspaceId);
+    const [review] = await pg.handle.db
+      .insert(t.reviews)
+      .values({ workspaceId, prId, agentId: opts.agentId ?? null, kind: 'review', verdict: 'comment', summary: 's', score: 50 })
+      .returning();
+    if (!review) throw new Error('no review');
+    const decided = opts.decided === undefined ? 'accepted' : opts.decided;
+    const line = opts.line ?? 2;
+    const [finding] = await pg.handle.db
+      .insert(t.findings)
+      .values({
+        reviewId: review.id,
+        file: 'src/a.ts',
+        startLine: line,
+        endLine: line,
+        severity: 'CRITICAL',
+        category: 'security',
+        title: 'Hardcoded key',
+        rationale: 'because',
+        confidence: 0.9,
+        acceptedAt: decided === 'accepted' ? new Date() : null,
+        dismissedAt: decided === 'dismissed' ? new Date() : null,
+      })
+      .returning();
+    if (!finding) throw new Error('no finding');
+    return { findingId: finding.id, reviewId: review.id, prId };
+  }
+  const draftOf = (findingId: string) => call('GET', `/findings/${findingId}/eval-case-draft`);
+  const code = (res: { json: () => unknown }) => (res.json() as { error: { code: string } }).error.code;
+
+  // ---- draft (AC-3, AC-5, AC-6, AC-7)
+
+  describe('draft from a finding', () => {
+    it('freezes only the file of the finding, with the title, body and head commit, and stores nothing (AC-3, AC-5)', async () => {
+      const agent = await newAgent();
+      const { findingId, prId } = await newFinding({ agentId: agent });
+      const before = await listOf(agent);
+      const res = await draftOf(findingId);
+      expect(res.statusCode, res.body).toBe(200);
+      const draft = body<EvalCaseDraft>(res);
+      expect(draft.agent_id).toBe(agent);
+      expect(draft.case.input_diff).toContain('diff --git a/src/a.ts b/src/a.ts');
+      expect(draft.case.input_diff).not.toContain('a.tsx');
+      expect(draft.case.input_meta).toMatchObject({ title: 'Pull title', body: 'Pull body.' });
+      const [pull] = await pg.handle.db.select().from(t.pullRequests).where(eq(t.pullRequests.id, prId));
+      expect(draft.case.input_meta.head_sha).toBe(pull?.headSha);
+      expect(draft.case.expectation).toMatchObject({ type: 'must_find', file: 'src/a.ts', start_line: 2, end_line: 2 });
+      expect(draft.case.source_finding_id).toBe(findingId);
+      expect(await listOf(agent)).toEqual(before);
+      expect(before).toEqual({ dataset_version: 0, cases: [] });
+    });
+
+    it('drafts a dismissed finding as must_not_flag, and an undecided one is 409 finding_not_decided', async () => {
+      const agent = await newAgent();
+      const dismissed = await newFinding({ agentId: agent, decided: 'dismissed' });
+      expect(body<EvalCaseDraft>(await draftOf(dismissed.findingId)).case.expectation.type).toBe('must_not_flag');
+      const undecided = await newFinding({ agentId: agent, decided: null });
+      const res = await draftOf(undecided.findingId);
+      expect([res.statusCode, code(res)]).toEqual([409, 'finding_not_decided']);
+    });
+
+    it('a review without an agent, or with a deleted agent, is 409 finding_without_agent (AC-7)', async () => {
+      const none = await draftOf((await newFinding({ agentId: null })).findingId);
+      expect([none.statusCode, code(none)]).toEqual([409, 'finding_without_agent']);
+      const agent = await newAgent();
+      const { findingId } = await newFinding({ agentId: agent });
+      expect((await call('DELETE', `/agents/${agent}`)).statusCode).toBe(200);
+      const gone = await draftOf(findingId);
+      expect([gone.statusCode, code(gone)]).toEqual([409, 'finding_without_agent']);
+    });
+
+    it('lines outside the current diff, or no diff at all, are 409 finding_not_in_diff and store nothing (AC-6)', async () => {
+      const agent = await newAgent();
+      const outside = await draftOf((await newFinding({ agentId: agent, line: 50 })).findingId);
+      expect([outside.statusCode, code(outside)]).toEqual([409, 'finding_not_in_diff']);
+      const { findingId } = await newFinding({ agentId: agent });
+      git.offline = true;
+      try {
+        const offline = await draftOf(findingId);
+        expect([offline.statusCode, code(offline)]).toEqual([409, 'finding_not_in_diff']);
+      } finally {
+        git.offline = false;
+      }
+      expect((await listOf(agent)).cases).toEqual([]);
+    });
+  });
+
+  // ---- cases (AC-8, AC-10, AC-11, AC-12, AC-16, AC-17)
+
+  describe('cases', () => {
+    it('creates with 201, lists it and moves the dataset version 0 -> +1 per change (AC-8, AC-12, AC-17)', async () => {
+      const agent = await newAgent();
+      expect((await listOf(agent)).dataset_version).toBe(0);
+      const created = await addCase(agent, 'first');
+      expect(created).toMatchObject({ owner_kind: 'agent', owner_id: agent, name: 'first', last_outcome: null });
+      expect(await listOf(agent)).toMatchObject({ dataset_version: 1, cases: [{ id: created.id, name: 'first' }] });
+
+      const edited = await call('PUT', `/eval/cases/${created.id}`, payloadOf('first', { input_meta: { title: 'New title', body: 'New body.' }, notes: 'n' }));
+      expect(edited.statusCode).toBe(200);
+      const list = await listOf(agent);
+      expect(list.dataset_version).toBe(2);
+      expect(list.cases[0]).toMatchObject({ input_meta: { title: 'New title', body: 'New body.' }, notes: 'n' });
+      expect(await listOf(agent)).toEqual(list);
+
+      const second = await addCase(agent, 'second');
+      expect((await listOf(agent)).dataset_version).toBe(3);
+      expect((await call('DELETE', `/eval/cases/${second.id}`)).statusCode).toBe(200);
+      expect((await listOf(agent)).dataset_version).toBe(4);
+    });
+
+    it('refuses a repeated name with 409 eval_case_name_taken, on create, on rename, and for the same finding twice (AC-11)', async () => {
+      const agent = await newAgent();
+      const { findingId } = await newFinding({ agentId: agent });
+      const draft = body<EvalCaseDraft>(await draftOf(findingId)).case;
+      expect((await call('POST', `/agents/${agent}/eval-cases`, draft)).statusCode).toBe(201);
+      const again = await call('POST', `/agents/${agent}/eval-cases`, draft);
+      expect([again.statusCode, code(again)]).toEqual([409, 'eval_case_name_taken']);
+      const other = await addCase(agent, 'other');
+      const rename = await call('PUT', `/eval/cases/${other.id}`, payloadOf(draft.name));
+      expect([rename.statusCode, code(rename)]).toEqual([409, 'eval_case_name_taken']);
+      expect((await listOf(agent)).cases).toHaveLength(2);
+    });
+
+    it('refuses an unparsable diff, a missing file and lines outside the hunks with 422 and the field, storing nothing (AC-10)', async () => {
+      const agent = await newAgent();
+      const expectation = (over: object) => ({ ...payloadOf('x').expectation, ...over });
+      const bad: [string, Partial<EvalCaseInput>][] = [
+        ['input_diff', { input_diff: 'this is not a diff' }],
+        ['file', { expectation: expectation({ file: 'src/missing.ts' }) }],
+        ['start_line', { expectation: expectation({ start_line: 40, end_line: 41 }) }],
+        ['end_line', { expectation: expectation({ start_line: 2, end_line: 1 }) }],
+      ];
+      for (const [field, over] of bad) {
+        const res = await call('POST', `/agents/${agent}/eval-cases`, payloadOf(`bad-${field}`, over));
+        expect([res.statusCode, code(res)]).toEqual([422, 'eval_case_invalid']);
+        expect((res.json() as { error: { details: { field: string } } }).error.details.field).toBe(field);
+      }
+      const ok = await addCase(agent, 'ok');
+      const put = await call('PUT', `/eval/cases/${ok.id}`, payloadOf('ok', { input_diff: 'nope' }));
+      expect([put.statusCode, code(put)]).toEqual([422, 'eval_case_invalid']);
+      const list = await listOf(agent);
+      expect(list.dataset_version).toBe(1);
+      expect(list.cases.map((c) => c.input_diff)).toEqual([A_DIFF]);
+    });
+
+    it('accepts a diff of 200,000 characters and answers 422 (not 413) for a slightly larger one (NFR-4)', async () => {
+      const agent = await newAgent();
+      const sized = (size: number) => {
+        const pad = 'x'.repeat(size - A_DIFF.length);
+        return A_DIFF.replace('+const b = 2;\n', `+const b = 2; // ${pad}\n`).slice(0, size).padEnd(size, ' ');
+      };
+      const exact = await call('POST', `/agents/${agent}/eval-cases`, payloadOf('exact', { input_diff: sized(200_000) }));
+      expect(exact.statusCode).toBe(201);
+      const over = await call('POST', `/agents/${agent}/eval-cases`, payloadOf('over', { input_diff: sized(200_001) }));
+      expect([over.statusCode, code(over)]).toEqual([422, 'validation_error']);
+      const put = await call('PUT', `/eval/cases/${body<EvalCase>(exact).id}`, payloadOf('exact', { input_diff: sized(200_001) }));
+      expect(put.statusCode).toBe(422);
+      expect(
+        (await call('POST', `/agents/${agent}/eval-cases`, payloadOf('long-name', { name: 'n'.repeat(81) }))).statusCode,
+      ).toBe(422);
+    });
+
+    it('leaves past runs unchanged when a case is deleted (AC-16)', async () => {
+      const agent = await newAgent();
+      const doomed = await addCase(agent, 'doomed');
+      const run = body<EvalRunSummary>(await startRun(agent));
+      const before = await settle(run.id);
+      expect((await call('DELETE', `/eval/cases/${doomed.id}`)).statusCode).toBe(200);
+      expect((await listOf(agent)).cases).toEqual([]);
+      expect(await detailOf(run.id)).toEqual(before);
+      expect(before.cases.map((c) => [c.id, c.name, c.input_diff])).toEqual([[doomed.id, 'doomed', A_DIFF]]);
+      expect(before.results).toHaveLength(1);
+    });
+
+    it('stores a case from a draft whose source finding is later deleted, and still edits it (AC-51)', async () => {
+      const agent = await newAgent();
+      const { findingId } = await newFinding({ agentId: agent });
+      const draft = body<EvalCaseDraft>(await draftOf(findingId)).case;
+      const created = body<EvalCase>(await call('POST', `/agents/${agent}/eval-cases`, draft));
+      expect(created.source_finding_id).toBe(findingId);
+      await pg.handle.db.delete(t.findings).where(eq(t.findings.id, findingId));
+      const edited = await call('PUT', `/eval/cases/${created.id}`, { ...draft, notes: 'still editable' });
+      expect(edited.statusCode).toBe(200);
+      expect(body<EvalCase>(edited)).toMatchObject({ source_finding_id: findingId, notes: 'still editable' });
+    });
+  });
+
+  // ---- runs (AC-21, AC-22, AC-23, AC-25, AC-26)
+
+  describe('runs', () => {
+    it('refuses a run of an agent without cases with 409 eval_no_cases and stores no run (AC-25)', async () => {
+      const agent = await newAgent();
+      const res = await startRun(agent);
+      expect([res.statusCode, code(res)]).toEqual([409, 'eval_no_cases']);
+      expect(body<EvalRunSummary[]>(await call('GET', `/agents/${agent}/eval-runs`))).toEqual([]);
+    });
+
+    it('starts with 202 and the summary at once, snapshots everything, and serves it in the detail (AC-21, AC-23)', async () => {
+      const agent = await newAgent({ strategy: 'single-pass' });
+      const [one, two, off] = await Promise.all([
+        newSkill(`snap-one-${agent}`, 'one body'),
+        newSkill(`snap-two-${agent}`, 'two body'),
+        newSkill(`snap-off-${agent}`, 'off body', { enabled: false }),
+      ]);
+      await newSkill(`snap-unlinked-${agent}`, 'unlinked body');
+      expect((await call('POST', `/agents/${agent}/skills`, { skill_ids: [two, off, one] })).statusCode).toBe(200);
+      const first = await addCase(agent, 'c1');
+      const second = await addCase(agent, 'c2');
+      let runId = '';
+      await gated(async () => {
+        const res = await startRun(agent, { trials: 2 });
+        expect(res.statusCode).toBe(202);
+        const summary = body<EvalRunSummary>(res);
+        runId = summary.id;
+        expect(summary).toMatchObject({
+          agent_id: agent,
+          provider: 'openai',
+          model: 'gpt-4.1',
+          dataset_version: 2,
+          trials: 2,
+          status: 'running',
+          trials_total: 4,
+          cases_total: 2,
+        });
+        const running = await detailOf(summary.id);
+        expect(running.config.system_prompt).toBe('Original prompt.');
+        expect(running.config.strategy).toBe('single-pass');
+        expect(running.config.skills.map((s) => [s.name, s.version, s.body])).toEqual([
+          [`snap-two-${agent}`, 1, 'two body'],
+          [`snap-one-${agent}`, 1, 'one body'],
+        ]);
+        expect(running.cases.map((c) => [c.id, c.name])).toEqual([[first.id, 'c1'], [second.id, 'c2']]);
+        expect(running.agent_name).toContain('Eval Routes Agent');
+      });
+      expect((await settle(runId)).status).toBe('done');
+    });
+
+    it('answers one 202 and one 409 eval_run_in_progress to two starts at once (AC-26)', async () => {
+      const agent = await newAgent();
+      await addCase(agent, 'only');
+      let live = '';
+      await gated(async () => {
+        const [a, b] = await Promise.all([startRun(agent), startRun(agent)]);
+        live = body<EvalRunSummary>(a.statusCode === 202 ? a : b).id;
+        expect([a.statusCode, b.statusCode].sort()).toEqual([202, 409]);
+        const refused = a.statusCode === 409 ? a : b;
+        expect(code(refused)).toBe('eval_run_in_progress');
+        expect(body<EvalRunSummary[]>(await call('GET', `/agents/${agent}/eval-runs`))).toHaveLength(1);
+      });
+      await settle(live);
+    });
+
+    it('executes only from the snapshot when the case, prompt and skill change during the run (AC-22)', async () => {
+      const agent = await newAgent();
+      const skill = await newSkill(`frozen-${agent}`, 'frozen skill body');
+      await call('POST', `/agents/${agent}/skills`, { skill_ids: [skill] });
+      const only = await addCase(agent, 'frozen-case');
+      await gated(async () => {
+        const before = llm.requests.length;
+        const summary = body<EvalRunSummary>(await startRun(agent));
+        const frozen = await detailOf(summary.id);
+        await waitFor(() => llm.requests.length > before);
+        expect((await call('PUT', `/eval/cases/${only.id}`, payloadOf('frozen-case', { input_meta: { title: 'EDITED', body: 'EDITED' } }))).statusCode).toBe(200);
+        expect((await call('PUT', `/agents/${agent}`, { system_prompt: 'EDITED prompt.' })).statusCode).toBe(200);
+        expect((await call('PUT', `/skills/${skill}`, { body: 'EDITED skill body' })).statusCode).toBe(200);
+        llm.release();
+        const done = await settle(summary.id);
+        expect(done.status).toBe('done');
+        const sent = JSON.stringify(llm.requests[before]?.messages);
+        expect(sent).toContain('Original prompt.');
+        expect(sent).toContain('frozen skill body');
+        expect(sent).not.toContain('EDITED');
+        expect({ config: done.config, cases: done.cases }).toEqual({ config: frozen.config, cases: frozen.cases });
+        expect(llm.requests.length).toBe(before + 1);
+      });
+    });
+
+    it('keeps cases and runs when a skill, a finding, a review and a pull request are deleted (AC-51)', async () => {
+      const agent = await newAgent();
+      const skill = await newSkill(`keep-${agent}`, 'keep skill body');
+      await call('POST', `/agents/${agent}/skills`, { skill_ids: [skill] });
+      const { findingId, reviewId, prId } = await newFinding({ agentId: agent });
+      const draft = body<EvalCaseDraft>(await draftOf(findingId)).case;
+      const created = body<EvalCase>(await call('POST', `/agents/${agent}/eval-cases`, draft));
+      const run = await settle(body<EvalRunSummary>(await startRun(agent)).id);
+      const snapshot = { cases: await listOf(agent), run };
+
+      expect((await call('DELETE', `/skills/${skill}`)).statusCode).toBe(200);
+      await pg.handle.db.delete(t.findings).where(eq(t.findings.id, findingId));
+      await pg.handle.db.delete(t.reviews).where(eq(t.reviews.id, reviewId));
+      await pg.handle.db.delete(t.pullRequests).where(eq(t.pullRequests.id, prId));
+
+      expect(await listOf(agent)).toEqual(snapshot.cases);
+      expect(await detailOf(run.id)).toEqual(snapshot.run);
+      expect(snapshot.cases.cases[0]).toMatchObject({ id: created.id, input_diff: draft.input_diff });
+      expect(run.config.skills.map((s) => [s.name, s.body])).toEqual([[`keep-${agent}`, 'keep skill body']]);
+    });
+
+    it('deletes the cases, runs and results with the agent, and starts no further trial (AC-50)', async () => {
+      const agent = await newAgent();
+      for (let i = 1; i <= 5; i++) await addCase(agent, `c${i}`);
+      const finished = await settle(body<EvalRunSummary>(await startRun(agent)).id);
+      await gated(async () => {
+        const before = llm.requests.length;
+        const live = body<EvalRunSummary>(await startRun(agent, { trials: 2 }));
+        await waitFor(() => llm.requests.length === before + 3);
+        expect((await call('DELETE', `/agents/${agent}`)).statusCode).toBe(200);
+        llm.release();
+        await wait(300);
+        expect(llm.requests.length).toBe(before + 3);
+        expect((await call('GET', `/eval/runs/${live.id}`)).statusCode).toBe(404);
+      });
+      const db = pg.handle.db;
+      const runIds = [finished.id];
+      expect(await db.select().from(t.evalRuns).where(eq(t.evalRuns.agentId, agent))).toEqual([]);
+      expect(await db.select().from(t.evalCases).where(eq(t.evalCases.ownerId, agent))).toEqual([]);
+      expect(await db.select().from(t.evalDatasets).where(eq(t.evalDatasets.agentId, agent))).toEqual([]);
+      expect(await db.select().from(t.evalRunResults).where(inArray(t.evalRunResults.runId, runIds))).toEqual([]);
+    });
+
+    it('lists runs newest first, and the dashboard holds every agent and the latest 20 runs of all (AC-45)', async () => {
+      const a = await newAgent();
+      const b = await newAgent();
+      const idle = await newAgent();
+      await addCase(a, 'a-case');
+      await addCase(b, 'b-case');
+      const ids: string[] = [];
+      for (let i = 0; i < 11; i++) {
+        for (const agent of [a, b]) ids.push((await settle(body<EvalRunSummary>(await startRun(agent)).id)).id);
+      }
+      const history = body<EvalRunSummary[]>(await call('GET', `/agents/${a}/eval-runs`));
+      expect(history).toHaveLength(11);
+      expect(history.map((r) => r.id)).toEqual(ids.filter((_, i) => i % 2 === 0).reverse());
+
+      const board = body<EvalDashboard>(await call('GET', '/eval/dashboard'));
+      expect(board.recent_runs).toHaveLength(20);
+      expect(board.recent_runs.map((r) => r.id)).toEqual(ids.slice(-20).reverse());
+      const byId = new Map(board.agents.map((x) => [x.id, x]));
+      expect(byId.get(a)?.latest_run?.id).toBe(ids[ids.length - 2]);
+      expect(byId.get(b)?.latest_run?.id).toBe(ids[ids.length - 1]);
+      expect(byId.get(idle)?.latest_run).toBeNull();
+      expect(board.recent_runs.every((r) => r.status === 'done')).toBe(true);
+    });
+
+    it('answers 429 to the 11th start in a minute (NFR-1)', async () => {
+      const agent = await newAgent();
+      // The global rate-limit plugin is off under NODE_ENV=test: a second app with it on.
+      const limited = await buildApp({
+        config: configOf({ nodeEnv: 'development' }),
+        db: pg.handle.db,
+        overrides: overrides(),
+      });
+      try {
+        const codes: number[] = [];
+        for (let i = 0; i < 11; i++) {
+          const res = await limited.inject({ method: 'POST', url: `/agents/${agent}/eval-runs`, payload: {} });
+          codes.push(res.statusCode);
+        }
+        expect(codes.slice(0, 10)).toEqual(Array(10).fill(409));
+        expect(codes[10]).toBe(429);
+      } finally {
+        await limited.close();
+      }
+    });
+
+    it('rejects trials out of 1..5 with 422', async () => {
+      const agent = await newAgent();
+      await addCase(agent, 'trials');
+      for (const trials of [0, 6, 1.5]) expect((await startRun(agent, { trials })).statusCode).toBe(422);
+      expect(body<EvalRunSummary[]>(await call('GET', `/agents/${agent}/eval-runs`))).toEqual([]);
+    });
+  });
+
+  // ---- boot clean-up (AC-31)
+
+  describe('boot clean-up', () => {
+    it('a new buildApp ends a running run as failed, keeping its results and cost, with no metrics (AC-31)', async () => {
+      const agent = await newAgent();
+      const stored = await addCase(agent, 'interrupted');
+      const started = await repo.startRun({
+        workspaceId: ws,
+        agentId: agent,
+        agentName: 'Agent',
+        agentVersion: 1,
+        provider: 'openai',
+        model: 'gpt-4.1',
+        trials: 2,
+        config: { system_prompt: 'p', strategy: 'single-pass', skills: [] },
+      });
+      if (started.kind !== 'ok') throw new Error(`run not started: ${started.kind}`);
+      const result: EvalTrialResult = {
+        case_id: stored.id,
+        trial: 1,
+        status: 'answered',
+        error: null,
+        pass: true,
+        kept: [],
+        dropped: [],
+        duration_ms: 5,
+        tokens_in: 10,
+        tokens_out: 4,
+        cost_usd: 0.25,
+      };
+      expect(await repo.saveResult(started.run.id, result)).toBe(true);
+      expect((await detailOf(started.run.id)).status).toBe('running');
+
+      const restarted = await buildApp({ config: configOf(), db: pg.handle.db, overrides: overrides() });
+      try {
+        const after = body<EvalRunDetail>(await restarted.inject({ method: 'GET', url: `/eval/runs/${started.run.id}` }));
+        expect(after).toMatchObject({
+          status: 'failed',
+          error: 'interrupted by a server restart',
+          recall: null,
+          precision: null,
+          grounding_pass_rate: null,
+          findings_kept: 0,
+          cases_passed: 0,
+          tokens_in: 10,
+          tokens_out: 4,
+          cost_usd: 0.25,
+        });
+        expect(after.results).toHaveLength(1);
+        // Not resumed, and the agent can start a new run.
+        expect(llm.requests.length).toBeGreaterThan(0);
+        const next = await restarted.inject({ method: 'POST', url: `/agents/${agent}/eval-runs`, payload: {} });
+        expect(next.statusCode).toBe(202);
+        await settle(body<EvalRunSummary>(next).id);
+      } finally {
+        await restarted.close();
+      }
+    });
+  });
+
+  // ---- isolation (NFR-7): unknown and foreign ids are 404 on every route
+
+  describe('unknown and foreign ids', () => {
+    it('are 404 on every route with an id, and a foreign row stays untouched', async () => {
+      const [foreignAgent] = await pg.handle.db
+        .insert(t.agents)
+        .values({ workspaceId: otherWs, name: `foreign-${++n}`, provider: 'openai', model: 'm', systemPrompt: 'p' })
+        .returning();
+      if (!foreignAgent) throw new Error('no agent');
+      const made = await repo.createCase(otherWs, foreignAgent.id, payloadOf('foreign-case'));
+      if (made.kind !== 'ok') throw new Error('no case');
+      const run = await repo.startRun({
+        workspaceId: otherWs,
+        agentId: foreignAgent.id,
+        agentName: 'Foreign',
+        agentVersion: 1,
+        provider: 'openai',
+        model: 'm',
+        trials: 1,
+        config: { system_prompt: 'p', strategy: 'single-pass', skills: [] },
+      });
+      if (run.kind !== 'ok') throw new Error('no run');
+      const foreignFinding = await newFinding({ agentId: foreignAgent.id, workspaceId: otherWs });
+      const ownAgent = await newAgent();
+
+      const routes = (agentId: string, caseId: string, runId: string, findingId: string) => [
+        ['GET', `/findings/${findingId}/eval-case-draft`, undefined],
+        ['GET', `/agents/${agentId}/eval-cases`, undefined],
+        ['POST', `/agents/${agentId}/eval-cases`, payloadOf('probe')],
+        ['PUT', `/eval/cases/${caseId}`, payloadOf('probe')],
+        ['DELETE', `/eval/cases/${caseId}`, undefined],
+        ['POST', `/agents/${agentId}/eval-runs`, {}],
+        ['GET', `/agents/${agentId}/eval-runs`, undefined],
+        ['GET', `/eval/runs/${runId}`, undefined],
+      ] as const;
+      const unknown = routes(randomUUID(), randomUUID(), randomUUID(), randomUUID());
+      const foreign = routes(foreignAgent.id, made.case.id, run.run.id, foreignFinding.findingId);
+      for (const [label, set] of [['unknown', unknown], ['foreign', foreign]] as const) {
+        for (const [method, url, payload] of set) {
+          const res = await call(method, url, payload);
+          expect([label, method, url.replace(/[0-9a-f-]{36}/g, ':id'), res.statusCode]).toEqual([
+            label,
+            method,
+            url.replace(/[0-9a-f-]{36}/g, ':id'),
+            404,
+          ]);
+        }
+      }
+      // A finding of another workspace cannot be the source of an own case either.
+      const source = await call('POST', `/agents/${ownAgent}/eval-cases`, payloadOf('probe', { source_finding_id: foreignFinding.findingId }));
+      expect(source.statusCode).toBe(404);
+      expect((await listOf(ownAgent)).cases).toEqual([]);
+      // Nothing of the other workspace changed, and the dashboard does not show it.
+      expect((await repo.getCase(otherWs, made.case.id))?.name).toBe('foreign-case');
+      expect((await repo.listCases(otherWs, foreignAgent.id)).datasetVersion).toBe(1);
+      expect(await repo.listRuns(otherWs, foreignAgent.id, 10)).toHaveLength(1);
+      const board = body<EvalDashboard>(await call('GET', '/eval/dashboard'));
+      expect(board.agents.map((x) => x.id)).not.toContain(foreignAgent.id);
+      expect(board.recent_runs.map((r) => r.id)).not.toContain(run.run.id);
+    });
+
+    it('a malformed id is 422, not a server error', async () => {
+      for (const url of ['/agents/nope/eval-cases', '/eval/runs/nope', '/findings/nope/eval-case-draft']) {
+        expect((await call('GET', url)).statusCode).toBe(422);
+      }
     });
   });
 });

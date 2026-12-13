@@ -18,6 +18,7 @@ import { StructuredOutputError } from '@devdigest/shared';
 import { AppError } from './platform/errors.js';
 import { modules } from './modules/index.js';
 import { ReviewService } from './modules/reviews/service.js';
+import { EvalService } from './modules/eval/service.js';
 
 // Attach the DI container to every request/instance.
 declare module 'fastify' {
@@ -83,6 +84,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     if (reaped > 0) app.log.info({ reaped }, 'reaped stale running agent_runs on boot');
   } catch (err) {
     app.log.warn({ err: (err as Error).message }, 'stale-run reaping failed (non-fatal)');
+  }
+
+  // Same for eval runs: they run in this process, so any `running` row is
+  // orphaned. Its own try: a failure here must not skip the review reaper above
+  // or stop the server from starting.
+  try {
+    const reaped = await new EvalService(container, app.log).reapStaleRuns();
+    if (reaped > 0) app.log.info({ reaped }, 'ended stale running eval runs on boot');
+  } catch (err) {
+    app.log.warn({ err: (err as Error).message }, 'stale eval run clean-up failed (non-fatal)');
   }
 
   // Security headers (X-Content-Type-Options, X-Frame-Options, …). The API
