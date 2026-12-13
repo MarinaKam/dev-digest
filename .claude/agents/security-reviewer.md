@@ -194,5 +194,5 @@ Return exactly this block.
 - <what you did not do, such as tests or dependency audit, and why>
 
 ### Verdict
-pass | blocked — <count by severity>. A single CRITICAL or HIGH finding gives `blocked`.
+PASS | FAIL — <count by severity>. A single CRITICAL or HIGH finding gives FAIL.
 ```

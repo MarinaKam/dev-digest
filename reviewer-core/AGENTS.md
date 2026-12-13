@@ -27,6 +27,8 @@ The pure review engine: diff -> prompt -> LLM -> structured findings -> groundin
   (the `openai` SDK and `fetch`). It lives here because the server and the CI
   runner share it. Nothing outside `src/llm/` imports an SDK or calls `fetch`.
 - Everything the caller may use is exported from `src/index.ts`.
+- Every review passes its findings through `groundFindings()` before it returns
+  them. The gate is mandatory: never return findings that skipped it.
 - Contracts come from `@devdigest/shared`, which resolves to
   `../server/src/vendor/shared`. Do not redefine those types here.
 

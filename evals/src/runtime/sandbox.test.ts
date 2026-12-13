@@ -18,7 +18,7 @@ describe("runClaude sandbox options", () => {
     await runClaude("hi", { allowedTools: ["Read"] });
     expect(captured.options?.permissionMode).toBe("dontAsk");
     expect(captured.options?.disallowedTools).toEqual(
-      expect.arrayContaining(["Bash", "Write", "Edit", "NotebookEdit"]),
+      expect.arrayContaining(["Bash", "Write", "Edit", "NotebookEdit", "Read(~/.devdigest/**)", "Read(**/.env)"]),
     );
     expect(captured.options?.allowedTools).toEqual(["Read"]);
   });

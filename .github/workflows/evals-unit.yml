@@ -7,10 +7,12 @@ on:
     branches: [main]
     paths:
       - 'evals/**'
+      - '.claude/skills/**'
       - '.github/workflows/evals-unit.yml'
   pull_request:
     paths:
       - 'evals/**'
+      - '.claude/skills/**'
       - '.github/workflows/evals-unit.yml'
 
 permissions:
@@ -45,3 +47,6 @@ jobs:
       - run: pnpm typecheck
 
       - run: pnpm exec vitest run src --reporter=default
+
+      # Static checks of every skill: front matter, size, broken links.
+      - run: pnpm eval:quality
