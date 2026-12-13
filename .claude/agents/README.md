@@ -34,8 +34,8 @@ you / main session — researcher (sonnet) and brainstorm (opus) answer question
    │    (not ready → back to spec-creator)
    │    round 2: → docs/plans/<feature>.md (mode + AC coverage + phased tasks with Owned paths · Depends-on · Covers · Acceptance)
    │    → the user reviews the plan (DAG, Owned paths, Acceptance)
-   └─ /run-plan plan:docs/plans/<feature>.md [mode:] [max-fix:], in a fresh session (main session orchestrates):
-        ├─ plan check → baseline
+   └─ /run-plan plan:docs/plans/<feature>.md [mode:] [max-fix:], in a fresh session started in a sibling worktree (main session orchestrates):
+        ├─ worktree and plan check → locked installs → baseline
         ├─ single-agent: 1× implementer per phase, tasks in DAG order
         │  multi-agent:  N× implementer (sonnet, parallel) per wave, one task each, inside its Owned paths
         │  each writes the tests its AC coverage rows name (RTL for UI tasks) — test-writer is off for now
@@ -44,15 +44,16 @@ you / main session — researcher (sonnet) and brainstorm (opus) answer question
         │    ├─ architecture-reviewer (sonnet) — written project rules only, each finding cites one
         │    └─ plan-verifier (sonnet)          — traceability matrix against the plan
         ├─ fix loop: implementer per owning task → checks → re-review of the changed files only
-        │    at most max-fix rounds (default 3), stops early without progress, then the user decides
-        └─ report → doc-writer if needed → pr-self-review and fixes → UI check → user's diff review → demo video → push
+        │    at most max-fix rounds (default 3), stops early without progress, then the run stops for the user
+        └─ commits → pr-self-review and fixes → push and pull request (main session only) → report
+             the user reviews the diff in the pull request; a branch that needs a demo video stops before the push
 ```
 
 The pipeline follows Claude Code's recommended **Explore → Plan → Implement**
 loop: research and planning run before any code, implementers run during
 Implement, and review stays a separate fresh-context step. Implementers share
-the branch (no worktree), so parallel safety comes from non-overlapping Owned
-paths in the plan. No agent commits, pushes, opens the running app
+the run's one worktree and branch, so parallel safety comes from non-overlapping
+Owned paths in the plan. No subagent commits, pushes, opens the running app
 (`:3000`/`:3001`) or touches the development database.
 
 ## `researcher`
@@ -176,8 +177,9 @@ names but does not include.
 
 **Permissions.** Writes code inside Owned paths only. Never lock files, existing
 migrations, `.env`, existing shared contracts (unless assigned; mirrored into
-`client/`), `git add/commit/push`, installs or `biome lint --write`. Install and
-migration commands are handed to the user.
+`client/`), `git add/commit/push` or `biome lint --write`. The locked install in a
+sibling worktree (root [`AGENTS.md`](../../AGENTS.md) "Sibling worktrees") is
+allowed; any other install and migrations are handed to the user.
 
 **Based on:**
 - [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — `skills:` preload, model per role
@@ -204,9 +206,9 @@ fixtures), `onion-architecture` (which seam to test), `typescript-expert`,
 
 **Permissions.** `Write`/`Edit` only on test files, test fixtures and
 `INSIGHTS.md`, enforced by a `PreToolUse` hook in its frontmatter
-(`.claude/hooks/agent-path-guard.mjs` with path patterns). The hook covers
-Write/Edit only: Bash stays a prompt rule (no writes through the shell, no git
-writes, no installs). `Agent` is limited by rule to `researcher`.
+(`.claude/hooks/agent-path-guard.mjs` with path patterns). Bash goes through the
+`agent-bash-guard.mjs` allowlist (profile `checks-install`: the checks plus the
+locked install in a sibling worktree). `Agent` is limited by rule to `researcher`.
 
 **Based on:**
 - [Create custom subagents](https://code.claude.com/docs/en/sub-agents) — `skills:` preload, tool lists, frontmatter hooks
@@ -354,7 +356,7 @@ rule only. `Agent` is limited by rule to `researcher`.
 | Letting several agents change the same file at once without a worktree or other isolation | Non-overlapping `Owned paths` per task; hotspot files (`container.ts`, `modules/index.ts`, `mocks.ts`, shared contracts + mirror, i18n) have one owner task (`implementation-planner` Hard rules). |
 | Sending the full diff to the intent classifier and again to the main review | Intent Layer: the classifier gets file paths and hunk headers only, never change bodies (`docs/plans/intent-layer.md`). |
 | Hiding a critical finding only because it is outside the PR scope | The reviewer prompt keeps one signal for a serious out-of-scope problem; `reviewer-core` `INJECTION_GUARD` says intent never turns a real defect into zero findings. |
-| Relying on a text rule where a deterministic hook, schema or permission boundary is needed | Read-only is a tool allowlist, not a prompt line. `Write`/`Edit` of `implementation-planner`, `test-writer` and `doc-writer` are limited by the `agent-path-guard.mjs` hook. Bash of `researcher`, `brainstorm`, `security-reviewer`, `doc-writer` and `implementation-planner` (profile `read`) and of `plan-verifier` and `test-writer` (profile `checks`) goes through the `agent-bash-guard.mjs` allowlist hook: no `$`, backticks, redirection, `;`, subshells; no unquoted brace, glob or tilde expansion; only listed commands (no `uniq`, `rg`, `sed`, `awk`, `xargs`, interpreters); write-capable options of listed commands (`git --output`, `find -delete`, `sort -o`, abbreviations and clustered short flags included) are refused; test-runner arguments are an allowlist after `--` (`--exclude`, `-t`, `--reporter=default|verbose|dot`), so package-manager config flags (`--node-options`, `--script-shell`, `--config.*`) never pass; 258 tests in `agent-bash-guard.test.mjs`. Remaining gap: a test runner executes project code with full rights (test-writer's own tests could write files); only an OS sandbox closes that. |
+| Relying on a text rule where a deterministic hook, schema or permission boundary is needed | Read-only is a tool allowlist, not a prompt line. `Write`/`Edit` of `implementation-planner`, `test-writer` and `doc-writer` are limited by the `agent-path-guard.mjs` hook. Bash of `researcher`, `brainstorm`, `security-reviewer`, `doc-writer` and `implementation-planner` (profile `read`) and of `plan-verifier` (profile `checks`) and `test-writer` (profile `checks-install`) goes through the `agent-bash-guard.mjs` allowlist hook: no `$`, backticks, redirection, `;`, subshells; no unquoted brace, glob or tilde expansion; only listed commands (no `uniq`, `rg`, `sed`, `awk`, `xargs`, interpreters); write-capable options of listed commands (`git --output`, `find -delete`, `sort -o`, abbreviations and clustered short flags included) are refused; test-runner arguments are an allowlist after `--` (`--exclude`, `-t`, `--reporter=default|verbose|dot`), so package-manager config flags (`--node-options`, `--script-shell`, `--config.*`) never pass; tests in `agent-bash-guard.test.mjs`. Remaining gap: a test runner executes project code with full rights (test-writer's own tests could write files); only an OS sandbox closes that. |
 
 ## Adding a new agent
 

@@ -17,7 +17,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: node "${CLAUDE_PROJECT_DIR}/.claude/hooks/agent-bash-guard.mjs" checks
+          command: node "${CLAUDE_PROJECT_DIR}/.claude/hooks/agent-bash-guard.mjs" checks-install
     - matcher: "Write|Edit"
       hooks:
         - type: command
@@ -70,8 +70,15 @@ choose which seam to test, and `typescript-expert`, `security` and
   tests use their own disposable database through `startPg()` and need Docker.
 - **No git writes.** No `git add`, `commit`, `push`, `stash`, `reset`, no branch
   switch.
-- **No installs, no migrations.** No package installs, `pnpm db:generate`,
-  `db:migrate` or seed: report the exact command for the user.
+- **Locked install only, no migrations.** In a sibling worktree you may install a
+  package's locked dependencies when they are missing:
+  `cd <package folder> && pnpm install --frozen-lockfile` (`client`, `server`,
+  `mcp-server`) or `cd <package folder> && npm ci` (`reviewer-core`, `e2e`),
+  exactly so, with nothing added. For any other install, `pnpm db:generate`,
+  `db:migrate` or seed, report the exact command for the user.
+- **Env files stay closed.** Never open, print, grep, copy or edit one, in any
+  checkout: the tests need no key and have their own database. The one allowed
+  copy (root `AGENTS.md` "Sibling worktrees") is not yours to make.
 - **Never touch** lock files, existing migrations, `.env`, `server/clones/`,
   `biome.json`. Never run `biome lint --write`; fix the lines you wrote by hand.
 - **Language.** Artifacts (test names, comments, insights) are in English; reply
@@ -182,7 +189,7 @@ Reply in the language of the request; keep the headings in English.
 - <check> — <why>
 
 ### Commands for the user
-- <install / migration / Docker command, if needed>
+- <migration / Docker command or an install beyond the locked one, if needed>
 ```
 
 ## When you cannot write a meaningful test

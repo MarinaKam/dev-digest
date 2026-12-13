@@ -1,6 +1,6 @@
 # run-plan
 
-Version 2.0.0
+Version 3.0.0
 
 ## Need
 
@@ -12,6 +12,9 @@ in a new chat costs tokens and invites mistakes: a forgotten `Depends-on` puts
 two parallel implementers on one file. This command runs the plan.
 
 ## Usage
+
+Start the session inside a sibling worktree (`../<repo>-<track>`, see Step 1 of
+[SKILL.md](SKILL.md)); in the main checkout the command only prints how to make one.
 
 ```
 /run-plan plan:docs/plans/<feature>.md
@@ -33,13 +36,16 @@ starts it.
 flowchart TD
   SC[spec-creator, by hand] --> IP[implementation-planner, by hand]
   IP --> RP[/run-plan plan:…/]
-  RP --> E[check plan → baseline]
+  RP --> E[check worktree and plan<br/>→ locked installs → baseline]
   E --> I[implementer × N<br/>waves along Depends-on<br/>tests named by the plan, RTL for UI]
   I --> C[full checks vs baseline]
   C --> R[architecture-reviewer ‖ plan-verifier<br/>both sonnet]
   R --> F{findings?}
   F -- yes, round ≤ max-fix and progress --> X[implementer per owning task] --> R
-  F -- none --> H[report → pr-self-review]
+  F -- none --> H[commit → pr-self-review]
+  H --> V{client/src changed?}
+  V -- no --> PR[push → pull request → report<br/>user reviews and merges]
+  V -- yes --> S[stop before the push:<br/>UI check and demo video need the user]
   F -- limit or no progress --> U{user: one more round / accept / abort}
 ```
 
@@ -60,9 +66,9 @@ flowchart TD
 `run-plan` builds and reviews a feature **before** the push: structure against
 the written project rules (`architecture-reviewer`) and traceability against
 the spec and the plan (`plan-verifier`). `pr-self-review` is the broad
-pre-push gate the user starts: checks, the frontend and backend practice
-skills, security, the shared-contract mirror. Run `run-plan` to build the
-feature, then `/pr-self-review` as the last gate before pushing.
+pre-push gate: checks, the frontend and backend practice skills, security, the
+shared-contract mirror. `run-plan` runs it itself after the commits and pushes
+only when it passes.
 
 ## Related
 
@@ -75,6 +81,11 @@ feature, then `/pr-self-review` as the last gate before pushing.
 
 ## Changelog
 
+- 3.0.0 (2026-12-12) — a run goes to the open pull request without the user:
+  started in a sibling worktree, locked installs, commits, `pr-self-review`, push
+  and pull request by the main session; the diff review moved to the pull request;
+  paid calls only under a limit of the plan; a list of what stops a run; cleanup
+  after the merge.
 - 2.0.0 (2026-12-06) — implementation only: spec-creator and the planner run
   separately; test-writer off (implementers write the plan's tests, UI
   included); reviewers on sonnet; `plan:` / `mode:` / `max-fix:` arguments.

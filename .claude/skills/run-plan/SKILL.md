@@ -1,22 +1,22 @@
 ---
 name: run-plan
-description: "Implements an approved Implementation Plan (docs/plans/<feature>.md, written by the implementation-planner agent): implementers along the plan's Depends-on DAG (in parallel by Owned paths in multi-agent mode), then architecture-reviewer and plan-verifier in parallel, then a bounded fix loop, then a report. Does not write specs or plans: spec-creator and implementation-planner are run separately by the user. Use when the user types /run-plan plan:<path>."
+description: "Implements an approved Implementation Plan (docs/plans/<feature>.md, written by the implementation-planner agent) without stopping for the user, in a session started inside a sibling worktree: locked installs, implementers along the plan's Depends-on DAG (in parallel by Owned paths in multi-agent mode), then architecture-reviewer and plan-verifier in parallel, then a bounded fix loop, then commits, pr-self-review and the pull request. Does not write specs or plans: spec-creator and implementation-planner are run separately by the user. Use when the user types /run-plan plan:<path>."
 argument-hint: "plan:<docs/plans/<feature>.md> [mode:multi|single] [max-fix:<n>]"
 disable-model-invocation: true
 metadata:
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 # Run plan
 
-Implements one approved plan, fully autonomous: the user already reviewed the
-spec and the plan by hand. The main session orchestrates every step; no agent
-starts another writer. The user is asked only when the fix loop runs out or
-an agent is blocked.
+Implements one approved plan, from the first install to the open pull request,
+without stopping for the user. The user approved the spec and the plan before
+the run, reviews the diff in the pull request and merges it. The main session
+orchestrates every step; no agent starts another writer.
 
 Not part of this command: `spec-creator` and `implementation-planner` (the
 user runs them separately, before), and `test-writer` (switched off for now
-to save tokens: tests come from the implementers, see Step 3).
+to save tokens: tests come from the implementers, see Step 4).
 
 Project conventions win: check commands come from the root `AGENTS.md`
 "Verify a change" and the package `AGENTS.md`, never from memory.
@@ -34,27 +34,78 @@ Without `plan:`, ask for it and stop.
 ## Rules for the whole run
 
 - **No live app, no dev database.** Never open `localhost:3000` /
-  `localhost:3001`, never run SQL, seeds or migrations against the
-  development database. Every agent brief repeats this rule.
+  `localhost:3001`, never start the server or `scripts/dev.sh`, never run SQL,
+  seeds or migrations against the development database. Every agent brief
+  repeats this rule.
 - **No e2e runs.** `npm run e2e:hermetic` is not part of this command; e2e ACs
   go to the user in the report.
-- **No git writes** by any agent. The main session commits only when the user
-  asks; it never pushes.
-- **No `isolation: "worktree"`.** Implementers share the branch; Owned paths
-  keep them apart.
-- **Installs and migrations are the user's.** An agent's "Commands for the
-  user" pauses the tasks that depend on it until the user ran them.
-- **The plan is not patched here.** A wrong plan (a named file does not exist,
-  a dependency is missing) stops the run; the user takes it back to the
+- **Git writes by the main session only.** It commits, pushes the run's own
+  branch and opens the pull request. Subagents make no git writes. Nobody
+  merges into `main`, force-pushes or pushes another branch.
+- **No worktree of its own for a subagent**, no `isolation: "worktree"`.
+  Implementers share the run's worktree and branch; Owned paths keep them apart.
+- **Only the locked install**, in the forms of the root `AGENTS.md` "Sibling
+  worktrees". An install that changes a lock file, `pnpm db:generate` and
+  `pnpm db:migrate` are the user's.
+- **Env files stay closed.** Only when the plan names a tool that needs an API
+  key, make the `cp -n` copy of "Sibling worktrees". Nobody opens, prints, greps
+  or edits an env file, and only that tool loads it.
+- **Decisions and spending limits come from the approved plan.** Do not ask
+  again for what it decides, and leave to the user each step it gives to the user.
+  A command that costs money (a model call included) runs only when the plan names
+  it with a limit, and stays under that limit. A plan without such a limit, older
+  plans included, runs as usual and makes no paid call.
+- **The plan is not patched here.** A wrong plan goes back to the
   `implementation-planner`.
 - **Filter command output** to the summary line and the failures before it
   enters this context.
 
-## Step 1 — read and check the plan
+## What stops a run
 
-Read the plan and the spec its `Spec:` line links. Stop with a list of
-problems, and start nothing, when:
+Only the cases below. Let the tasks that do not depend on the problem finish,
+commit what passes its checks, do not push, and report (Step 8) with the exact
+question or command for the user.
 
+- The place or the plan fails Step 1; then nothing is started.
+- The plan is wrong: a named file does not exist, a dependency is missing, or an
+  agent changed a file outside its Owned paths.
+- A spending limit of the plan is reached.
+- A task is still `NEEDS_CONTEXT` or `BLOCKED` after one retry, or needs a
+  command that is the user's (a migration).
+- A dependency has to change, or a lock file changed.
+- The fix loop ends with open findings (Step 6).
+- The `pr-self-review` gate does not pass, or the branch needs a demo video
+  (Step 7).
+
+A guard that refuses a command is not worked around; it is reported.
+
+## Step 1 — check the place and the plan
+
+**The place.** The hooks take the project from the folder the session was started
+in, so the session is started inside the sibling worktree; a later `cd` is not
+enough. `git worktree list` names the main checkout first; the session's start
+folder must be another entry, `../<repo>-<track>` next to it, on its own
+`<type>/<slug>` branch, with the plan and its spec committed. In the main
+checkout start nothing and give the user these commands, filled in (the plan must
+be in `main` first; when the main checkout is on `main`, the first line is
+`git pull --ff-only`):
+
+```
+git fetch origin main:main
+git worktree add ../<repo>-<track> -b <type>/<slug> main
+cd ../<repo>-<track>
+claude
+/run-plan plan:<path>
+```
+
+**The plan.** Read the plan and the spec its `Spec:` line links. Before the first
+task, say it when the run cannot reach the pull request: the plan changes
+`client/src/**` beyond tests (Step 7), or a task needs a command of the user.
+Stop with a list of problems, and start nothing, when:
+
+- the spec or the plan says it is a draft, or has an open question the tasks
+  depend on;
+- a step of the user, or an earlier plan, that the tasks depend on is not done;
 - the execution mode is neither in the plan nor in `mode:`;
 - a task lacks `Owned paths`, `Depends-on`, `Covers` or `Acceptance`;
 - `Depends-on` points to a later or unknown task, or forms a cycle;
@@ -63,7 +114,21 @@ problems, and start nothing, when:
   `server/src/adapters/mocks.ts`, `vendor/shared` and its mirror, the i18n
   message files) is owned by two such tasks.
 
-## Step 2 — baseline
+## Step 2 — install
+
+Install each package whose checks the run needs and whose `node_modules` is
+missing, one command per package, in the forms of the root `AGENTS.md` "Sibling
+worktrees". `server` and `reviewer-core` compile each other's source and
+`mcp-server` compiles the server's shared contracts, so for any of the three
+install `server` and `reviewer-core` too. Do it before the first agent starts, so
+two agents never install one package at the same time. After it,
+`git status --short` must show no changed lock file.
+
+The guard refuses the install once the package's `package.json`, lock file or
+npm/pnpm config differs from `origin/main`. Any such change, in a plan too, is a
+dependency change: the run stops and the install goes to the user.
+
+## Step 3 — baseline
 
 Note `git status --short`: files already changed before the run are not the
 run's. Run the checks of every package the tasks' `Module` lines touch (unit
@@ -71,7 +136,7 @@ tests; integration tests when a task changes a route or a query and Docker is
 available). Record what fails. Every agent receives it, and nothing in it is
 "fixed" by this run.
 
-## Step 3 — implement
+## Step 4 — implement
 
 A **wave** is the set of tasks whose `Depends-on` are all done.
 
@@ -95,13 +160,13 @@ not done.
 After each wave: compare `git status --short` with the wave's Owned paths (a
 file outside them stops the run). `DONE` → done; `DONE_WITH_CONCERNS` → done,
 concern recorded; `NEEDS_CONTEXT` / `BLOCKED` → its dependents wait, retry
-once with the missing fact, then ask the user.
+once with the missing fact, then the run stops.
 
 When all tasks are done, run the baseline checks once and compare. A new
 failure goes to the `implementer` of the task that owns the failing file
 before the review starts.
 
-## Step 4 — review, in parallel
+## Step 5 — review, in parallel
 
 The **review set** = `git diff --name-only <base>` plus untracked files, minus
 the files changed before the run. In one message:
@@ -112,7 +177,7 @@ the files changed before the run. In one message:
   baseline, and "run the integration tests" when a task changed a route or a
   query.
 
-## Step 5 — fix loop (at most `max-fix` rounds)
+## Step 6 — fix loop (at most `max-fix` rounds)
 
 **Findings to fix:**
 
@@ -136,23 +201,57 @@ they go to the user in the report.
    changed, with the previous findings as "check these are fixed and nothing
    new broke".
 
-**Stop the loop** when no finding is left, when a round did not lower the
-number of open findings (no progress), or after `max-fix` rounds. Then show
-the open findings and ask the user: **one more round / accept / abort**.
+**End the loop** when no finding is left, when a round did not lower the
+number of open findings (no progress), or after `max-fix` rounds. When findings
+are still open the run stops: show them and ask the user **one more round /
+accept / abort**.
 
-## Step 6 — report
+## Step 7 — commit, gate, pull request
+
+The main session does this itself.
+
+1. Commit the run's files, staged by path, as `<type>: <description>` commits,
+   without an AI attribution line.
+2. Run `pr-self-review`. Send what it finds to the owning `implementer`, commit
+   and run it again, at most `max-fix` rounds. Its override is the user's
+   decision: never add it to a command.
+3. A branch that changes `client/src/**` beyond tests needs the UI check and a
+   recorded demo video, and the project has no isolated app for them. Stop here,
+   committed and not pushed, and hand both to the user.
+4. Otherwise `git push -u origin <branch>` and open the pull request as in the
+   root `AGENTS.md` "Homework pull requests", every section of the template filled
+   in. "Not done / known limits" lists every open item of the report, with the UI
+   check when the change reaches a route the UI calls.
+
+## Step 8 — report
 
 ```
 ## Run-plan result — <plan path>
+Pull request: <link | not opened: reason>
 Mode: <multi | single> · Tasks: <done>/<total> · Fix rounds: <n>/<max-fix>
 Agents started: <agent × count, model>
 Checks: <command → pass/fail vs baseline>
 Verification: done N · partial N · missing N · cannot-verify N
 Architecture: <verdict, open findings>
-Open for the user: <findings outside Owned paths, cannot-verify, e2e ACs, concerns>
-Commands for the user: <installs, migrations>
-Next: doc-writer if needed → pr-self-review and fixes → UI check → your diff review → demo video → push
+Self-review: <verdict>
+Paid calls: <none | amount of the plan's limit>
+Open for the user: <findings outside Owned paths, cannot-verify, e2e ACs, UI check, concerns>
+Commands for the user: <migrations, installs beyond the locked one>
+Next: your review and merge of the pull request → cleanup → the next phase
 ```
 
-Never push. `pr-self-review` is the gate before the push: run it when the user
-asks for a code review or before the push; its override stays the user's.
+## After the merge
+
+A session cannot remove the folder it runs in. A session in the main checkout
+cleans up, each line as a command of its own:
+
+```
+git fetch origin
+git worktree remove ../<repo>-<track>
+git branch -d <type>/<slug>
+```
+
+The guard refuses the removal while the branch is not merged or an ignored file
+would be lost; name that file to the user. The next phase does not reuse the
+folder: it gets a new worktree from the updated `main`, with the commands of
+Step 1.

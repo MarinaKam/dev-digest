@@ -14,6 +14,9 @@
 // Profiles (first argument):
 //   read   — read-only inspection and git history
 //   checks — read + the packages' existing checks (pnpm/npm typecheck, lint, test)
+//   checks-install — checks + the locked install in its two exact forms. Which
+//            folder it may run in is decided by block-user-commands.mjs, the
+//            project hook that sees the same call.
 //
 // Usage in .claude/agents/<name>.md:
 //   hooks:
@@ -55,6 +58,7 @@ const GIT_SUBCOMMANDS = new Set([
   'log', 'show', 'blame', 'diff', 'grep', 'status', 'rev-parse', 'ls-files',
   'merge-base', 'cat-file', 'shortlog', 'describe',
 ]);
+const LOCKED_INSTALL = /^(cd [A-Za-z0-9_./][A-Za-z0-9_./-]* && )?(pnpm install --frozen-lockfile|npm ci)$/;
 const PACKAGE_SCRIPTS = new Set(['typecheck', 'lint', 'lint:arch', 'test']);
 
 /**
@@ -224,7 +228,7 @@ function checkPackageCommand(cmd, args) {
 const profile = process.argv[2];
 const allowed =
   profile === 'read' ? READ_COMMANDS :
-  profile === 'checks' ? new Set([...READ_COMMANDS, ...CHECK_COMMANDS]) :
+  profile === 'checks' || profile === 'checks-install' ? new Set([...READ_COMMANDS, ...CHECK_COMMANDS]) :
   block(`unknown profile "${profile ?? ''}"; command refused.`);
 
 let input;
@@ -236,6 +240,8 @@ try {
 
 const command = input?.tool_input?.command;
 if (typeof command !== 'string' || command.trim() === '') block('tool call has no command; command refused.');
+
+if (profile === 'checks-install' && LOCKED_INSTALL.test(command)) process.exit(0);
 
 const stripped = command
   .split(/[ \t]+/)

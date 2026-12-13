@@ -6,8 +6,14 @@
 // Each shell segment (split on ; && || | newlines and $( / backticks) is
 // checked by its first word, so `grep "rm -rf"` or `echo cp` are not blocked.
 // Exceptions the user allowed: scripts/demo-reset-conventions.sh, merging main
-// into a feature branch, sibling worktrees, deleting merged branches, and `rm`
-// of files git neither tracks nor ignores (files an agent created by mistake).
+// into a feature branch, sibling worktrees, deleting merged branches, `rm` of
+// files git neither tracks nor ignores (files an agent created by mistake), the
+// locked install of a package in a sibling worktree (isLockedInstall), and the
+// copy of server/.env and client/.env into one (isEnvCopyToSibling).
+// An installer is read past its options (installSubcommand), so an option in
+// front of the subcommand (`pnpm --dir x add`) does not hide it.
+// Env files stay out of git (envInGitReason): no forced add, no env file by name, and
+// no add, commit or push while the repository holds one or would take one.
 // It fails closed: a tool call it cannot read, or a crash of the hook, blocks the call.
 //
 // Known gap (open, same as the pr-self-review gate): it does not parse shell,
@@ -18,13 +24,20 @@
 // be closed by porting the shell-aware command reader from the axiom-lab gate
 // once it is verified there (one reader for both hooks).
 //
+// Known gaps of the env and install checks: they see the state before the command, so one
+// line that rewrites .gitignore, adds and commits passes (the push after it does not); a
+// git alias from the config, `xargs git add -f` or a script can add a file; an env file
+// under another name is not recognised; a push of a branch that is not checked out is
+// judged by HEAD. User-level npm/pnpm config, and origin/main after a changed remote URL,
+// are trusted.
+//
 // Known gap of the `rm` exception: "not ignored" is read from the .gitignore
 // files on disk, and an agent can edit those with Write/Edit (a negation such as
 // `!*.local` turns ignored local data into untracked files). `.env*`,
 // `server/clones/` and `.git` stay refused whatever the ignore rules say.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const FS_WRITES = new Set(['cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'chown', 'ln', 'tar', 'zip', 'unzip']);
 const INSTALLERS = {
@@ -86,7 +99,8 @@ function gitReason(args) {
   if (sub === 'branch' && rest.some((a) => a === '-D' || a === '--delete' || a === '-d')) return 'git branch delete';
   if (['reset', 'merge', 'rebase', 'stash', 'clean', 'tag', 'update-ref', 'symbolic-ref'].includes(sub)) return `git ${sub}`;
   // Anything that can move a remote-tracking ref would fake the merged check.
-  if (['fetch', 'push'].includes(sub) && rest.some((a) => a.includes('refs/remotes') || /^\+/.test(a) || a === '.')) {
+  // git also reads a destination `remotes/origin/main` as `refs/remotes/origin/main`.
+  if (['fetch', 'push'].includes(sub) && rest.some((a) => a.includes('refs/remotes') || /:["']?remotes\//.test(a) || /^\+/.test(a) || a === '.')) {
     return `git ${sub} writing a remote-tracking ref`;
   }
   if (sub === 'branch' && rest.some((a) => a === '-f' || a === '--force' || a === '-M' || a === '-C')) return 'git branch --force';
@@ -122,9 +136,9 @@ function projectDir() {
   return process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
 
-function execGit(cwd, args) {
+function execGit(cwd, args, encoding = 'utf8') {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8' });
+    return execFileSync('git', args, { cwd, encoding, maxBuffer: 64 * 1024 * 1024 });
   } catch {
     return null;
   }
@@ -134,10 +148,18 @@ function git(args) {
   return execGit(projectDir(), args);
 }
 
+/** Paths of the registered worktrees; git lists the main one first. */
+function worktreePaths() {
+  return (git(['worktree', 'list', '--porcelain']) ?? '')
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length));
+}
+
 /** The repository's own folder name, from the main worktree (not from a sibling session). */
 function repoName() {
-  const first = (git(['worktree', 'list', '--porcelain']) ?? '').split('\n')[0];
-  return first.startsWith('worktree ') ? basename(first.slice('worktree '.length)) : basename(resolve(projectDir()));
+  const [main] = worktreePaths();
+  return basename(main ?? resolve(projectDir()));
 }
 
 /** The real path (symlinks such as macOS /var -> /private/var resolved), or null. */
@@ -158,13 +180,311 @@ function isSiblingPath(target) {
   return target.startsWith(prefix) && TRACK.test(target.slice(prefix.length));
 }
 
+/** Real paths of the registered worktrees named `<repo>-<track>` next to the main one. */
+function siblingWorktrees() {
+  const [main, ...others] = worktreePaths().map(realPath);
+  if (!main) return [];
+  const prefix = `${basename(main)}-`;
+  return others.filter(
+    (path) =>
+      path !== null &&
+      dirname(path) === dirname(main) &&
+      basename(path).startsWith(prefix) &&
+      TRACK.test(basename(path).slice(prefix.length)),
+  );
+}
+
+const PNPM_LOCKED = { command: 'pnpm install --frozen-lockfile', lockFile: 'pnpm-lock.yaml' };
+const NPM_LOCKED = { command: 'npm ci', lockFile: 'package-lock.json' };
+const LOCKED_INSTALLS = new Map([
+  ['client', PNPM_LOCKED],
+  ['server', PNPM_LOCKED],
+  ['mcp-server', PNPM_LOCKED],
+  ['reviewer-core', NPM_LOCKED],
+  ['e2e', NPM_LOCKED],
+]);
+
+/** What stands at `path`, symlinks not followed: file | dir | other | null (nothing). */
+function kindOf(path) {
+  try {
+    const stat = lstatSync(path);
+    if (stat.isFile()) return 'file';
+    return stat.isDirectory() ? 'dir' : 'other';
+  } catch (error) {
+    return error.code === 'ENOENT' ? null : 'other';
+  }
+}
+
+// Everything in a package folder or in the repository root that decides what pnpm or
+// npm installs and which hooks they run.
+const INSTALL_CONFIG = [
+  'package.json', 'package.json5', 'package.yaml', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json',
+  '.npmrc', 'pnpm-workspace.yaml', '.pnpmfile.cjs', '.pnpmfile.mjs', 'pnpmfile.js',
+  // Its mere presence makes npm and pnpm run `node-gyp rebuild` on install.
+  'binding.gyp',
+];
+
+/**
+ * True when every INSTALL_CONFIG file of the package and of the root is, on disk and in
+ * the index, what it is at the merge base with origin/main: present with the same bytes,
+ * or absent. A frozen lock file alone does not prove that: an agent can edit
+ * package.json and the lock file by hand so that they agree. The bytes on disk are
+ * read here, so `skip-worktree` and `assume-unchanged` hide nothing.
+ */
+function isInstallConfigApproved(worktree, pkg) {
+  const gitRaw = (args, encoding) => execGit(worktree, ['--no-replace-objects', ...args], encoding);
+  // The full ref name: a local branch `origin/main` would win over the short one.
+  const base = gitRaw(['merge-base', 'refs/remotes/origin/main', 'HEAD'])?.trim();
+  if (!base) return false;
+  const files = [...INSTALL_CONFIG.map((name) => `${pkg}/${name}`), ...INSTALL_CONFIG];
+  const staged = gitRaw(['diff', '--cached', '--name-only', '-z', base, '--', ...files]);
+  const tree = gitRaw(['ls-tree', '-z', base, '--', ...files]);
+  if (staged !== '' || tree === null) return false;
+  const approved = new Map(
+    tree.split('\0').filter(Boolean).map((entry) => {
+      const [meta, path] = entry.split('\t');
+      const [mode, , id] = meta.split(' ');
+      return [path, { mode, id }];
+    }),
+  );
+  const unchanged = files.every((file) => {
+    const onDisk = join(worktree, file);
+    const entry = approved.get(file);
+    if (!entry) return kindOf(onDisk) === null;
+    if (!entry.mode.startsWith('100') || kindOf(onDisk) !== 'file') return false;
+    const blob = gitRaw(['cat-file', 'blob', entry.id], 'buffer');
+    return blob?.equals(readFileSync(onDisk)) ?? false;
+  });
+  if (!unchanged) return false;
+  // pnpm also takes the nearest pnpm-workspace.yaml above the repository.
+  for (let dir = dirname(worktree); ; dir = dirname(dir)) {
+    if (kindOf(join(dir, 'pnpm-workspace.yaml')) !== null) return false;
+    if (dir === dirname(dir)) return true;
+  }
+}
+
+/**
+ * The one install an agent may run (allowed by the user on 2026-12-12): the
+ * locked install of a package in a sibling worktree, so a run there needs no
+ * user. Only the exact command, either alone with the shell in the package
+ * folder, or as `cd <package folder> && <install>` with a plain path (no `..`,
+ * quotes or expansion). The folder must really be `<sibling worktree>/<package>`,
+ * hold its own lock file, and have no symlinked `node_modules`, through which
+ * the install would write into another checkout. The dependencies must be the ones
+ * already on origin/main (isInstallConfigApproved). `npm ci` is npm's frozen install:
+ * it fails when package.json and the lock file disagree and never writes the lock file.
+ */
+function isLockedInstall(command, cwd) {
+  if (typeof cwd !== 'string' || !isAbsolute(cwd)) return false;
+  const viaCd = command.match(/^cd ([A-Za-z0-9_./][A-Za-z0-9_./-]*) && (.+)$/);
+  const install = viaCd ? viaCd[2] : command;
+  const folder = viaCd ? viaCd[1] : '';
+  if (folder.split('/').some((seg) => seg === '..' || seg === '.')) return false;
+  // With CDPATH set, a relative `cd` may land in a folder this check does not see.
+  if (viaCd && !isAbsolute(folder) && process.env.CDPATH) return false;
+  const here = realPath(resolve(cwd, folder));
+  if (!here) return false;
+  const locked = LOCKED_INSTALLS.get(basename(here));
+  if (install !== locked?.command) return false;
+  if (!siblingWorktrees().includes(dirname(here))) return false;
+  if (kindOf(join(here, locked.lockFile)) !== 'file') return false;
+  if (![null, 'dir'].includes(kindOf(join(here, 'node_modules')))) return false;
+  return isInstallConfigApproved(dirname(here), basename(here));
+}
+
+// The root `.env` holds only a GitHub token the runs do not need, so it is not here.
+const ENV_PACKAGES = ['server', 'client'];
+const PLAIN_PATH = /^[A-Za-z0-9_./][A-Za-z0-9_./-]*$/;
+
+/**
+ * The file a path operand names, its folder resolved to the real one, or null.
+ * `..` is accepted only at the start of a relative path: behind a symlinked
+ * folder the system would resolve it to another place than its spelling says.
+ */
+function realOperand(path, cwd) {
+  if (!PLAIN_PATH.test(path) || path.endsWith('/')) return null;
+  const segments = path.split('/');
+  const inner = isAbsolute(path) ? segments : segments.slice(segments.findIndex((seg) => seg !== '..'));
+  if (inner.some((seg) => seg === '..' || seg === '.')) return null;
+  const base = realPath(cwd);
+  if (!base) return null;
+  const target = resolve(base, path);
+  const folder = realPath(dirname(target));
+  return folder && join(folder, basename(target));
+}
+
+/**
+ * The one copy an agent may make (allowed by the user on 2026-12-12):
+ * `cp -n <main checkout>/<server|client>/.env <sibling worktree>/<same>/.env`
+ * as a lone plain command, so a run in a worktree has its keys without anyone
+ * reading them. The source is the real file, the destination does not exist, and git
+ * confirms in that worktree that it ignores the destination and does not track it.
+ */
+function isEnvCopyToSibling(command, cwd) {
+  if (typeof cwd !== 'string' || !isAbsolute(cwd)) return false;
+  const ws = plainWords(command);
+  if (ws?.length !== 4 || ws[0] !== 'cp' || ws[1] !== '-n') return false;
+  const source = realOperand(ws[2], cwd);
+  const target = realOperand(ws[3], cwd);
+  const main = realPath(worktreePaths()[0] ?? '');
+  if (!source || !target || !main) return false;
+  const pkg = ENV_PACKAGES.find((name) => source === join(main, name, '.env'));
+  if (!pkg || kindOf(source) !== 'file' || kindOf(target) !== null) return false;
+  const worktree = siblingWorktrees().find((path) => target === join(path, pkg, '.env'));
+  if (!worktree) return false;
+  // `check-ignore -q` prints nothing and exits 0 only for an ignored path; any failure is null.
+  return (
+    execGit(worktree, ['check-ignore', '-q', '--', `${pkg}/.env`]) === '' &&
+    execGit(worktree, ['ls-files', '-z', '--', `${pkg}/.env`]) === ''
+  );
+}
+
+/** An env file by its name; `.env.example` holds no secret and is tracked on purpose. */
+function isEnvFile(path) {
+  return /(^|[/:)])\.env(\.[^/]*)?$/i.test(path) && !/(^|[/:)])\.env\.example$/i.test(path);
+}
+
+/**
+ * Why git in `dir` must not add, commit or push now, or null: an env file is in the index or
+ * in HEAD (commit, push), in a commit not pushed yet (push), or untracked and not ignored, so
+ * that the next `git add` takes it. Reads the state, so a changed .gitignore hides nothing.
+ */
+function envFileInRepo(dir, sub) {
+  const unclear = `\`git ${sub}\`, and the guard cannot tell in which repository or what it holds (use a plain path and no GIT_* variables)`;
+  const root = dir && execGit(dir, ['rev-parse', '--show-toplevel'])?.replace(/\n$/, '');
+  if (!root) return unclear;
+  const lists = [['ls-files', '-z', '--others', '--exclude-standard']];
+  if (sub !== 'add') {
+    lists.push(['ls-files', '-z']);
+    if (execGit(root, ['rev-parse', '--verify', '-q', 'HEAD']) !== null) {
+      lists.push(['ls-tree', '-r', '-z', '--name-only', 'HEAD']);
+      if (sub === 'push') {
+        lists.push([
+          'log', '-m', '--no-renames', '--diff-filter=AM', '--format=', '--name-only', '-z', 'HEAD', '--not', '--remotes',
+        ]);
+      }
+    }
+  }
+  for (const args of lists) {
+    const output = execGit(root, args);
+    if (output === null) return unclear;
+    const file = output.split(/[\0\n]/).find(isEnvFile);
+    if (file) return `\`git ${sub}\` while an env file is in git or would get into it: ${file}`;
+  }
+  return null;
+}
+
+/** One word per quoted string or escaped space, so a value or a message is not read as options. */
+function joinQuoted(segment) {
+  return segment.replace(/"[^"]*"|'[^']*'|\\\s/g, (part) => part.replace(/\s/g, '\u0001'));
+}
+
+/** The folder a `cd` or `git -C` leads to from `dir`, or null when its spelling does not tell. */
+function folderAfter(dir, path) {
+  if (!path || !/^[A-Za-z0-9_./@+][A-Za-z0-9_./@+-]*$/.test(path)) return null;
+  if (!isAbsolute(path) && (!dir || process.env.CDPATH)) return null;
+  return realPath(resolve(dir ?? '/', path));
+}
+
+const SEPARATORS = /(&&|\|\||;|\||\n|\$\(|`|(?<![<>&])&(?![>&\d]))/;
+
+/**
+ * Why a command could bring an env file into git, or null. It follows `cd` and `git -C`
+ * to the repository each git call runs in; a place it cannot follow counts as unknown,
+ * and an unknown repository blocks `git add`, `git commit` and `git push`.
+ */
+function envInGitReason(command, cwd) {
+  let dir = typeof cwd === 'string' && isAbsolute(cwd) ? realPath(cwd) : null;
+  let subshell = false;
+  const parts = command.split(SEPARATORS);
+  for (let i = 0; i < parts.length; i += 2) {
+    const text = joinQuoted(parts[i]);
+    subshell ||= /^[\s{]*\(/.test(text);
+    const inner = text.replace(/^[\s({]+/, '');
+    const ws = words(inner).map((w) => w.replace(/["'\\]/g, '').replace(/[)}]+$/, ''));
+    const cmd = ws[0]?.replace(/^.*\//, '');
+    if (/(^|\s)GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY)=/.test(inner)) dir = null;
+    if (['cd', 'pushd', 'popd'].includes(cmd)) {
+      const ownShell = ['$(', '`', '|'].includes(parts[i - 1]) || ['|', '&'].includes(parts[i + 1]);
+      dir = ownShell || cmd === 'popd' ? null : folderAfter(dir, ws[1]);
+    } else if (cmd === 'git') {
+      const reason = envInGitCall(ws.slice(1), dir);
+      if (reason) return reason;
+    }
+    if (subshell && inner.includes(')')) {
+      dir = null;
+      subshell = false;
+    }
+  }
+  return null;
+}
+
+function envInGitCall(callArgs, startDir) {
+  const args = [...callArgs];
+  let dir = startDir;
+  while (args[0]?.startsWith('-')) {
+    const opt = args.shift();
+    if (opt === '-C') dir = folderAfter(dir, args.shift());
+    if (/^--(git-dir|work-tree|bare)(=|$)/.test(opt)) dir = null;
+    if (['--git-dir', '--work-tree', '--namespace', '--attr-source'].includes(opt)) args.shift();
+    if (opt === '-c' || /^--config-env(=|$)/.test(opt)) {
+      const setting = (opt.includes('=') ? opt.slice(opt.indexOf('=') + 1) : args.shift()) ?? '';
+      if (/^alias\./i.test(setting)) return 'a git alias set on the command line hides the command it runs';
+      if (/^core\.worktree/i.test(setting)) dir = null;
+    }
+  }
+  const sub = args[0] === 'stage' ? 'add' : args[0];
+  const rest = args.slice(1);
+  if (sub === 'update-index') {
+    return rest.some((a) => /^--add?$/.test(a) || a === '--index-info') ? '`git update-index --add` puts a file into git unchecked' : null;
+  }
+  if (!['add', 'commit', 'push'].includes(sub)) return null;
+  if (sub === 'add') {
+    const options = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : rest;
+    // git accepts an abbreviated `--force`, and `-f` inside a cluster such as `-Af`.
+    if (options.some((a) => /^--f(o(r(ce?)?)?)?$/.test(a) || /^-[A-Za-z]*f/.test(a))) return '`git add --force` takes ignored files, env files among them';
+    const env = rest.find(isEnvFile);
+    if (env) return `\`git add\` of an env file: ${env}`;
+  }
+  return envFileInRepo(dir, sub);
+}
+
+/** True when `<worktree>/<file>` is an env copy byte-identical to the one in the main checkout. */
+function isUnchangedEnvCopy(worktree, file) {
+  if (!ENV_PACKAGES.some((pkg) => file === `${pkg}/.env`)) return false;
+  const main = realPath(worktreePaths()[0] ?? '');
+  if (!main) return false;
+  const copy = join(worktree, file);
+  const original = join(main, file);
+  if (kindOf(copy) !== 'file' || kindOf(original) !== 'file') return false;
+  try {
+    return readFileSync(copy).equals(readFileSync(original));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ignored files a worktree may be removed with: output a command rebuilds, at
+ * the root or in a package, and that checkout's self-review verdict and log.
+ * Anything else (`demo/`, `clones/`, handoff files, a `.env*` that is not an
+ * unchanged copy) would be lost.
+ */
+const REBUILDABLE = [
+  /(^|\/)node_modules\/$/,
+  /^([^/]+\/)?(\.next|dist|coverage)\/$/,
+  /^([^/]+\/)?[^./][^/]*\.tsbuildinfo$/,
+  /^\.claude\/\.pr-self-review\.(json|log)$/,
+];
+
 /**
  * The worktree commands an agent may run (allowed by the user on 2026-11-29),
  * each only as a lone plain command:
  * - `git worktree add ../<repo>-<track> -b <type>/<slug> main|origin/main`: a
  *   sibling folder on a new branch cut from main;
  * - `git worktree remove ../<repo>-<track>`: only a sibling worktree whose
- *   branch is already merged into main (git itself refuses a dirty one).
+ *   branch is already merged into main (git itself refuses a dirty one) and
+ *   whose ignored files are all REBUILDABLE or unchanged env copies.
  * Deleting a branch (`git branch -D`) stays the user's.
  */
 function isAllowedSiblingWorktree(command) {
@@ -185,15 +505,15 @@ function isAllowedSiblingWorktree(command) {
     const merged = (git(['branch', '--merged', 'origin/main', '--format=%(refname:short)']) ?? '').split('\n');
     if (!merged.includes(branch)) return false;
     // `worktree remove` refuses tracked and untracked changes but deletes ignored
-    // files (.env, local data) silently: allow it only when none is there but node_modules.
+    // files (.env, local data) silently: allow it only when none of them would be lost.
     // Options pinned on the command line, so a local config cannot hide entries.
     const status = execGit(target, [
       '-c', 'status.showUntrackedFiles=all', '-c', 'core.quotePath=false',
       'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching',
     ]);
     if (status === null) return false;
-    const ignored = status.split('\0').filter((e) => e.startsWith('!! '));
-    return ignored.every((e) => /(^|\/)node_modules\/$/.test(e.slice(3)));
+    const ignored = status.split('\0').filter((e) => e.startsWith('!! ')).map((e) => e.slice(3));
+    return ignored.every((file) => REBUILDABLE.some((re) => re.test(file)) || isUnchangedEnvCopy(target, file));
   }
   return false;
 }
@@ -281,7 +601,33 @@ function shellInProject(cwd) {
   return here !== null && here === realPath(projectDir());
 }
 
+/**
+ * The install or remove subcommand an installer call runs, or null. Options may
+ * stand before it (`pnpm --dir server add x`). Whether an option takes the next
+ * word as its value is not known here, so both readings are checked: that word
+ * and the one after it. A quoted or escaped space does not end a word.
+ */
+function installSubcommand(segment) {
+  const [first, ...rest] = words(joinQuoted(segment).replace(/^[\s({]+/, ''));
+  const cmd = first?.replace(/^.*\//, '');
+  if (!cmd || !Object.hasOwn(INSTALLERS, cmd)) return null;
+  let mayBeValue = false;
+  for (const word of rest) {
+    if (word.startsWith('-')) {
+      mayBeValue = !word.includes('=');
+      continue;
+    }
+    const sub = word.replace(/[)}&<>].*$/, '');
+    if (INSTALLERS[cmd].includes(sub)) return `${cmd} ${sub}`;
+    if (!mayBeValue) return null;
+    mayBeValue = false;
+  }
+  return null;
+}
+
 export function blockedReason(command, cwd) {
+  if (isLockedInstall(command, cwd)) return null;
+  if (isEnvCopyToSibling(command, cwd)) return null;
   // The exceptions read paths and branches relative to the project, so they hold
   // only when the shell runs in the project root itself (not in client/, not elsewhere).
   if (shellInProject(cwd)) {
@@ -303,7 +649,8 @@ export function blockedReason(command, cwd) {
       const reason = gitReason(withoutGitGlobalOptions(ws.slice(1)));
       if (reason) return `\`${reason}\` is destructive git`;
     }
-    if (INSTALLERS[cmd]?.includes(ws[1])) return `\`${cmd} ${ws[1]}\` installs or removes packages`;
+    const install = installSubcommand(segment);
+    if (install) return `\`${install}\` installs or removes packages`;
   }
   return null;
 }
@@ -359,7 +706,19 @@ function userOnlyReason(reason) {
     `Blocked: ${reason}. In this project the user runs this command herself ` +
     '(file-system writes, destructive git, installs). Do not retry or work around it: ' +
     'give her the exact command with a one-line description and wait for her output. ' +
-    'Use the Write/Edit tools for file content.'
+    'Use the Write/Edit tools for file content. An agent may install only locked dependencies, in a sibling ' +
+    'worktree: `cd <package folder> && pnpm install --frozen-lockfile` (`npm ci` in reviewer-core and e2e) ' +
+    'while the package files are the ones on origin/main, ' +
+    'and copy server/.env or client/.env there with `cp -n <main checkout file> <worktree file>`.'
+  );
+}
+
+/** Not a command to hand over: it would put a secret into git, or only its spelling is unclear. */
+function envRefusal(reason) {
+  return (
+    `Blocked: ${reason}. An env file must never reach git: do not hand this command to the user and do not force it. ` +
+    'If an env file is named, unstage it or ignore it again; when it is already committed, stop and tell the user. ' +
+    'If the repository is unclear, run the git command on its own, with a plain path in `cd` or `git -C`.'
   );
 }
 
@@ -371,7 +730,12 @@ function main() {
     return;
   }
   const reason = blockedReason(call.command, call.cwd);
-  if (reason) writeDeny(userOnlyReason(reason));
+  if (reason) {
+    writeDeny(userOnlyReason(reason));
+    return;
+  }
+  const envReason = envInGitReason(call.command, call.cwd);
+  if (envReason) writeDeny(envRefusal(envReason));
 }
 
 // Any exception blocks the call: exit 2 is a block for Claude Code, every other non-zero
