@@ -8,11 +8,15 @@ on:
     paths:
       - 'evals/**'
       - '.claude/skills/**'
+      - '.claude/agents/**'
+      - 'AGENTS.md'
       - '.github/workflows/evals-unit.yml'
   pull_request:
     paths:
       - 'evals/**'
       - '.claude/skills/**'
+      - '.claude/agents/**'
+      - 'AGENTS.md'
       - '.github/workflows/evals-unit.yml'
 
 permissions:
@@ -31,6 +35,9 @@ jobs:
         working-directory: evals
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The merge base with the base branch is needed for the log check.
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -50,3 +57,15 @@ jobs:
 
       # Static checks of every skill: front matter, size, broken links.
       - run: pnpm eval:quality
+
+      # Evals cost model sessions, so they run locally. This only checks, for free, that a log of a
+      # fresh run is committed (evals/README.md, "The committed log"), and prints old vs new numbers.
+      - name: Eval logs (pull request, against the merge base)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: pnpm eval:log --check --base "$BASE_REF"
+
+      - name: Eval logs (push to main, freshness is a warning)
+        if: github.event_name == 'push'
+        run: pnpm eval:log --check

@@ -283,6 +283,7 @@ src/
   artifacts/
     paths.ts            # REPO_ROOT / SKILLS_DIR / AGENTS_DIR / RESULTS_DIR anchors
     load.ts             # skillContent() (SKILL.md + references/*.md), agentContent()
+    fingerprint.ts      # artifactFingerprint() — sha256 of what a run measured (artifact + case files)
     fixture.ts          # fixtureReader(import.meta.url) — inline a case's fixtures into a prompt
   tasks.ts              # skillTask / agentTask / workflowTask — compose runtime + artifacts;
                         #   skill/agentTask skip injection under EVAL_CONFIG=baseline (benchmark lift)
@@ -296,6 +297,7 @@ src/
     stats.ts            # pure: calcStats(), loadRecords(), aggregate(), byConfig(), computeFlags()
     stats.test.ts       # unit tests of the statistics math (no model)
     benchmark.ts        # eval:benchmark CLI (with vs without artifact)
+  log.ts                # eval:log — write / check the committed log (logic in logs/, I/O in logs/check.ts)
   trend-reporter.ts     # vitest reporter: pass/fail rows → results/history.jsonl
   compare.ts            # eval:compare — run-flip view over history.jsonl
   repeat.ts             # eval:repeat — N runs of one pattern → stability stats (reads records.jsonl)
@@ -441,6 +443,8 @@ pnpm eval                # all quality + workflow evals, once
 pnpm eval:skills         # just skills/
 pnpm eval:agents         # just agents/
 pnpm eval:workflow       # just workflow/
+pnpm eval:log            # write the committed log of the last fresh run (no model)
+pnpm eval:log --check [--base origin/main]   # what CI runs: is the log fresh? (no model, no network)
 pnpm vitest run skills/onion-architecture       # one artifact
 pnpm vitest run src --reporter=default          # all unit tests (no model)
 ```
@@ -560,6 +564,8 @@ Record schema (`schema: 1`):
 
 ```jsonc
 { "schema": 1, "run_id": "...", "git_sha": "...", "dirty": false, "config": "candidate",
+  "tier": "skills", "artifact": "onion-architecture", "model": "...", "judge_model": "...",
+  "fingerprint": "<sha256 taken when the run started>",   // see "The committed log"
   "nodeid": "…/onion-architecture.eval.ts > skill:onion-architecture > review flags ...", "label": "...",
   "outcome": true, "score": 0.8, "threshold": 0.6,
   "practices": [ { "practice": "...", "passed": true, "evidence": "verbatim quote" } ],
@@ -567,6 +573,10 @@ Record schema (`schema: 1`):
   "metrics": { "durationMs": 0, "inputTokens": 0, "outputTokens": 0, "toolCallCount": 0 },
   "trace": { "tools": [], "subagents": [], "skills": [], "reads": [] }, "output_file": "..." }
 ```
+
+A workflow case records `outcome: false` when its assertions fail, not only when the run itself
+errors. An *indicative* activation miss stays a pass and adds `"indicative_miss": true`. Records
+from before these fields existed have no `tier`/`fingerprint` and are ignored by `eval:log`.
 
 Statistics semantics:
 
@@ -582,6 +592,42 @@ Analyst flags (benchmark): `non_discriminating` (100% in both configs), `always_
 both), `flaky` (pass rate strictly 20–80% within a config), `cost_regression` (candidate mean
 tokens > 125% of baseline), `missing_data` (a config has zero records for a test/practice).
 
+## The committed log of a fresh run
+
+Evals cost model sessions, so they run on your machine and CI never starts one. CI only checks,
+for free, that a log of a fresh run is committed, and prints the old numbers next to the new ones.
+
+1. Run the artifact's eval (the whole file, every case):
+   `pnpm exec vitest run skills/<name>/<name>.eval.ts`.
+2. `pnpm eval:log` reads `results/records.jsonl` and writes `evals/logs/<tier>/<artifact>.json`:
+   the fingerprint, the model and judge model, the date of the last run, and per case the runs,
+   passes, indicative misses and passes per practice. It takes only `config: candidate` records of
+   the **current** fingerprint and the latest model pair, and writes nothing for an artifact
+   without such a record (it says so). It refuses a run in which a defined case has no record. The
+   log holds no model output, judge evidence, path or user name. Commit the file.
+3. CI runs `pnpm eval:log --check --base origin/<base>` on a pull request, and `--check` on a
+   push to main (no model, no network; it lists the defined cases with `vitest list`).
+
+The **fingerprint** is a sha256 over the exact text the model gets (skill: `skillContent()`;
+agent: the whole `.claude/agents/<name>.md`; workflow: root `AGENTS.md`) plus the case files
+(`evals/skills/<name>/**`, `evals/agents/<name>/**`, `evals/workflow/**`), with relative paths,
+sorted, OS junk files ignored. It is taken when the run starts, so editing the artifact after a
+run makes that run stale.
+
+`--check` rules:
+
+- A skill or agent whose artifact or case files differ from the **merge base** with `--base` must
+  have a log with the current fingerprint and every defined case; otherwise exit 1, with the
+  commands to run. Unchanged since the base, or no `--base`: only a warning.
+- The workflow tier is always a warning (every `AGENTS.md` edit would make it stale).
+- Old (the log at the merge base) versus new pass rates per case and per practice are printed, and
+  appended as Markdown to `$GITHUB_STEP_SUMMARY`. A drop is a warning, never a failure (one Haiku
+  run is noisy); failed cases of a fresh log are shown, and do not fail the check either.
+- A malformed log, an unknown base ref and a ref starting with `-` are errors.
+
+The log is an honesty aid and can be forged: anyone can edit the file by hand. It protects against
+a forgotten run, not against cheating.
+
 ## Which change → which run
 
 | Change | Run |
@@ -594,6 +640,7 @@ tokens > 125% of baseline), `missing_data` (a config has zero records for a test
 | New skill/agent — is it **worth its tokens**? | `pnpm eval:benchmark skills/<skill> -n 5` |
 | Adding evals for one of **your** skills/agents | `pnpm eval:scaffold <name>` (or `--agent <name>`) |
 | Model / Claude Code version | `pnpm eval` (whole suite) |
+| An artifact or its cases changed, before a pull request | run its eval file, `pnpm eval:log`, commit `evals/logs/...` |
 | Stats math changed | `pnpm vitest run src/records/stats.test.ts` |
 
 ## Safety

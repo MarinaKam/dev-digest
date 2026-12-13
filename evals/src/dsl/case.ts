@@ -16,7 +16,8 @@ import { patternMatch } from "../scoring/pattern-match.js";
 import { llmJudge, type Verdict } from "../scoring/llm-judge.js";
 import { codeCheck, mergeVerdict, type Forbidden } from "../scoring/code-check.js";
 import { logTrace, logVerdict } from "../logging/log.js";
-import { record } from "../records/record.js";
+import { artifactFingerprint } from "../artifacts/fingerprint.js";
+import { record, type RecordMeta } from "../records/record.js";
 
 // --- Case shapes ------------------------------------------------------------
 
@@ -86,7 +87,10 @@ export function activated(result: Result, skill: string): boolean {
 
 type Task = (prompt: string, artifact: string, opts?: RunOptions) => Promise<Result>;
 
-function runQualityCases(artifact: string, cases: QualityCase[], task: Task): void {
+function runQualityCases(tier: "skills" | "agents", artifact: string, cases: QualityCase[], task: Task): void {
+  // Taken when the cases are registered, before any model session, so a later edit of the artifact
+  // leaves this run stale.
+  const meta: RecordMeta = { tier, artifact, fingerprint: artifactFingerprint(tier, artifact) };
   for (const c of cases) {
     test(c.name, async () => {
       const threshold = c.threshold ?? DEFAULT_THRESHOLD;
@@ -113,7 +117,7 @@ function runQualityCases(artifact: string, cases: QualityCase[], task: Task): vo
           if (verdict) logVerdict(c.name, verdict);
         }
       } finally {
-        record(c.name, { result, verdict, judgeFailed, grounded, threshold });
+        record(c.name, { result, verdict, judgeFailed, grounded, threshold, meta });
       }
 
       if (grounded !== undefined) {
@@ -126,102 +130,117 @@ function runQualityCases(artifact: string, cases: QualityCase[], task: Task): vo
   }
 }
 
-export const runSkillCases = (skill: string, cases: SkillCase[]) => runQualityCases(skill, cases, skillTask);
-export const runAgentCases = (agent: string, cases: AgentCase[]) => runQualityCases(agent, cases, agentTask);
+export const runSkillCases = (skill: string, cases: SkillCase[]) => runQualityCases("skills", skill, cases, skillTask);
+export const runAgentCases = (agent: string, cases: AgentCase[]) => runQualityCases("agents", agent, cases, agentTask);
 
 export function runWorkflowCases(cases: WorkflowCase[]): void {
-  for (const c of cases) {
-    test(c.name, async () => {
-      if (c.kind === "dispatch") {
-        // Stop the moment the subagent is launched — no need to wait out its nested session.
-        const expect1 = c.expectSubagent;
-        const result = await workflowTask(c.prompt, {
-          maxTurns: c.maxTurns,
-          stopWhen: (p) => p.subagents.includes(expect1),
-        });
-        logTrace(c.name, result);
-        try {
-          expect(result.subagents, `subagents: ${result.subagents.join(", ")}`).toContain(c.expectSubagent);
-        } finally {
-          record(c.name, { result });
-        }
-      } else if (c.kind === "activation") {
-        const result = await workflowTask(c.prompt, { maxTurns: c.maxTurns });
-        logTrace(c.name, result);
-        const got = activated(result, c.skill);
-        try {
-          const detail = `skills: ${result.skillsInvoked.join(", ") || "(none)"} | reads: ${result.filesRead.join(", ")}`;
-          if (c.indicative && got !== c.shouldActivate) {
-            // Behaviour-shaped miss: the model did the work without invoking the Skill tool (or vice
-            // versa). Record it as a warning so the signal is visible without failing the gate.
-            console.warn(`⚠ indicative activation miss [${c.name}]: expected ${c.shouldActivate}, got ${got} — ${detail}`);
-          } else {
-            expect(got, detail).toBe(c.shouldActivate);
-          }
-        } finally {
-          record(c.name, { result });
-        }
-      } else if (c.kind === "trace") {
-        // One session, many asserts — every provided expectation is checked against the same trace.
-        // Stop as soon as ALL expectations are satisfied (e.g. doc read + subagent launched), so a
-        // dispatch-bearing trace doesn't pay for the nested subagent's full run.
-        const subs = c.expectSubagents ?? [];
-        const skls = c.expectSkills ?? [];
-        const files = c.expectFilesRead ?? [];
-        const skillEngaged = (p: { skillsInvoked: string[]; filesRead: string[] }, skill: string) =>
-          p.skillsInvoked.some((s) => s === skill || s.endsWith(`:${skill}`)) ||
-          p.filesRead.some((f) => f.includes(`skills/${skill}/SKILL.md`));
-        const result = await workflowTask(c.prompt, {
-          maxTurns: c.maxTurns,
-          stopWhen: (p) =>
-            subs.every((s) => p.subagents.includes(s)) &&
-            skls.every((s) => skillEngaged(p, s)) &&
-            files.every((f) => p.filesRead.some((r) => r.includes(f))),
-        });
-        logTrace(c.name, result);
-        try {
-          for (const sub of c.expectSubagents ?? []) {
-            expect(result.subagents, `subagents: ${result.subagents.join(", ")}`).toContain(sub);
-          }
-          for (const skill of c.expectSkills ?? []) {
-            expect(
-              activated(result, skill),
-              `skill ${skill} not engaged | skills: ${result.skillsInvoked.join(", ")} | reads: ${result.filesRead.join(", ")}`,
-            ).toBe(true);
-          }
-          for (const file of c.expectFilesRead ?? []) {
-            expect(
-              result.filesRead.some((f) => f.includes(file)),
-              `${file} not read | reads: ${result.filesRead.join(", ")}`,
-            ).toBe(true);
-          }
-          expect(result.isError).toBe(false);
-        } finally {
-          record(c.name, { result });
-        }
-      } else {
-        // contrast: treatment (real harness) vs control (empty tmpdir, no on-disk config).
-        const tools = c.tools ?? ["Read", "Grep", "Glob"];
-        const treatment = await workflowTask(c.prompt, { allowedTools: tools, maxTurns: c.maxTurns });
-        const emptyCwd = mkdtempSync(join(tmpdir(), "eval-control-"));
-        const control = await runClaude(c.prompt, {
-          allowedTools: tools,
-          maxTurns: c.maxTurns,
-          cwd: emptyCwd,
-          settingSources: [],
-        });
-        logTrace(`${c.name} [treatment]`, treatment);
-        logTrace(`${c.name} [control]`, control);
-        try {
-          const treatmentRead = treatment.filesRead.some((f) => f.includes(c.expectFileRead));
-          const controlRead = control.filesRead.some((f) => f.includes(c.expectFileRead));
-          expect(treatmentRead, `treatment reads: ${treatment.filesRead.join(", ")}`).toBe(true);
-          expect(controlRead, `control reads: ${control.filesRead.join(", ")}`).toBe(false);
-        } finally {
-          record(`${c.name} [treatment]`, { result: treatment });
-          record(`${c.name} [control]`, { result: control });
-        }
-      }
+  // Workflow cases are measured against the root AGENTS.md and the files in evals/workflow/.
+  const meta: RecordMeta = { tier: "workflow", fingerprint: artifactFingerprint("workflow", "workflow") };
+  for (const c of cases) test(c.name, () => runWorkflowCase(c, meta));
+}
+
+/**
+ * One workflow case: measure, record in a `finally`, assert. A record says fail when an assertion
+ * threw (`assertionsFailed`), not only when the run itself errored.
+ */
+export async function runWorkflowCase(c: WorkflowCase, meta?: RecordMeta): Promise<void> {
+  if (c.kind === "dispatch") {
+    // Stop the moment the subagent is launched — no need to wait out its nested session.
+    const expect1 = c.expectSubagent;
+    const result = await workflowTask(c.prompt, {
+      maxTurns: c.maxTurns,
+      stopWhen: (p) => p.subagents.includes(expect1),
     });
+    logTrace(c.name, result);
+    let asserted = false;
+    try {
+      expect(result.subagents, `subagents: ${result.subagents.join(", ")}`).toContain(c.expectSubagent);
+      asserted = true;
+    } finally {
+      record(c.name, { result, assertionsFailed: !asserted, meta });
+    }
+  } else if (c.kind === "activation") {
+    const result = await workflowTask(c.prompt, { maxTurns: c.maxTurns });
+    logTrace(c.name, result);
+    const got = activated(result, c.skill);
+    let asserted = false;
+    let indicativeMiss = false;
+    try {
+      const detail = `skills: ${result.skillsInvoked.join(", ") || "(none)"} | reads: ${result.filesRead.join(", ")}`;
+      if (c.indicative && got !== c.shouldActivate) {
+        // Behaviour-shaped miss: the model did the work without invoking the Skill tool (or vice
+        // versa). Record it as a warning so the signal is visible without failing the gate.
+        console.warn(`⚠ indicative activation miss [${c.name}]: expected ${c.shouldActivate}, got ${got} — ${detail}`);
+        indicativeMiss = true;
+      } else {
+        expect(got, detail).toBe(c.shouldActivate);
+      }
+      asserted = true;
+    } finally {
+      record(c.name, { result, assertionsFailed: !asserted, indicativeMiss, meta });
+    }
+  } else if (c.kind === "trace") {
+    // One session, many asserts — every provided expectation is checked against the same trace.
+    // Stop as soon as ALL expectations are satisfied (e.g. doc read + subagent launched), so a
+    // dispatch-bearing trace doesn't pay for the nested subagent's full run.
+    const subs = c.expectSubagents ?? [];
+    const skls = c.expectSkills ?? [];
+    const files = c.expectFilesRead ?? [];
+    const skillEngaged = (p: { skillsInvoked: string[]; filesRead: string[] }, skill: string) =>
+      p.skillsInvoked.some((s) => s === skill || s.endsWith(`:${skill}`)) ||
+      p.filesRead.some((f) => f.includes(`skills/${skill}/SKILL.md`));
+    const result = await workflowTask(c.prompt, {
+      maxTurns: c.maxTurns,
+      stopWhen: (p) =>
+        subs.every((s) => p.subagents.includes(s)) &&
+        skls.every((s) => skillEngaged(p, s)) &&
+        files.every((f) => p.filesRead.some((r) => r.includes(f))),
+    });
+    logTrace(c.name, result);
+    let asserted = false;
+    try {
+      for (const sub of c.expectSubagents ?? []) {
+        expect(result.subagents, `subagents: ${result.subagents.join(", ")}`).toContain(sub);
+      }
+      for (const skill of c.expectSkills ?? []) {
+        expect(
+          activated(result, skill),
+          `skill ${skill} not engaged | skills: ${result.skillsInvoked.join(", ")} | reads: ${result.filesRead.join(", ")}`,
+        ).toBe(true);
+      }
+      for (const file of c.expectFilesRead ?? []) {
+        expect(
+          result.filesRead.some((f) => f.includes(file)),
+          `${file} not read | reads: ${result.filesRead.join(", ")}`,
+        ).toBe(true);
+      }
+      expect(result.isError).toBe(false);
+      asserted = true;
+    } finally {
+      record(c.name, { result, assertionsFailed: !asserted, meta });
+    }
+  } else {
+    // contrast: treatment (real harness) vs control (empty tmpdir, no on-disk config).
+    const tools = c.tools ?? ["Read", "Grep", "Glob"];
+    const treatment = await workflowTask(c.prompt, { allowedTools: tools, maxTurns: c.maxTurns });
+    const emptyCwd = mkdtempSync(join(tmpdir(), "eval-control-"));
+    const control = await runClaude(c.prompt, {
+      allowedTools: tools,
+      maxTurns: c.maxTurns,
+      cwd: emptyCwd,
+      settingSources: [],
+    });
+    logTrace(`${c.name} [treatment]`, treatment);
+    logTrace(`${c.name} [control]`, control);
+    const treatmentRead = treatment.filesRead.some((f) => f.includes(c.expectFileRead));
+    const controlRead = control.filesRead.some((f) => f.includes(c.expectFileRead));
+    try {
+      expect(treatmentRead, `treatment reads: ${treatment.filesRead.join(", ")}`).toBe(true);
+      expect(controlRead, `control reads: ${control.filesRead.join(", ")}`).toBe(false);
+    } finally {
+      // Each side fails on its own expectation: the treatment must read the file, the control must not.
+      record(`${c.name} [treatment]`, { result: treatment, assertionsFailed: !treatmentRead, meta });
+      record(`${c.name} [control]`, { result: control, assertionsFailed: controlRead, meta });
+    }
   }
 }
