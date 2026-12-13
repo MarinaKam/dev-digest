@@ -115,6 +115,18 @@ test('a run that crashes twice denies and says that no test failed', async (t) =
   assert.match(logOf(dir), / unfinished crash\n$/);
 });
 
+test('a passing report with exit code 1 is unfinished: repeated once, then denied, never a pass', async (t) => {
+  const counter = join(tmpdir(), `push-test-gate-count-${process.pid}-${Date.now()}`);
+  t.after(() => rmSync(counter, { force: true }));
+  const body = `fs.appendFileSync(${JSON.stringify(counter)}, 'x');\n${PASS.replace('process.exit(0)', 'process.exit(1)')}`;
+  const dir = makeRepo(t, { body });
+  const decision = await decide(payload(dir, 'git push'));
+  assert.ok(decision.deny, 'a green report with a non-zero exit must not let the push through');
+  assert.match(decision.deny, /No test failed; the runner did not finish/);
+  assert.equal(readFileSync(counter, 'utf8'), 'xx', 'the runner ran exactly twice');
+  assert.match(logOf(dir), / unfinished crash\n$/);
+});
+
 test('a run over the limit is killed, repeated once and then denied', async (t) => {
   const dir = makeRepo(t, { body: 'setInterval(() => {}, 1000);' });
   const started = Date.now();

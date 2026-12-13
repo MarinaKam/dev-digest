@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { FindingRecord } from "@devdigest/shared";
 import messages from "../../../../../../../../messages/en/prReview.json";
@@ -105,26 +105,34 @@ describe("FindingCard: Turn into eval case", () => {
     }
   });
 
-  it("mounts the dialog outside the card, and its clicks and keys do not reach the card or the window", () => {
+  const expectDialogOutsideCardAndIsolated = (data: ReturnType<typeof makeEvalCaseDraft> | undefined) => {
     const onWindowKey = vi.fn();
     window.addEventListener("keydown", onWindowKey);
-    for (const data of [makeEvalCaseDraft(), undefined]) {
-      draftQuery.mockReturnValue({ data, isError: false, error: null });
-      const { container } = renderWithIntl(
-        <FindingCard f={{ ...FINDING, accepted_at: "2026-01-01T00:00:00Z" }} defaultExpanded onAction={() => {}} />,
-      );
-      const card = container.querySelector("[data-finding-id]") as HTMLElement;
-      fireEvent.click(screen.getByRole("button", { name: "Turn into eval case" }));
-      const dialog = screen.getByRole("dialog");
-      expect(card).not.toContainElement(dialog);
-      expect(document.body).toContainElement(dialog);
-      fireEvent.click(dialog);
-      fireEvent.keyDown(dialog, { key: "a" });
-      expect(screen.getByText("Move the key to an environment variable.")).toBeInTheDocument();
-      cleanup();
-    }
+    draftQuery.mockReturnValue({ data, isError: false, error: null });
+    const { container } = renderWithIntl(
+      <FindingCard f={{ ...FINDING, accepted_at: "2026-01-01T00:00:00Z" }} defaultExpanded onAction={() => {}} />,
+    );
+    const card = container.querySelector("[data-finding-id]") as HTMLElement;
+    fireEvent.click(screen.getByRole("button", { name: "Turn into eval case" }));
+    const dialog = screen.getByRole("dialog");
+    expect(card).not.toContainElement(dialog);
+    expect(document.body).toContainElement(dialog);
+    fireEvent.click(dialog);
+    fireEvent.keyDown(dialog, { key: "a" });
+    expect(screen.getByText("Move the key to an environment variable.")).toBeInTheDocument();
     window.removeEventListener("keydown", onWindowKey);
     expect(onWindowKey).not.toHaveBeenCalled();
+    return dialog;
+  };
+
+  it("mounts the loaded dialog outside the card, and its clicks and keys do not reach the card or the window", () => {
+    const dialog = expectDialogOutsideCardAndIsolated(makeEvalCaseDraft());
+    expect(within(dialog).queryByText("Loading the draft…")).not.toBeInTheDocument();
+  });
+
+  it("mounts the loading dialog outside the card, shows the loading text, and keeps its clicks and keys from the card and the window", () => {
+    const dialog = expectDialogOutsideCardAndIsolated(undefined);
+    expect(within(dialog).getByText("Loading the draft…")).toBeInTheDocument();
   });
 
   it("says why no case can be made for the 409 states and offers no save", () => {
