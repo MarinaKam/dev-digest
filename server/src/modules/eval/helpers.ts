@@ -17,6 +17,7 @@ import type {
   Finding,
 } from '@devdigest/shared';
 import { EVAL_BODY_MAX, EVAL_NAME_MAX, EVAL_TITLE_MAX } from '@devdigest/shared';
+import { EVAL_DIFF_FILES_MAX } from './constants.js';
 import { caseOutcome } from './scoring.js';
 import type { EvalCaseRecord, EvalRunRecord } from './types.js';
 
@@ -47,6 +48,24 @@ export function coveredLines(raw: string, file: string): number[] {
     }
   }
   return [...lines].sort((a, b) => a - b);
+}
+
+// ---------------------------------------------------------------- unstorable text
+
+/** U+0000 and unpaired surrogates: Postgres text and jsonb refuse both. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: U+0000 is the character to find
+const UNSTORABLE = /[\u0000\p{Surrogate}]/u;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: U+0000 is the character to find
+const UNSTORABLE_ALL = /[\u0000\p{Surrogate}]/gu;
+
+/** A copy of the value with U+0000 and lone surrogates removed from every string, at any depth. */
+export function stripUnstorable<T>(value: T): T {
+  if (typeof value === 'string') return value.replace(UNSTORABLE_ALL, '') as T;
+  if (Array.isArray(value)) return value.map((v) => stripUnstorable(v)) as T;
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, stripUnstorable(v)])) as T;
+  }
+  return value;
 }
 
 // ---------------------------------------------------------------- validation
@@ -91,12 +110,34 @@ function hasUnboundedHunk(files: ReturnType<typeof parseUnifiedDiff>['files']): 
   );
 }
 
+/** The field of the first text that holds U+0000 or a lone surrogate, or null. */
+function unstorableField(input: EvalCaseInput): string | null {
+  const bad = (text: string | null | undefined): boolean => text != null && UNSTORABLE.test(text);
+  const { input_meta: meta, expectation } = input;
+  if (bad(input.input_diff)) return 'input_diff';
+  if (bad(input.name)) return 'name';
+  if (bad(meta.title) || bad(meta.body) || bad(meta.head_sha)) return 'input_meta';
+  if (bad(expectation.file)) return 'file';
+  if (bad(expectation.title)) return 'title';
+  if (bad(input.notes)) return 'notes';
+  return null;
+}
+
 /** The refusal with its field, or the normalised case (AC-10, D-P9). */
 export function validateCase(input: EvalCaseInput): CaseValidation {
   const name = input.name.trim();
   if (!name) return refuse('name', 'the name is empty');
+  const textProblem = unstorableField(input);
+  if (textProblem) return refuse(textProblem, 'the text holds a character that cannot be stored');
   const parsed = parseUnifiedDiff(input.input_diff);
   if (parsed.files.length === 0) return refuse('input_diff', 'the diff cannot be parsed');
+  // The engine makes one call per file block: bound the files, and refuse a repeated path.
+  if (parsed.files.length > EVAL_DIFF_FILES_MAX) {
+    return refuse('input_diff', `the diff has more than ${EVAL_DIFF_FILES_MAX} files`);
+  }
+  if (new Set(parsed.files.map((f) => f.path)).size !== parsed.files.length) {
+    return refuse('input_diff', 'a file appears twice in the diff');
+  }
   if (parsed.files.some((f) => f.hunks.some((h) => h.file !== f.path))) {
     return refuse('input_diff', 'separate the files with diff --git lines');
   }
@@ -168,7 +209,7 @@ export function draftCase({ type, finding, diff, meta }: DraftCaseArgs): EvalCas
       end_line: Math.max(finding.start_line, finding.end_line),
       severity: finding.severity,
       category: finding.category,
-      title: finding.title,
+      title: finding.title.slice(0, EVAL_TITLE_MAX),
     },
     source_finding_id: finding.id,
     notes: null,

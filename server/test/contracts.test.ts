@@ -595,3 +595,34 @@ describe('EvalCaseInput limits (NFR-4)', () => {
     expect(EvalCaseDraft.safeParse(draft).success).toBe(true);
   });
 });
+
+describe('EvalCaseInput request-only limits', () => {
+  const input = {
+    name: 'case',
+    input_diff: 'd',
+    input_meta: { title: 't', body: 'b' },
+    expectation: { type: 'must_find', file: 'a.ts', start_line: 1, end_line: 2 },
+  };
+  it('head_sha: 64 accepted, 65 refused', () => {
+    const meta = (v: string) => ({ ...input, input_meta: { ...input.input_meta, head_sha: v } });
+    expect(EvalCaseInput.safeParse(meta('a'.repeat(64))).success).toBe(true);
+    expect(EvalCaseInput.safeParse(meta('a'.repeat(65))).success).toBe(false);
+  });
+  it('expectation.title: EVAL_TITLE_MAX accepted, one more refused', () => {
+    const exp = (v: string) => ({ ...input, expectation: { ...input.expectation, title: v } });
+    expect(EvalCaseInput.safeParse(exp('x'.repeat(EVAL_TITLE_MAX))).success).toBe(true);
+    expect(EvalCaseInput.safeParse(exp('x'.repeat(EVAL_TITLE_MAX + 1))).success).toBe(false);
+  });
+  it('a draft response stays unlimited', () => {
+    const draft = {
+      agent_id: 'a',
+      agent_name: 'A',
+      case: {
+        ...input,
+        input_meta: { ...input.input_meta, head_sha: 'h'.repeat(200) },
+        expectation: { ...input.expectation, title: 'x'.repeat(EVAL_TITLE_MAX + 1) },
+      },
+    };
+    expect(EvalCaseDraft.safeParse(draft).success).toBe(true);
+  });
+});

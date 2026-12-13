@@ -498,6 +498,8 @@ const REVIEW = { verdict: 'comment', summary: 's', score: 80, findings: [] };
 class GatedLLM extends MockLLMProvider {
   private gate: Promise<void> = Promise.resolve();
   private open: () => void = () => {};
+  /** When set, the model answers this instead of REVIEW. */
+  dirty: unknown = null;
   constructor() {
     super('openai', { structured: REVIEW });
   }
@@ -514,7 +516,12 @@ class GatedLLM extends MockLLMProvider {
   }
   override async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     // Record and compute first, so a test sees the request before it opens the gate.
-    const result = super.completeStructured(req);
+    let result: Promise<StructuredResult<T>>;
+    if (this.dirty === null) result = super.completeStructured(req);
+    else {
+      this.calls.push({ method: 'completeStructured', req });
+      result = new MockLLMProvider('openai', { structured: this.dirty }).completeStructured(req);
+    }
     await this.gate;
     return result;
   }
@@ -834,6 +841,54 @@ d('eval routes (Testcontainers pg)', () => {
       expect(
         (await call('POST', `/agents/${agent}/eval-cases`, payloadOf('long-name', { name: 'n'.repeat(81) }))).statusCode,
       ).toBe(422);
+    });
+
+    it('answers 422 for NUL or a lone surrogate in any text of a case, storing nothing', async () => {
+      const agent = await newAgent();
+      const NUL = String.fromCharCode(0);
+      const LONE = String.fromCharCode(0xd800);
+      for (const bad of [NUL, LONE]) {
+        const res = await call('POST', `/agents/${agent}/eval-cases`, payloadOf(`nul-${bad.charCodeAt(0)}`, {
+          input_meta: { title: `T${bad}`, body: 'B', head_sha: null },
+        }));
+        expect([res.statusCode, code(res)]).toEqual([422, 'eval_case_invalid']);
+        const diff = await call('POST', `/agents/${agent}/eval-cases`, payloadOf('nul-diff', { input_diff: A_DIFF + bad }));
+        expect(diff.statusCode).toBe(422);
+        expect((await call('POST', `/agents/${agent}/eval-cases`, payloadOf(`n${bad}`))).statusCode).toBe(422);
+      }
+      expect((await listOf(agent)).cases).toHaveLength(0);
+    });
+
+    it('ends a run as done with its metrics when the model answer holds NUL and a lone surrogate', async () => {
+      const agent = await newAgent();
+      await addCase(agent, 'dirty-answer');
+      const NUL = String.fromCharCode(0);
+      const LONE = String.fromCharCode(0xd800);
+      const f = (file: string, title: string) => ({
+        id: randomUUID(), severity: 'CRITICAL', category: 'security', title, file,
+        start_line: 2, end_line: 2, rationale: `why${NUL}${LONE} because`, confidence: 0.9,
+      });
+      llm.dirty = {
+        verdict: 'comment',
+        summary: 's',
+        score: 80,
+        findings: [f('src/a.ts', `Bad${NUL}${LONE} title`), f('not/in/diff.ts', `Gone${NUL}`)],
+      };
+      try {
+        const started = await startRun(agent, {});
+        expect(started.statusCode).toBe(202);
+        const done = await settle(body<EvalRunSummary>(started).id);
+        expect(done.status).toBe('done');
+        expect(done.error).toBeNull();
+        expect(done.recall).toBe(1);
+        expect(done.results).toHaveLength(1);
+        const stored = JSON.stringify(done.results);
+        expect(stored).not.toContain('\\u0000');
+        expect(stored).not.toContain('\\ud800');
+        expect(done.results[0]?.kept[0]?.finding.title).toBe('Bad title');
+      } finally {
+        llm.dirty = null;
+      }
     });
 
     it('leaves past runs unchanged when a case is deleted (AC-16)', async () => {

@@ -327,3 +327,55 @@ describe('EvalRunExecutor (AC-22 to AC-24, AC-28 to AC-30, AC-37, AC-50)', () =>
     });
   });
 });
+
+describe('EvalRunExecutor stored text and finishRun retry', () => {
+  const NUL = String.fromCharCode(0);
+  const LONE = String.fromCharCode(0xd800);
+
+  it('removes NUL and lone surrogates from kept, dropped and error before storing', async () => {
+    const dirty = { ...finding('a.ts'), title: `Ti${NUL}tle${LONE}`, rationale: `ra${NUL}t` };
+    const provider = new ScriptedProvider((req) => {
+      if (req.messages[1]?.content.includes('Title of b')) throw new Error(`bad${NUL}${LONE} end`);
+      return review([dirty, { ...finding('zzz.ts'), title: `d${NUL}rop` }]);
+    });
+    const store = new MemoryStore(snapshotOf([caseOf('a'), caseOf('b')]));
+    await build(store, provider).executor.execute('run-1');
+    const text = JSON.stringify(store.saved);
+    expect(text).not.toContain('\\u0000');
+    expect(text).not.toContain('\\ud800');
+    expect(store.saved.find((r) => r.case_id === 'case-a')?.kept[0]?.finding.title).toBe('Title');
+    expect(store.saved.find((r) => r.case_id === 'case-b')?.error).toBe('bad end');
+    expect(store.finished[0]?.status).not.toBe('failed');
+  });
+
+  it('retries finishRun once: the first call throws, the second ends the run with its real status', async () => {
+    const store = new MemoryStore(snapshotOf([caseOf('a')]));
+    let calls = 0;
+    const original = store.finishRun.bind(store);
+    store.finishRun = async (id, finish) => {
+      if (++calls === 1) throw new Error('connection reset');
+      return original(id, finish);
+    };
+    const { log, executor } = build(store, new ScriptedProvider());
+    await expect(executor.execute('run-1')).resolves.toBeUndefined();
+    expect(calls).toBe(2);
+    expect(store.finished).toHaveLength(1);
+    expect(store.finished[0]).toMatchObject({ status: 'done', error: null });
+    expect(log.error).not.toHaveBeenCalled();
+    expect(log.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs one error and does not reject when finishRun throws twice', async () => {
+    const store = new MemoryStore(snapshotOf([caseOf('a')]));
+    let calls = 0;
+    store.finishRun = async () => {
+      calls++;
+      throw new Error('db down');
+    };
+    const { log, executor } = build(store, new ScriptedProvider());
+    await expect(executor.execute('run-1')).resolves.toBeUndefined();
+    expect(calls).toBe(2);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.info).not.toHaveBeenCalled();
+  });
+});

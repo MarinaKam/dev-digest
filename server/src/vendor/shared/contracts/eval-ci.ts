@@ -28,6 +28,7 @@ export const EVAL_TITLE_MAX = 300;
 export const EVAL_BODY_MAX = 20_000;
 export const EVAL_NOTES_MAX = 2_000;
 export const EVAL_TRIALS_MAX = 5;
+export const EVAL_HEAD_SHA_MAX = 64;
 
 export const EvalExpectationType = z.enum(['must_find', 'must_not_flag']);
 export type EvalExpectationType = z.infer<typeof EvalExpectationType>;
@@ -54,7 +55,7 @@ export type EvalInputMeta = z.infer<typeof EvalInputMeta>;
 const EvalInputMetaLimited = z.object({
   title: z.string().max(EVAL_TITLE_MAX),
   body: z.string().max(EVAL_BODY_MAX),
-  head_sha: z.string().nullish(),
+  head_sha: z.string().max(EVAL_HEAD_SHA_MAX).nullish(),
 });
 
 /** Create/update payload for an eval case (owner resolved by the route). */
@@ -62,7 +63,7 @@ export const EvalCaseInput = z.object({
   name: z.string().trim().min(1).max(EVAL_NAME_MAX),
   input_diff: z.string().max(EVAL_DIFF_MAX),
   input_meta: EvalInputMetaLimited,
-  expectation: EvalExpectation,
+  expectation: EvalExpectation.extend({ title: z.string().max(EVAL_TITLE_MAX).nullish() }),
   source_finding_id: z.string().uuid().nullish(),
   notes: z.string().max(EVAL_NOTES_MAX).nullish(),
 });
@@ -71,8 +72,8 @@ export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 export const EvalCaseDraft = z.object({
   agent_id: z.string(),
   agent_name: z.string(),
-  /** A response: the diff is not limited here; the server cuts title and body before. */
-  case: EvalCaseInput.extend({ input_diff: z.string() }),
+  /** A response: nothing is limited here; the server cuts title and body before. */
+  case: EvalCaseInput.extend({ input_diff: z.string(), input_meta: EvalInputMeta, expectation: EvalExpectation }),
 });
 export type EvalCaseDraft = z.infer<typeof EvalCaseDraft>;
 

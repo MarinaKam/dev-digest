@@ -298,7 +298,8 @@ export class EvalRepository implements EvalRunStore {
 
   /**
    * Replace every editable field. The version rises only by `isContentChange`
-   * (AC-18, AC-19); a save that changes nothing leaves it as it was.
+   * (AC-18, AC-19); a save that changes nothing leaves it as it was. An edit
+   * never unlinks the source finding: `source_finding_id ?? before` is intended.
    */
   async updateCase(
     workspaceId: string,

@@ -10,9 +10,11 @@ import {
   lastOutcome,
   mapPool,
   sliceFile,
+  stripUnstorable,
   sumCost,
   validateCase,
 } from '../src/modules/eval/helpers.js';
+import { EVAL_DIFF_FILES_MAX } from '../src/modules/eval/constants.js';
 
 const block = (path: string, body = '@@ -1,2 +1,3 @@\n a\n+b\n c\n') =>
   `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${body}`;
@@ -285,5 +287,74 @@ describe('validateCase bounds the work of the gate (declared hunk ranges)', () =
       expect(() => groundFindings([], parsed)).not.toThrow();
     }
     expect(accepted).toBeGreaterThan(20);
+  });
+});
+
+describe('validateCase bounds the fan-out of the engine', () => {
+  const caseOf = (input_diff: string, file = 'a.ts'): EvalCaseInput => ({
+    name: 'c',
+    input_diff,
+    input_meta: { title: 'T', body: 'B' },
+    expectation: { type: 'must_not_flag', file, start_line: null, end_line: null },
+  });
+  const fieldOf = (c: EvalCaseInput) => {
+    const r = validateCase(c);
+    return r.ok ? null : r.field;
+  };
+
+  it('refuses two file blocks with the same path', () => {
+    expect(fieldOf(caseOf(block('a.ts') + block('a.ts')))).toBe('input_diff');
+  });
+  it('accepts EVAL_DIFF_FILES_MAX files and refuses one more', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => block(`f${i}.ts`)).join('');
+    expect(fieldOf(caseOf(many(EVAL_DIFF_FILES_MAX), 'f0.ts'))).toBeNull();
+    expect(fieldOf(caseOf(many(EVAL_DIFF_FILES_MAX + 1), 'f0.ts'))).toBe('input_diff');
+  });
+  it('invariant: files x text length stays bounded for every accepted diff, whatever the paths', () => {
+    const paths = Array.from({ length: 300 }, (_, i) => 'a'.repeat(i + 1));
+    const text = paths.map((p) => block(p)).join('');
+    const r = validateCase(caseOf(text, 'a'));
+    if (r.ok) expect(parseUnifiedDiff(text).files.length * text.length).toBeLessThanOrEqual(EVAL_DIFF_FILES_MAX * text.length);
+    else expect(r.field).toBe('input_diff');
+  });
+});
+
+describe('unstorable text (U+0000, lone surrogates)', () => {
+  const NUL = String.fromCharCode(0);
+  const LONE = String.fromCharCode(0xd800);
+  const ok = baseCase();
+  const fieldOf = (c: EvalCaseInput) => {
+    const r = validateCase(c);
+    return r.ok ? null : r.field;
+  };
+
+  it('stripUnstorable removes NUL and lone surrogates at every depth and keeps the rest', () => {
+    const value = { a: `x${NUL}y${LONE}z`, b: [`p${NUL}`, { c: `q${LONE}` }], n: 3, f: null, ok: 'caf\u00e9 \ud83d\ude00' };
+    expect(stripUnstorable(value)).toEqual({ a: 'xyz', b: ['p', { c: 'q' }], n: 3, f: null, ok: 'caf\u00e9 \ud83d\ude00' });
+  });
+  it('refuses NUL and a lone surrogate in each text field, naming the field', () => {
+    for (const bad of [NUL, LONE]) {
+      expect(fieldOf({ ...ok, input_diff: ok.input_diff + bad })).toBe('input_diff');
+      expect(fieldOf({ ...ok, name: `n${bad}` })).toBe('name');
+      expect(fieldOf({ ...ok, notes: `n${bad}` })).toBe('notes');
+      expect(fieldOf({ ...ok, input_meta: { title: `t${bad}`, body: 'B' } })).toBe('input_meta');
+      expect(fieldOf({ ...ok, input_meta: { title: 'T', body: `b${bad}` } })).toBe('input_meta');
+      expect(fieldOf({ ...ok, input_meta: { title: 'T', body: 'B', head_sha: `h${bad}` } })).toBe('input_meta');
+      expect(fieldOf(baseCase({ title: `t${bad}` }))).toBe('title');
+    }
+  });
+  it('refuses a file name with NUL', () => {
+    expect(fieldOf(baseCase({ file: `a.ts${NUL}` }))).not.toBeNull();
+  });
+});
+
+describe('draftCase cuts the finding title of the expectation', () => {
+  it('to EVAL_TITLE_MAX', () => {
+    const finding = {
+      id: 'f', severity: 'critical', category: 'security', title: 'x'.repeat(EVAL_TITLE_MAX + 40),
+      file: 'a.ts', start_line: 1, end_line: 2,
+    } as const;
+    const d = draftCase({ type: 'must_find', finding, diff: 'D', meta: { title: 'T', body: 'B' } });
+    expect(d.expectation.title?.length).toBe(EVAL_TITLE_MAX);
   });
 });

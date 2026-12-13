@@ -10,7 +10,7 @@ import { oneLine } from '../_shared/one-line.js';
 import { evalTaskLine, usageOfFailure } from '../_shared/review-task.js';
 import type { Logger } from '../_shared/logger.js';
 import { EVAL_CONCURRENCY } from './constants.js';
-import { endOfRunLog, mapPool, sumCost } from './helpers.js';
+import { endOfRunLog, mapPool, stripUnstorable, sumCost } from './helpers.js';
 import { labelFinding, runMetrics, runStatus, scoreTrial, type ScoredTrial } from './scoring.js';
 import type { EvalRunFinish, EvalRunRecord, EvalRunSnapshot, EvalRunStore } from './types.js';
 
@@ -41,7 +41,7 @@ interface RunState {
 
 class StopTrial extends Error {}
 
-const reasonOf = (err: unknown): string => oneLine(redactSecrets(err instanceof Error ? err.message : String(err)));
+const reasonOf = (err: unknown): string => oneLine(redactSecrets(stripUnstorable(err instanceof Error ? err.message : String(err))));
 
 export class EvalRunExecutor {
   constructor(private deps: EvalRunExecutorDeps) {}
@@ -71,12 +71,7 @@ export class EvalRunExecutor {
 
     const error = failure ?? state.broken;
     const finish = this.finishOf(snapshot, state.trials, state.unstored, Date.now() - startedAt, error);
-    try {
-      await store.finishRun(runId, finish);
-    } catch (err) {
-      logger?.error({ run_id: runId, err: reasonOf(err) }, 'eval: run could not be finished');
-      return;
-    }
+    if (!(await this.finishOnce(runId, finish))) return;
     const answered = state.trials.filter((t) => t.result.status === 'answered').length;
     const record: EvalRunRecord = {
       ...finish,
@@ -96,6 +91,24 @@ export class EvalRunExecutor {
     logger?.info(endOfRunLog(record, { answered, failed: state.trials.length - answered }), 'eval: run finished');
   }
 
+  /**
+   * `finishRun` with one retry: a run left `running` blocks its agent until a
+   * restart. Returns false (after one error log) when both attempts throw.
+   */
+  private async finishOnce(runId: string, finish: EvalRunFinish): Promise<boolean> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await this.deps.store.finishRun(runId, finish);
+        return true;
+      } catch (err) {
+        if (attempt === 2) {
+          this.deps.logger?.error({ run_id: runId, err: reasonOf(err) }, 'eval: run could not be finished');
+        }
+      }
+    }
+    return false;
+  }
+
   private async failUnread(runId: string, err: unknown, durationMs: number): Promise<void> {
     const finish: EvalRunFinish = {
       ...runMetrics([]),
@@ -107,12 +120,7 @@ export class EvalRunExecutor {
       costUsd: null,
       costComplete: true,
     };
-    try {
-      await this.deps.store.finishRun(runId, finish);
-    } catch (finishErr) {
-      this.deps.logger?.error({ run_id: runId, err: reasonOf(finishErr) }, 'eval: run could not be finished');
-      return;
-    }
+    if (!(await this.finishOnce(runId, finish))) return;
     // The snapshot was unreadable: the agent is unknown (empty id), every count is zero.
     const record: EvalRunRecord = {
       ...finish,
@@ -203,8 +211,8 @@ export class EvalRunExecutor {
           status: 'answered',
           error: null,
           pass: scoreTrial(labels, expectation),
-          kept: findings.map((finding, i) => ({ finding, label: labels[i] ?? 'unlabelled' })),
-          dropped: outcome.dropped,
+          kept: stripUnstorable(findings.map((finding, i) => ({ finding, label: labels[i] ?? 'unlabelled' }))),
+          dropped: stripUnstorable(outcome.dropped),
           duration_ms: Date.now() - started,
           tokens_in: outcome.tokensIn,
           tokens_out: outcome.tokensOut,
