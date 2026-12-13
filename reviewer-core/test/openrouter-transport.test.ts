@@ -499,10 +499,22 @@ describe('OpenRouterProvider reasoning control and measurement', () => {
     expect(fake.bodies[0]?.reasoning).toEqual({ effort: 'none' });
   });
 
-  it('sends no reasoning field when the request does not set it', async () => {
+  it('names the default effort of deepseek-v4-flash: some hosts skip reasoning when it is left out', async () => {
     await start([{ kind: 'ok' }]);
     await provider().completeStructured(probe());
+    expect(fake.bodies[0]?.reasoning).toEqual({ effort: 'high' });
+  });
+
+  it('sends no reasoning field for another model when the request does not set it', async () => {
+    await start([{ kind: 'ok' }]);
+    await provider().completeStructured({ ...probe(), model: 'openai/gpt-4.1' });
     expect(fake.bodies[0]).not.toHaveProperty('reasoning');
+  });
+
+  it('a review on deepseek-v4-flash asks for reasoning', async () => {
+    await start([{ kind: 'ok' }]);
+    await review(provider(), []);
+    expect(fake.bodies[0]?.reasoning).toEqual({ effort: 'high' });
   });
 
   it('does not send reasoning to a plain OpenAI-compatible endpoint', async () => {

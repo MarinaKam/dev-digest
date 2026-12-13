@@ -4,6 +4,7 @@ import type {
   ModelInfo,
   CompletionRequest,
   CompletionResult,
+  ReasoningEffort,
   StructuredResult,
 } from '@devdigest/shared';
 import { StructuredOutputError } from '@devdigest/shared';
@@ -35,6 +36,15 @@ import {
  */
 
 const NOT_SUPPORTED = 'OpenRouterProvider only implements completeStructured';
+
+/**
+ * Reasoning models whose published default effort is sent explicitly. OpenRouter
+ * spreads one model over several hosts, and a host may skip reasoning when the
+ * request does not mention it: the same review then comes back in 2 s, nearly
+ * empty, and reads as "no findings". The value is the model's `default_effort`
+ * from OpenRouter's `/models`, so it states the default and does not raise it.
+ */
+const DEFAULT_EFFORT = new Map<string, ReasoningEffort>([['deepseek/deepseek-v4-flash', 'high']]);
 
 /**
  * An option that would break the attempt loop is rejected, not clamped: a NaN
@@ -129,6 +139,8 @@ export class OpenRouterProvider implements LLMProvider {
             Number.isInteger(req.transportRetries) && req.transportRetries >= 0,
             'an integer >= 0',
           ) + 1;
+    const defaultEffort = DEFAULT_EFFORT.get(req.model);
+    const reasoning = req.reasoning ?? (defaultEffort ? { effort: defaultEffort } : undefined);
     const messages = [...req.messages];
     let tokensIn = 0;
     let tokensOut = 0;
@@ -153,7 +165,7 @@ export class OpenRouterProvider implements LLMProvider {
         // cost (USD) in `usage.cost`, instead of estimating from a price book.
         ...(this.id === 'openrouter' ? { usage: { include: true } } : {}),
         // OpenRouter reasoning control (e.g. effort 'none'); other providers never get it.
-        ...(this.id === 'openrouter' && req.reasoning ? { reasoning: req.reasoning } : {}),
+        ...(this.id === 'openrouter' && reasoning ? { reasoning } : {}),
       };
       // Transport retries (stall, network, 5xx) resend this same request; an
       // answer that fails the schema is the reprompt below, not a retry here.
