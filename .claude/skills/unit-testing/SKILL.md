@@ -77,7 +77,22 @@ A mocked unit proves nothing about the real one.
 
 The comment states what must be true, so the test checks intent, not whatever the code does today.
 
-- Put it on the line directly above the `expect`. Setup goes above the comment, not between them.
+- Put it on the line directly above the `expect`. Everything else goes above the comment: setup, the call under
+  test, and any value computed for the assertion.
+
+  ```ts
+  // wrong: a line stands between the comment and the expect
+  // the total includes tax
+  const total = cart.total();
+  expect(total).toBe(120);
+
+  // right
+  const total = cart.total();
+  // the total includes tax
+  expect(total).toBe(120);
+  ```
+
+- Before you answer, look at the line above each `expect`. If it is code, write or move the comment.
 - After another action, the next `expect` gets its own comment. Only adjacent `expect` lines that check one
   behaviour may share one.
 - Write a number from the contract (a limit, a deadline, a price) as a literal in the test. A test that takes it
