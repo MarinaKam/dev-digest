@@ -1,0 +1,124 @@
+import { describe, it, expect } from 'vitest';
+import { Octokit } from 'octokit';
+import { OctokitGitHubClient } from '../src/adapters/github/octokit.js';
+
+const REPO = { owner: 'acme', name: 'api' };
+const BASE = 'https://api.github.com/repos/acme/api/pulls/7';
+
+const PR = {
+  number: 7,
+  title: 't',
+  user: { login: 'u' },
+  head: { ref: 'h', sha: 'abc' },
+  base: { ref: 'main' },
+  additions: 1,
+  deletions: 0,
+  changed_files: 130,
+  state: 'open',
+  merged_at: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  body: null,
+};
+
+const file = (i: number) => ({ filename: `f${i}.ts`, additions: 1, deletions: 0, patch: '@@' });
+const commit = (i: number) => ({
+  sha: `s${i}`,
+  commit: { message: `m${i}`, author: { name: 'a', date: '2026-01-01T00:00:00Z' } },
+  author: null,
+});
+
+const comment = (i: number) => ({
+  id: i + 1,
+  path: 'a.ts',
+  line: 1,
+  original_line: 1,
+  side: 'RIGHT',
+  body: `c${i}`,
+  user: { login: 'u' },
+  created_at: '2026-01-01T00:00:00Z',
+  html_url: `https://x/${i}`,
+});
+
+function json(body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+}
+
+/** Serves `total` items in pages of 100 with a GitHub-style Link header. */
+function listed(url: URL, total: number, make: (i: number) => unknown, failPage2: boolean): Response {
+  const page = Number(url.searchParams.get('page') ?? '1');
+  if (page === 2 && failPage2) {
+    return new Response(JSON.stringify({ message: 'Not Found' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  const items = Array.from({ length: total }, (_, i) => make(i)).slice((page - 1) * 100, page * 100);
+  const hasNext = page * 100 < total;
+  const next = new URL(url);
+  next.searchParams.set('page', String(page + 1));
+  return json(items, hasNext ? { link: `<${next.toString()}>; rel="next"` } : {});
+}
+
+function makeClient(opts: { files: number; commits?: number; comments?: number; failPage2?: boolean }) {
+  const requests: string[] = [];
+  const fetchFake = async (input: RequestInfo | URL): Promise<Response> => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    requests.push(`${url.pathname}${url.search}`);
+    if (url.pathname === new URL(BASE).pathname) return json(PR);
+    if (url.pathname.endsWith('/files')) return listed(url, opts.files, file, opts.failPage2 ?? false);
+    if (url.pathname.endsWith('/comments')) return listed(url, opts.comments ?? 0, comment, opts.failPage2 ?? false);
+    if (url.pathname.endsWith('/commits')) return listed(url, opts.commits ?? 1, commit, false);
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+  };
+  const client = new OctokitGitHubClient('test-token');
+  // The adapter builds its own Octokit from the token; swap in one over a fake HTTP layer.
+  (client as unknown as { octokit: Octokit }).octokit = new Octokit({
+    auth: 'test-token',
+    request: { fetch: fetchFake },
+  });
+  return { client, requests };
+}
+
+describe('OctokitGitHubClient.getPullRequest paging', () => {
+  it('reads every page of files, in order', async () => {
+    const { client } = makeClient({ files: 130 });
+    const pr = await client.getPullRequest(REPO, 7);
+    expect(pr.files).toHaveLength(130);
+    expect(pr.files.map((f) => f.path)).toEqual(Array.from({ length: 130 }, (_, i) => `f${i}.ts`));
+  });
+
+  it('reads every page of commits, in order', async () => {
+    const { client } = makeClient({ files: 1, commits: 250 });
+    const pr = await client.getPullRequest(REPO, 7);
+    expect(pr.commits.map((c) => c.sha)).toEqual(Array.from({ length: 250 }, (_, i) => `s${i}`));
+  });
+
+  it('makes one files request when everything fits on one page', async () => {
+    const { client, requests } = makeClient({ files: 40 });
+    const pr = await client.getPullRequest(REPO, 7);
+    expect(pr.files).toHaveLength(40);
+    expect(requests.filter((r) => r.includes('/files'))).toHaveLength(1);
+  });
+
+  it('fails the call when page 2 fails, instead of returning a part', async () => {
+    const { client } = makeClient({ files: 130, failPage2: true });
+    await expect(client.getPullRequest(REPO, 7)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('OctokitGitHubClient.listReviewComments paging', () => {
+  it('reads every page of comments, in order', async () => {
+    const { client } = makeClient({ files: 1, comments: 130 });
+    const comments = await client.listReviewComments(REPO, 7);
+    expect(comments.map((c) => c.id)).toEqual(Array.from({ length: 130 }, (_, i) => i + 1));
+  });
+
+  it('fails the call when page 2 fails, instead of returning a part', async () => {
+    const { client } = makeClient({ files: 1, comments: 130, failPage2: true });
+    await expect(client.listReviewComments(REPO, 7)).rejects.toMatchObject({ status: 404 });
+  });
+});

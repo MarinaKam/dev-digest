@@ -76,13 +76,14 @@ export class OctokitGitHubClient implements GitHubClient {
             repo: repo.name,
             pull_number: n,
           });
-          const { data: files } = await this.octokit.rest.pulls.listFiles({
+          // Every page, in order: GitHub caps a PR at 3000 files and 250 commits.
+          const files = await this.octokit.paginate(this.octokit.rest.pulls.listFiles, {
             owner: repo.owner,
             repo: repo.name,
             pull_number: n,
             per_page: 100,
           });
-          const { data: commits } = await this.octokit.rest.pulls.listCommits({
+          const commits = await this.octokit.paginate(this.octokit.rest.pulls.listCommits, {
             owner: repo.owner,
             repo: repo.name,
             pull_number: n,
@@ -194,13 +195,13 @@ export class OctokitGitHubClient implements GitHubClient {
     return withRetry(() =>
       withTimeout(
         (async () => {
-          const res = await this.octokit.rest.pulls.listReviewComments({
+          const comments = await this.octokit.paginate(this.octokit.rest.pulls.listReviewComments, {
             owner: repo.owner,
             repo: repo.name,
             pull_number: n,
             per_page: 100,
           });
-          return res.data.map((c) => this.mapReviewComment(c));
+          return comments.map((c) => this.mapReviewComment(c));
         })(),
         TIMEOUT,
       ),
