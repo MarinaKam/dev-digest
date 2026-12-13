@@ -2,6 +2,6 @@ schema_version: "1.1"
 name: diff-summary-llm
 expected_outcome: |
   summarize-diff.test.ts injects a fake LLMProvider and checks the structure of the summary, the file list
-  normalisation and the empty-diff path, without pinning model-written text.
+  normalisation and the empty-diff path.
 context:
   scaffold_script: place-files.sh

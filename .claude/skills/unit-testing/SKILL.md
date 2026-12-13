@@ -61,7 +61,8 @@ A mocked unit proves nothing about the real one.
 - Pass a fake typed as the interface: `MockLLMProvider` from `server/src/adapters/mocks.ts`, or your own
   `const llm: LLMProvider = ...`. Never call a real model from a unit test.
 - Assert on the **parsed structure** of the output (fields, types, counts), never on exact text a model would
-  write. This includes the text you put into the fake's reply: check it with `expect.any(String)`.
+  write. Text that the fake itself returned is a fixed fixture and may be compared exactly, for example to
+  show that it passes through unchanged.
 - Check a prompt with `toContain(<input>)`, not by its full wording.
 - Prompt quality belongs in the eval harness (`evals/`), not in vitest.
 

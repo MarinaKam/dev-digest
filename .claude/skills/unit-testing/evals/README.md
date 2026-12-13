@@ -62,7 +62,7 @@ Each file in `graders/` declares who decides:
 | Case | regex | vitest | LLM judge |
 |---|---|---|---|
 | `expiring-invite` | `fixed-clock`, `clock-restored`, `no-real-time-or-random`, `no-snapshots`, `contract-comments` | `tests-pass` | none |
-| `diff-summary-llm` | `fake-llm-provider`, `no-module-mock`, `no-snapshots`, `contract-comments` | `tests-pass` | `no-exact-llm-text` |
+| `diff-summary-llm` | `fake-llm-provider`, `no-module-mock`, `no-snapshots`, `contract-comments` | `tests-pass` | none |
 | `repo-stats-fetch` | `mocks-only-fetch`, `global-restored`, `covers-failed-response`, `contract-comments` | `tests-pass` | none |
 | `stale-review-clock` | `fixed-clock`, `clock-restored`, `real-function`, `contract-comments` | `tests-pass` | none |
 | `unclear-contract-todo` | `todo-skips-assertion`, `unclear-case-visible`, `no-real-time-or-random`, `no-snapshots`, `contract-comments` | `tests-pass` | none |
@@ -81,7 +81,6 @@ Each file in `graders/` declares who decides:
 | `no-module-mock` | no `vi.mock()` |
 | `unclear-case-visible` | an unclear case or a suspected bug is recorded with `it.todo()` or a `TODO: suspected bug` comment |
 | `todo-skips-assertion` | no `expect` follows a `TODO: contract unclear` comment |
-| `no-exact-llm-text` | the model-written title is not compared with an exact string |
 | `covers-failed-response` | a non-ok response is checked to reject |
 | `tests-pass` | at least one test ran and all passed |
 
