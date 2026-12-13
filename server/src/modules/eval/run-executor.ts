@@ -35,6 +35,8 @@ interface RunState {
   /** A storage error: stop and end the run as failed. */
   broken: unknown;
   trials: Trial[];
+  /** Trials that made a model call but whose result was not stored. */
+  unstored: Trial[];
 }
 
 class StopTrial extends Error {}
@@ -48,10 +50,17 @@ export class EvalRunExecutor {
   async execute(runId: string): Promise<void> {
     const { store, logger } = this.deps;
     const startedAt = Date.now();
-    const snapshot = await store.runSnapshot(runId);
+    let snapshot: EvalRunSnapshot | null;
+    try {
+      snapshot = await store.runSnapshot(runId);
+    } catch (err) {
+      // Nothing ran: try once to leave the run `failed`, so it does not block the agent.
+      await this.failUnread(runId, err, Date.now() - startedAt);
+      return;
+    }
     if (!snapshot) return;
 
-    const state: RunState = { gone: false, broken: undefined, trials: [] };
+    const state: RunState = { gone: false, broken: undefined, trials: [], unstored: [] };
     let failure: unknown;
     try {
       await this.runTrials(snapshot, state);
@@ -61,7 +70,7 @@ export class EvalRunExecutor {
     if (state.gone) return;
 
     const error = failure ?? state.broken;
-    const finish = this.finishOf(snapshot, state.trials, Date.now() - startedAt, error);
+    const finish = this.finishOf(snapshot, state.trials, state.unstored, Date.now() - startedAt, error);
     try {
       await store.finishRun(runId, finish);
     } catch (err) {
@@ -87,6 +96,24 @@ export class EvalRunExecutor {
     logger?.info(endOfRunLog(record, { answered, failed: state.trials.length - answered }), 'eval: run finished');
   }
 
+  private async failUnread(runId: string, err: unknown, durationMs: number): Promise<void> {
+    const finish: EvalRunFinish = {
+      ...runMetrics([]),
+      status: 'failed',
+      error: reasonOf(err),
+      durationMs,
+      tokensIn: 0,
+      tokensOut: 0,
+      costUsd: null,
+      costComplete: true,
+    };
+    try {
+      await this.deps.store.finishRun(runId, finish);
+    } catch (finishErr) {
+      this.deps.logger?.error({ run_id: runId, err: reasonOf(finishErr) }, 'eval: run could not be finished');
+    }
+  }
+
   private async runTrials(snapshot: EvalRunSnapshot, state: RunState): Promise<void> {
     const llm = await this.deps.llm(snapshot.provider);
     // Trial-major order: trial 1 of every case, then trial 2 (D-P10).
@@ -96,20 +123,26 @@ export class EvalRunExecutor {
     }
     const stopped = (): boolean => state.gone || state.broken !== undefined;
     await mapPool(tasks, EVAL_CONCURRENCY, async ({ snapshotCase, trial }) => {
+      let done: Trial | undefined;
       try {
         if (stopped()) return;
         if (!(await this.deps.store.runIsActive(snapshot.runId))) {
           state.gone = true;
           return;
         }
-        const done = await this.runTrial(snapshot, llm, snapshotCase, trial, stopped);
-        if (stopped()) return;
+        done = await this.runTrial(snapshot, llm, snapshotCase, trial, stopped);
+        if (stopped()) {
+          if (done.called) state.unstored.push(done);
+          return;
+        }
         if (!(await this.deps.store.saveResult(snapshot.runId, done.result))) {
           state.gone = true;
           return;
         }
         state.trials.push(done);
       } catch (err) {
+        // A paid call whose result was not stored still counts in tokens and cost.
+        if (done?.called && !state.trials.includes(done)) state.unstored.push(done);
         if (state.broken === undefined) state.broken = err;
       }
     });
@@ -183,7 +216,7 @@ export class EvalRunExecutor {
   }
 
   /** The end state: status by AC-28, metrics and cost by D-P11 / D-P12. */
-  private finishOf(snapshot: EvalRunSnapshot, trials: Trial[], durationMs: number, error: unknown): EvalRunFinish {
+  private finishOf(snapshot: EvalRunSnapshot, trials: Trial[], unstored: Trial[], durationMs: number, error: unknown): EvalRunFinish {
     const total = snapshot.cases.length * snapshot.trials;
     const answered = trials.filter((t) => t.result.status === 'answered').length;
     const scored: ScoredTrial[] = trials.map((t) => ({
@@ -195,7 +228,8 @@ export class EvalRunExecutor {
       labels: t.result.kept.map((k) => k.label),
       dropped: t.result.dropped.length,
     }));
-    const cost = sumCost(trials.filter((t) => t.called).map((t) => t.result.cost_usd));
+    const paid = [...trials, ...unstored].filter((t) => t.called);
+    const cost = sumCost(paid.map((t) => t.result.cost_usd));
     const status = error === undefined ? runStatus(answered, total) : 'failed';
     const firstError = trials.find((t) => t.result.error)?.result.error ?? null;
     const reason =
@@ -207,10 +241,10 @@ export class EvalRunExecutor {
       status,
       error: reason,
       durationMs,
-      tokensIn: trials.reduce((n, t) => n + t.result.tokens_in, 0),
-      tokensOut: trials.reduce((n, t) => n + t.result.tokens_out, 0),
+      tokensIn: [...trials, ...unstored].reduce((n, t) => n + t.result.tokens_in, 0),
+      tokensOut: [...trials, ...unstored].reduce((n, t) => n + t.result.tokens_out, 0),
       costUsd: cost.cost_usd,
-      costComplete: cost.cost_complete,
+      costComplete: cost.cost_complete && unstored.length === 0,
     };
   }
 }

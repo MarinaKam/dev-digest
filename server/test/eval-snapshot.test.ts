@@ -45,8 +45,10 @@ class MemoryStore implements EvalRunStore {
   finished: EvalRunFinish[] = [];
   active = true;
   failSaveWith: Error | null = null;
+  failSnapshotWith: Error | null = null;
   constructor(public live: EvalRunSnapshot) {}
   async runSnapshot() {
+    if (this.failSnapshotWith) throw this.failSnapshotWith;
     return structuredClone(this.live);
   }
   async runIsActive() {
@@ -277,5 +279,30 @@ describe('EvalRunExecutor (AC-22 to AC-24, AC-28 to AC-30, AC-37, AC-50)', () =>
     });
     await build(store, provider).executor.execute('run-1');
     expect(store.finished[0]).toMatchObject({ status: 'done', costUsd: null, costComplete: false });
+  });
+
+  it('counts the paid call of a trial whose result was not stored (storage error)', async () => {
+    const store = new MemoryStore(snapshotOf([caseOf('a')]));
+    store.failSaveWith = new Error('connection lost');
+    await build(store, new ScriptedProvider()).executor.execute('run-1');
+    expect(store.finished[0]).toMatchObject({ status: 'failed', tokensIn: 10, tokensOut: 5, costComplete: false });
+    expect(store.finished[0]?.costUsd).toBeCloseTo(0.01);
+    expect(store.finished[0]).toMatchObject({ findingsKept: 0, recall: null });
+  });
+
+  it('finishes the run as failed when the snapshot cannot be read', async () => {
+    const store = new MemoryStore(snapshotOf([caseOf('a')]));
+    store.failSnapshotWith = new Error('db down sk-abcdefghijklmnopqrstuvwx1234');
+    const provider = new ScriptedProvider();
+    await build(store, provider).executor.execute('run-1');
+    expect(provider.requests).toHaveLength(0);
+    expect(store.finished).toHaveLength(1);
+    expect(store.finished[0]).toMatchObject({
+      status: 'failed',
+      error: 'db down [REDACTED]',
+      costUsd: null,
+      costComplete: true,
+      recall: null,
+    });
   });
 });
