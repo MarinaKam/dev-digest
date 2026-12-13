@@ -1,0 +1,240 @@
+# Model-backed evals of the changed skills, agents and the workflow tier, started BY HAND.
+# These runs call a real model through OpenRouter and cost money, so the only trigger is
+# workflow_dispatch: no pull_request, no push. Pull requests are checked for free by
+# evals-unit.yml, through the committed eval log.
+#
+# Run it from the branch you want to check (Actions -> evals -> Run workflow). The files changed
+# against the merge base with origin/main decide what runs (evals/scripts/ci-detect.mjs).
+# Needs the repository secret OPENROUTER_API_KEY.
+name: evals
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  EVAL_BACKEND: openrouter
+
+jobs:
+  changes:
+    name: detect changed artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skills: ${{ steps.detect.outputs.skills }}
+      agents: ${{ steps.detect.outputs.agents }}
+      run_workflow: ${{ steps.detect.outputs.run_workflow }}
+      skipped_skills: ${{ steps.detect.outputs.skipped_skills }}
+      skipped_agents: ${{ steps.detect.outputs.skipped_agents }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Detect what to run
+        id: detect
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main 2>/dev/null || true
+          CHANGED_FILES="$(git diff --name-only origin/main...HEAD)"
+          export CHANGED_FILES
+          echo "changed files:"
+          printf '%s\n' "$CHANGED_FILES" | sed 's/^/  /'
+          node evals/scripts/ci-detect.mjs
+
+      - name: Report artifacts without evals
+        env:
+          SKIPPED_SKILLS: ${{ steps.detect.outputs.skipped_skills }}
+          SKIPPED_AGENTS: ${{ steps.detect.outputs.skipped_agents }}
+        run: |
+          set -euo pipefail
+          for name in $SKIPPED_SKILLS; do
+            if [[ "$name" =~ ^[a-z0-9-]+$ ]]; then
+              echo "SKIP skill $name (no evals)"
+            else
+              echo "SKIP skill with an unexpected name (no evals)"
+            fi
+          done
+          for name in $SKIPPED_AGENTS; do
+            if [[ "$name" =~ ^[a-z0-9-]+$ ]]; then
+              echo "SKIP agent $name (no evals)"
+            else
+              echo "SKIP agent with an unexpected name (no evals)"
+            fi
+          done
+          echo "done"
+
+  skills:
+    name: skill evals
+    needs: changes
+    if: needs.changes.outputs.skills != '[]' && needs.changes.outputs.skills != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: evals
+    env:
+      EVAL_MODEL: deepseek/deepseek-chat
+      EVAL_JUDGE_MODEL: deepseek/deepseek-chat
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: evals/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run the evals of the changed skills
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NAMES_JSON: ${{ needs.changes.outputs.skills }}
+          TIER: skills
+        run: |
+          set -euo pipefail
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "::error::The repository secret OPENROUTER_API_KEY is empty or missing. Add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          # Exact .eval.ts paths: vitest filters by substring, so a bare directory name would also
+          # match a sibling with a longer name (see evals/src/repeat.ts).
+          mapfile -t files < <(node -e '
+            const fs = require("node:fs");
+            const names = JSON.parse(process.env.NAMES_JSON);
+            const tier = process.env.TIER;
+            if (!Array.isArray(names)) throw new Error("expected a JSON array");
+            for (const n of names) {
+              if (typeof n !== "string" || !/^[a-z0-9-]+$/.test(n)) throw new Error("invalid artifact name");
+              for (const f of fs.readdirSync(tier + "/" + n).sort()) {
+                if (f.endsWith(".eval.ts")) console.log(tier + "/" + n + "/" + f);
+              }
+            }
+          ')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No eval files resolved for the changed ${TIER}."
+            exit 1
+          fi
+          printf 'running %s\n' "${files[@]}"
+          pnpm exec vitest run "${files[@]}"
+
+  agents:
+    name: agent evals
+    needs: changes
+    if: needs.changes.outputs.agents != '[]' && needs.changes.outputs.agents != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: evals
+    env:
+      EVAL_MODEL: anthropic/claude-haiku-4.5
+      EVAL_JUDGE_MODEL: anthropic/claude-haiku-4.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: evals/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run the evals of the changed agents
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NAMES_JSON: ${{ needs.changes.outputs.agents }}
+          TIER: agents
+        run: |
+          set -euo pipefail
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "::error::The repository secret OPENROUTER_API_KEY is empty or missing. Add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          # Exact .eval.ts paths: vitest filters by substring, so a bare directory name would also
+          # match a sibling with a longer name (see evals/src/repeat.ts).
+          mapfile -t files < <(node -e '
+            const fs = require("node:fs");
+            const names = JSON.parse(process.env.NAMES_JSON);
+            const tier = process.env.TIER;
+            if (!Array.isArray(names)) throw new Error("expected a JSON array");
+            for (const n of names) {
+              if (typeof n !== "string" || !/^[a-z0-9-]+$/.test(n)) throw new Error("invalid artifact name");
+              for (const f of fs.readdirSync(tier + "/" + n).sort()) {
+                if (f.endsWith(".eval.ts")) console.log(tier + "/" + n + "/" + f);
+              }
+            }
+          ')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No eval files resolved for the changed ${TIER}."
+            exit 1
+          fi
+          printf 'running %s\n' "${files[@]}"
+          pnpm exec vitest run --no-file-parallelism "${files[@]}"
+
+  workflow:
+    name: workflow evals (does not fail the run)
+    needs: changes
+    if: needs.changes.outputs.run_workflow == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: evals
+    env:
+      EVAL_MODEL: anthropic/claude-haiku-4.5
+      EVAL_JUDGE_MODEL: anthropic/claude-haiku-4.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: evals/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run the workflow evals
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "::error::The repository secret OPENROUTER_API_KEY is empty or missing. Add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          # One file at a time (low concurrency): the tool tier is rate-limited on OpenRouter.
+          pnpm exec vitest run --no-file-parallelism workflow/review-workflow.eval.ts
