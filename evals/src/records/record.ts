@@ -8,9 +8,10 @@
  */
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect } from "vitest";
-import { EVAL_CONFIG } from "../config.js";
+import { EVAL_CONFIG, EVAL_JUDGE_MODEL, EVAL_MODEL } from "../config.js";
+import type { Tier } from "../artifacts/fingerprint.js";
 import { RESULTS_DIR } from "../artifacts/paths.js";
 import { gitInfo } from "../git.js";
 import type { Result } from "../runtime/run-claude.js";
@@ -26,6 +27,14 @@ const { sha: GIT_SHA, dirty: DIRTY } = gitInfo();
 const slugify = (s: string): string =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "case";
 
+/** Which artifact a run measured and the fingerprint taken when the run started (see fingerprint.ts). */
+export interface RecordMeta {
+  tier: Tier;
+  /** Folder name; omitted for workflow, where it is the eval file's base name. */
+  artifact?: string;
+  fingerprint: string;
+}
+
 export interface RecordData {
   result: Result;
   verdict?: Verdict;
@@ -34,15 +43,20 @@ export interface RecordData {
   grounded?: number;
   threshold?: number;
   extra?: Record<string, unknown>;
+  /** A workflow case whose assertions failed (the run itself may have succeeded). */
+  assertionsFailed?: boolean;
+  /** An indicative activation miss: the case passes, the log shows the miss. */
+  indicativeMiss?: boolean;
+  meta?: RecordMeta;
 }
 
 /**
  * Whether the run counts as passed: a failed grounding gate or a judge without a verdict is a
- * fail; else the judge threshold; else "did the run itself succeed" (workflow tests have neither
- * grounding nor a judge verdict).
+ * fail; a workflow case whose assertions failed is a fail; else the judge threshold; else "did
+ * the run itself succeed" (workflow tests have neither grounding nor a judge verdict).
  */
-export function outcomeOf({ result, verdict, judgeFailed, grounded, threshold }: RecordData): boolean {
-  if ((grounded !== undefined && grounded < 1) || judgeFailed) return false;
+export function outcomeOf({ result, verdict, judgeFailed, grounded, threshold, assertionsFailed }: RecordData): boolean {
+  if ((grounded !== undefined && grounded < 1) || judgeFailed || assertionsFailed) return false;
   if (verdict && threshold !== undefined) return verdict.score >= threshold;
   return !result.isError;
 }
@@ -53,16 +67,22 @@ export function outcomeOf({ result, verdict, judgeFailed, grounded, threshold }:
  * from being silently empty.
  */
 export function record(label: string, data: RecordData): void {
-  const { result, verdict, grounded, threshold, extra } = data;
-  const state = expect.getState();
-  const nodeid = `${state.testPath ?? "?"} > ${state.currentTestName ?? label}`;
-
-  const outDir = join(OUTPUTS, RUN_ID);
-  mkdirSync(outDir, { recursive: true });
   const outputFile = join("outputs", RUN_ID, `${slugify(label)}.md`);
-  writeFileSync(join(RESULTS_DIR, outputFile), result.text);
+  mkdirSync(join(OUTPUTS, RUN_ID), { recursive: true });
+  writeFileSync(join(RESULTS_DIR, outputFile), data.result.text);
 
-  const row = {
+  mkdirSync(RESULTS_DIR, { recursive: true });
+  appendFileSync(RECORDS, `${JSON.stringify(recordRow(label, data, outputFile))}\n`);
+}
+
+/** The row `record()` appends. Pure apart from the vitest state it reads for the node id. */
+export function recordRow(label: string, data: RecordData, outputFile: string) {
+  const { result, verdict, grounded, threshold, extra, meta, indicativeMiss } = data;
+  const state = expect.getState();
+  const testPath = state.testPath ?? "?";
+  const nodeid = `${testPath} > ${state.currentTestName ?? label}`;
+
+  return {
     schema: 1,
     run_id: RUN_ID,
     git_sha: GIT_SHA,
@@ -70,7 +90,15 @@ export function record(label: string, data: RecordData): void {
     config: EVAL_CONFIG,
     nodeid,
     label,
+    ...(meta && {
+      tier: meta.tier,
+      artifact: meta.artifact ?? basename(testPath).replace(/\.eval\.ts$/, ""),
+      model: EVAL_MODEL,
+      judge_model: EVAL_JUDGE_MODEL,
+      fingerprint: meta.fingerprint,
+    }),
     outcome: outcomeOf(data),
+    ...(indicativeMiss && { indicative_miss: true }),
     score: verdict?.score,
     threshold,
     practices: verdict?.results ?? [],
@@ -86,7 +114,4 @@ export function record(label: string, data: RecordData): void {
     output_file: outputFile,
     ...extra,
   };
-
-  mkdirSync(RESULTS_DIR, { recursive: true });
-  appendFileSync(RECORDS, JSON.stringify(row) + "\n");
 }

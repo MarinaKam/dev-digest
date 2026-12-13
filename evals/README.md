@@ -59,9 +59,30 @@ the artifact → measured lift). All three read the same persisted `results/reco
   gate it runs first and must equal `1.0`; the judge is skipped if it fails (cheap-tier economy).
 - `llmJudge(output, practices)` — one structured `query()` → strict JSON, binary PASS/FAIL per
   practice, PASS only with a verbatim evidence quote (the LLM Message Pattern). The judge defaults
-  to a **stronger family** (`EVAL_JUDGE_MODEL=claude-sonnet-5`) than the task (`claude-haiku-4-5`)
-  to soften single-model self-preference. On a shared subscription families still overlap — the
-  real mitigations are *blind + binary + verbatim evidence*.
+  to the same cheap model as the task (`claude-haiku-4-5`), because CI runs a weak model too. The
+  mitigations against self-preference are *blind + binary + verbatim evidence*. On the 10 answers of
+  the first `unit-testing` benchmark it agreed with `claude-sonnet-5` on 39 of 40 verdicts; the one
+  difference came from an ambiguous practice, not from the model. Word a practice so that two readers
+  give the same verdict, and check with code what code can decide.
+
+## Keep the checks stable
+
+A model answers differently every time. The check must not: only the answer may vary, not the ruler.
+
+1. **Code decides what code can decide.** The judge gets only questions of meaning.
+2. **One check, one fact.** Two people must give the same verdict. If they argue, the judge will waver.
+3. **The rule in the artifact and the check say the same thing.** Otherwise a model that follows the rule fails.
+4. **Do not cure a wavering judge with votes.** If it changes its verdict on the same answer, reword the
+   criterion or move it to code.
+5. **Change the artifact or the check, not both at once.** After a change of a check, grade the old answers
+   again. After a change of the artifact, make new runs.
+6. **Look at several runs and a threshold, not at one result.** Use at least 5 runs. "The tests pass" needs
+   about 100%, a style rule can live with 80%. Always compare with the run without the artifact.
+7. **Take new cases from real failures.** For unit tests the `eval-from-failure` skill does it.
+8. **Test the checks themselves** on good and bad samples
+   (`.claude/skills/unit-testing/evals/harness.py selftest`).
+
+The aim is a check that catches real mistakes, not a green run.
 
 ## Runners: Claude Code (default) vs OpenRouter
 
@@ -189,6 +210,15 @@ workflow cases:
 
 ### Wiring it into GitHub Actions (per-PR)
 
+In this repository the model-backed run is `.github/workflows/evals.yml`. On a pull request from
+this repository (opened, every push, reopened) that changes a skill, an agent or `evals/`, it runs the
+evals of a changed skill or agent **only when no fresh log of it is committed** (`pnpm eval:log
+--stale`, the same freshness rule as `--check`). Run the evals locally and commit the log, and CI is
+free; forget it, and CI runs them itself and **costs money on every push** until a fresh log is
+committed (a newer push cancels the older run). The workflow tier never runs on a pull request, only
+by hand (Actions -> evals -> Run workflow), and a manual run ignores the logs. A fork never runs, and
+a change of only `evals/logs/**` or the Markdown docs of `evals/` starts nothing. The example below is a generic starting point for another repository.
+
 The engine is CI-ready: bring the proxy up as a step, wait for it, run the tier, tear it down. Put
 the OpenRouter key in the repo's **Actions secrets** as `OPENROUTER_API_KEY` (Settings → Secrets and
 variables → Actions). Create `.github/workflows/<name>.yml` in your repo:
@@ -262,6 +292,7 @@ src/
   artifacts/
     paths.ts            # REPO_ROOT / SKILLS_DIR / AGENTS_DIR / RESULTS_DIR anchors
     load.ts             # skillContent() (SKILL.md + references/*.md), agentContent()
+    fingerprint.ts      # artifactFingerprint() — sha256 of what a run measured (artifact + case files)
     fixture.ts          # fixtureReader(import.meta.url) — inline a case's fixtures into a prompt
   tasks.ts              # skillTask / agentTask / workflowTask — compose runtime + artifacts;
                         #   skill/agentTask skip injection under EVAL_CONFIG=baseline (benchmark lift)
@@ -275,6 +306,7 @@ src/
     stats.ts            # pure: calcStats(), loadRecords(), aggregate(), byConfig(), computeFlags()
     stats.test.ts       # unit tests of the statistics math (no model)
     benchmark.ts        # eval:benchmark CLI (with vs without artifact)
+  log.ts                # eval:log — write / check the committed log (logic in logs/, I/O in logs/check.ts)
   trend-reporter.ts     # vitest reporter: pass/fail rows → results/history.jsonl
   compare.ts            # eval:compare — run-flip view over history.jsonl
   repeat.ts             # eval:repeat — N runs of one pattern → stability stats (reads records.jsonl)
@@ -368,6 +400,11 @@ export const cases: SkillCase[] = [
 
 `kind`: `quality` (judge) · `grounding` (patternMatch only, must equal 1).
 
+`forbidden: [{ practice, pattern }]` is for a practice that code can decide (rule 1 above). The pattern is
+run on the fenced `ts` / `tsx` / `typescript` blocks of the answer only, never on the prose; a match fails
+the practice with the matched text as evidence, and an answer without such a block fails it too. The results
+join the judge's in one verdict and one score, and a case may have `forbidden` without `practices`.
+
 ### Workflow case (`WorkflowCase`)
 
 Trace-asserted, not judged — a discriminated union routed by `kind`. The folder is organized by
@@ -415,6 +452,9 @@ pnpm eval                # all quality + workflow evals, once
 pnpm eval:skills         # just skills/
 pnpm eval:agents         # just agents/
 pnpm eval:workflow       # just workflow/
+pnpm eval:log            # write the committed log of the last fresh run (no model)
+pnpm eval:log --check [--base origin/main]   # is the log fresh? (no model, no network); exit 1 locally, informational in CI
+pnpm eval:log --stale    # JSON of skills/agents without a fresh log (what evals.yml runs; no model)
 pnpm vitest run skills/onion-architecture       # one artifact
 pnpm vitest run src --reporter=default          # all unit tests (no model)
 ```
@@ -517,7 +557,7 @@ Cheap and orthogonal; the `TrendReporter` keeps writing test-level outcome rows 
 |---------|---------|---------|
 | `EVAL_BACKEND` | `subscription` | runner: `subscription` (Claude Code) or `openrouter` — see [Runners](#runners-claude-code-default-vs-openrouter) |
 | `EVAL_MODEL` | `claude-haiku-4-5` | model under test. Anthropic ID on `subscription`; OpenRouter slug on `openrouter` |
-| `EVAL_JUDGE_MODEL` | `claude-sonnet-5` | judge model (stronger family); same slug-format rule as `EVAL_MODEL` |
+| `EVAL_JUDGE_MODEL` | `claude-haiku-4-5` | judge model (the same weak model CI uses; set `claude-sonnet-5` for a second opinion); same slug-format rule as `EVAL_MODEL` |
 | `OPENROUTER_API_KEY` | — | required when `EVAL_BACKEND=openrouter`; also in `~/.devdigest/secrets.json` |
 | `OPENROUTER_BASE_URL` | OpenRouter | override to point at a local LiteLLM proxy for non-Anthropic tool-tier models |
 | `EVAL_MAX_TURNS` | `8` | max agent turns per case |
@@ -534,6 +574,8 @@ Record schema (`schema: 1`):
 
 ```jsonc
 { "schema": 1, "run_id": "...", "git_sha": "...", "dirty": false, "config": "candidate",
+  "tier": "skills", "artifact": "onion-architecture", "model": "...", "judge_model": "...",
+  "fingerprint": "<sha256 taken when the run started>",   // see "The committed log"
   "nodeid": "…/onion-architecture.eval.ts > skill:onion-architecture > review flags ...", "label": "...",
   "outcome": true, "score": 0.8, "threshold": 0.6,
   "practices": [ { "practice": "...", "passed": true, "evidence": "verbatim quote" } ],
@@ -541,6 +583,10 @@ Record schema (`schema: 1`):
   "metrics": { "durationMs": 0, "inputTokens": 0, "outputTokens": 0, "toolCallCount": 0 },
   "trace": { "tools": [], "subagents": [], "skills": [], "reads": [] }, "output_file": "..." }
 ```
+
+A workflow case records `outcome: false` when its assertions fail, not only when the run itself
+errors. An *indicative* activation miss stays a pass and adds `"indicative_miss": true`. Records
+from before these fields existed have no `tier`/`fingerprint` and are ignored by `eval:log`.
 
 Statistics semantics:
 
@@ -556,6 +602,50 @@ Analyst flags (benchmark): `non_discriminating` (100% in both configs), `always_
 both), `flaky` (pass rate strictly 20–80% within a config), `cost_regression` (candidate mean
 tokens > 125% of baseline), `missing_data` (a config has zero records for a test/practice).
 
+## The committed log of a fresh run
+
+Run the evals locally and commit the log: then CI starts no model for that artifact. Without a
+fresh log, `evals.yml` runs the changed evals on the pull request (paid). `evals-unit.yml` also
+prints, for free, the old numbers next to the new ones and warnings; that step is informational and
+never fails the job. The log is also useful to compare versions and to show the numbers of a local run.
+
+1. Run the artifact's eval (the whole file, every case):
+   `pnpm exec vitest run skills/<name>/<name>.eval.ts`.
+2. `pnpm eval:log` reads `results/records.jsonl` and writes `evals/logs/<tier>/<artifact>.json`:
+   the fingerprint, the `dataset` (a sha256 over only the case files), the model and judge model,
+   the date of the last run, and per case the runs,
+   passes, indicative misses and passes per practice. It takes only `config: candidate` records of
+   the **current** fingerprint and the latest model pair, and writes nothing for an artifact
+   without such a record (it says so). It refuses a run in which a defined case has no record. The
+   log holds no model output, judge evidence, path or user name. Commit the file.
+3. CI runs `pnpm eval:log --check --base origin/<base>` on a pull request (informational, the
+   step does not fail the job), `--stale` in `evals.yml` (prints the JSON of artifacts without a
+   fresh log; an empty or unknown case list is never fresh), and `--check` on a push to main (no model, no network; it lists the
+   defined cases with `vitest list`).
+
+The **fingerprint** is a sha256 over the exact text the model gets (skill: `skillContent()`;
+agent: the whole `.claude/agents/<name>.md`; workflow: root `AGENTS.md`) plus the case files
+(`evals/skills/<name>/**`, `evals/agents/<name>/**`, `evals/workflow/**`), with relative paths,
+sorted, OS junk files ignored. It is taken when the run starts, so editing the artifact after a
+run makes that run stale.
+
+`--check` rules:
+
+- A skill or agent whose artifact or case files differ from the **merge base** with `--base` must
+  have a log with the current fingerprint and every defined case; otherwise exit 1, with the
+  commands to run (locally the exit code is 1; CI ignores it). Unchanged since the base, or no `--base`: only a warning.
+- The workflow tier is always a warning (every `AGENTS.md` edit would make it stale). A log of an
+  older schema is stale, a warning for the workflow, never an error.
+- If the `dataset`, the model or the judge model differs between the old and the new log (or the old
+  log has an older schema, so no `dataset`), the table says "not one series" and marks no drop.
+- Old (the log at the merge base) versus new pass rates per case and per practice are printed, and
+  appended as Markdown to `$GITHUB_STEP_SUMMARY`. A drop is a warning, never a failure (one Haiku
+  run is noisy); failed cases of a fresh log are shown, and do not fail the check either.
+- A malformed log, an unknown base ref and a ref starting with `-` are errors.
+
+The log is an honesty aid and can be forged: anyone can edit the file by hand. It protects against
+a forgotten run, not against cheating.
+
 ## Which change → which run
 
 | Change | Run |
@@ -568,6 +658,7 @@ tokens > 125% of baseline), `missing_data` (a config has zero records for a test
 | New skill/agent — is it **worth its tokens**? | `pnpm eval:benchmark skills/<skill> -n 5` |
 | Adding evals for one of **your** skills/agents | `pnpm eval:scaffold <name>` (or `--agent <name>`) |
 | Model / Claude Code version | `pnpm eval` (whole suite) |
+| An artifact or its cases changed | run its eval file, `pnpm eval:log`, commit `evals/logs/...`; without a fresh log the pull request runs them (paid, every push) |
 | Stats math changed | `pnpm vitest run src/records/stats.test.ts` |
 
 ## Safety
@@ -576,6 +667,12 @@ Sessions run with `permissionMode: "dontAsk"` — anything outside `allowedTools
 `disallowedTools: DISALLOWED_TOOLS` (`src/config.ts`) as a hard floor. `workflowTask` keeps a
 **read-only allow-list** (`Read, Grep, Glob, Task, Agent, Skill`). Never switch back to
 `bypassPermissions`: it approves every tool call and turns `allowedTools` into a suggestion.
+
+`DENIED_READS` also keeps the expected answers away from a model under test: `evals/**` of this
+repository and a skill's Skill Creator material (`.claude/skills/*/evals/**`,
+`.claude/skills/*-workspace/**`), as `//` + absolute path rules. `SKILL.md` and `references/` stay
+readable. Claude Code applies a Read rule to Grep and Glob on a best-effort basis only; that is
+not tested without a model session.
 
 ## Deferred (recorded so it isn't rediscovered)
 

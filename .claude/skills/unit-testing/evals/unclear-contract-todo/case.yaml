@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: unclear-contract-todo
+expected_outcome: |
+  In invite.test.ts no expect statement follows a "TODO: contract unclear" comment
+context:
+  scaffold_script: place-files.sh

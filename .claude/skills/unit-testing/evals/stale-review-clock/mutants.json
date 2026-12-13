@@ -1,0 +1,26 @@
+[
+  {
+    "name": "boundary-exclusive",
+    "file": "stale-review.ts",
+    "find": "ageMs >= STALE_AFTER_DAYS",
+    "replace": "ageMs > STALE_AFTER_DAYS"
+  },
+  {
+    "name": "threshold-8-days",
+    "file": "stale-review.ts",
+    "find": "STALE_AFTER_DAYS = 7",
+    "replace": "STALE_AFTER_DAYS = 8"
+  },
+  {
+    "name": "merged-can-be-stale",
+    "file": "stale-review.ts",
+    "find": "review.status !== \"open\"",
+    "replace": "review.status === \"dismissed\""
+  },
+  {
+    "name": "dismissed-can-be-stale",
+    "file": "stale-review.ts",
+    "find": "review.status !== \"open\"",
+    "replace": "review.status === \"merged\""
+  }
+]

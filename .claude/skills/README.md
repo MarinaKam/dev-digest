@@ -14,6 +14,8 @@ Reusable AI skills that provide specialized knowledge and workflows. Canonical l
 | [react-best-practices](react-best-practices/SKILL.md) | Frontend | React anti-patterns, state management, hooks rules |
 | [frontend-architecture](frontend-architecture/SKILL.md) | Frontend | Where frontend code lives: folder strategy, component folders, constants, helpers vs utils vs lib, hooks placement, import boundaries, App Router route folders ([README](frontend-architecture/README.md)) |
 | [react-testing-library](react-testing-library/SKILL.md) | Frontend | General-purpose React Testing Library guide with Vitest |
+| [unit-testing](unit-testing/SKILL.md) | Full-stack | Rules for hermetic unit tests (`*.test.ts(x)`): clock, cleanup, mocks, LLM, snapshots ([evals](unit-testing/evals/README.md)) |
+| [eval-from-failure](eval-from-failure/SKILL.md) | Shared | Turns a wrong unit test written by Claude into an eval case of the `unit-testing` skill |
 | [zod](zod/SKILL.md) | Full-stack | Zod schema validation, parsing, error handling, type inference |
 | [typescript-expert](typescript-expert/SKILL.md) | Full-stack | Type-level programming, performance, tooling, migrations |
 | [security](security/SKILL.md) | Full-stack | OWASP Top 10:2025, auth, injection, uploads, secrets |

@@ -8,11 +8,15 @@ on:
     paths:
       - 'evals/**'
       - '.claude/skills/**'
+      - '.claude/agents/**'
+      - 'AGENTS.md'
       - '.github/workflows/evals-unit.yml'
   pull_request:
     paths:
       - 'evals/**'
       - '.claude/skills/**'
+      - '.claude/agents/**'
+      - 'AGENTS.md'
       - '.github/workflows/evals-unit.yml'
 
 permissions:
@@ -31,6 +35,9 @@ jobs:
         working-directory: evals
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The merge base with the base branch is needed for the log check.
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -50,3 +57,18 @@ jobs:
 
       # Static checks of every skill: front matter, size, broken links.
       - run: pnpm eval:quality
+
+      # Informational only. A missing or stale committed log no longer blocks a pull request: it makes
+      # evals.yml run the changed evals itself (paid). This step prints the old vs new numbers and the
+      # warnings.
+      # `|| echo` keeps the job green on the check's exit 1 (stale log); the message and the check's
+      # own output stay in the log, so a real malfunction (bad ref, malformed log) is still visible.
+      - name: Eval logs (pull request, informational, against the merge base)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: pnpm eval:log --check --base "$BASE_REF" || echo "::warning::eval:log --check exited non-zero (informational, does not fail the job); read the output above"
+
+      - name: Eval logs (push to main, freshness is a warning)
+        if: github.event_name == 'push'
+        run: pnpm eval:log --check

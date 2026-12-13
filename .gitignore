@@ -45,3 +45,7 @@ docs/demos/skills/*.zip
 
 # Session handoff files (skill `handoff`), local only
 .claude/handoff/
+
+# Skill eval runs and results (see .claude/skills/unit-testing/evals/README.md)
+.claude/skills/*-workspace/
+/.task-runs/

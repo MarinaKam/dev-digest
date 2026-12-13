@@ -61,6 +61,15 @@ not done until they pass; quote the output, do not summarise it.
   `eval:benchmark` and any `vitest run` without the `src` filter start real model sessions: they use the Claude subscription, or bill
   tokens with `EVAL_BACKEND=openrouter`. Run them only with the user's yes, and name the
   number of sessions first.
+- One exception, approved by the user: a skill or an agent with a folder in `evals/`, or its cases,
+  changed. Before the push the main session runs the evals of only that artifact without asking, once
+  on the finished version and on the subscription:
+  `pnpm exec vitest run <skills|agents>/<name>/<name>.eval.ts`. Then it writes the log with
+  `pnpm eval:log` (free), commits `evals/logs/` and reports the numbers, a failed case too. It does not
+  repeat a run to get a better number. Everything else in the list above still needs the user's yes.
+- With a fresh log the pull request costs nothing. Without one `.github/workflows/evals.yml` runs the
+  changed evals itself through OpenRouter and costs money on every push. The workflow evals run on
+  GitHub only by hand.
 
 ## UI check
 A change in `client/src/**`, or in a route the UI calls, is tried in the running
@@ -220,7 +229,8 @@ other flag, quote or extra segment, and never for the main checkout:
 - Read `TESTING.md` before you add or move a test.
 - Read `<module>/specs/` before you implement or change a feature in that module.
   A feature that spans modules is specified in the top-level `specs/`.
-- Read `<module>/INSIGHTS.md` before you start any work in that module.
+- Read `<module>/INSIGHTS.md` before you start any work in that module, and first of all when
+  something there behaves in a way you did not expect: known gotchas are recorded in it.
 
 ## Insights
 - When the user reports a discovery or asks to keep one, invoke the skill

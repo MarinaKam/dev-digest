@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "tier": "workflow",
+  "artifact": "review-workflow",
+  "fingerprint": "0f8aae0af9597760369a2cd9813c1a4a6e4c23a1e2c6cd39e8a93d78ed0c10ad",
+  "model": "claude-haiku-4-5",
+  "judge_model": "claude-haiku-4-5",
+  "last_run": "2026-12-13",
+  "cases": {
+    "API-route task reads the server README AND pulls the architecture-reviewer": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "CLAUDE.md routes a gotchas lookup to reviewer-core/INSIGHTS.md": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "a write-tests task is delegated to the test-writer": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "engineering-insights activates on a genuine discovery": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "near-miss negative — explaining the same topic must NOT record an insight": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "pipeline task follows CLAUDE.md routing to the reviewer-core README": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {}
+    }
+  }
+}

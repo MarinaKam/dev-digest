@@ -16,8 +16,8 @@ function stripFrontmatter(md: string): string {
 }
 
 /** SKILL.md plus every references/*.md — the full payload the harness would assemble. */
-export function skillContent(skillName: string): string {
-  const dir = join(SKILLS_DIR, skillName);
+export function skillContent(skillName: string, skillsDir = SKILLS_DIR): string {
+  const dir = join(skillsDir, skillName);
   const skillMd = join(dir, "SKILL.md");
   if (!existsSync(skillMd)) throw new Error(`SKILL.md not found: ${skillMd}`);
   const parts = [readFileSync(skillMd, "utf8")];
