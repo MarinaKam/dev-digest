@@ -389,6 +389,11 @@ export const cases: SkillCase[] = [
 
 `kind`: `quality` (judge) · `grounding` (patternMatch only, must equal 1).
 
+`forbidden: [{ practice, pattern }]` is for a practice that code can decide (rule 1 above). The pattern is
+run on the fenced `ts` / `tsx` / `typescript` blocks of the answer only, never on the prose; a match fails
+the practice with the matched text as evidence, and an answer without such a block fails it too. The results
+join the judge's in one verdict and one score, and a case may have `forbidden` without `practices`.
+
 ### Workflow case (`WorkflowCase`)
 
 Trace-asserted, not judged — a discriminated union routed by `kind`. The folder is organized by

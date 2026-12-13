@@ -25,6 +25,7 @@ only if it is not obvious from reading the code.
 
 ## Codebase Patterns
 <!-- Conventions and architecture decisions specific to this module. -->
+- **2026-12-12** — A practice that a regex can decide goes into `forbidden` on the case, not into `practices`: the judge gave PASS to a real answer with an `expect` without a comment. The pattern runs only on fenced ts blocks and an answer without one fails, so it cannot pass vacuously. The unit-testing pattern lives once in `skills/unit-testing/contract-comments.ts`; a test compares it with the five grader files. Evidence: `evals/src/scoring/code-check.ts`, `evals/src/scoring/code-check.test.ts`.
 
 ## Tool & Library Notes
 <!-- Quirks and gotchas of dependencies and tooling. -->

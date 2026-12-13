@@ -14,6 +14,7 @@ import { skillTask, agentTask, workflowTask } from "../tasks.js";
 import { runClaude, type Result, type RunOptions } from "../runtime/run-claude.js";
 import { patternMatch } from "../scoring/pattern-match.js";
 import { llmJudge, type Verdict } from "../scoring/llm-judge.js";
+import { codeCheck, mergeVerdict, type Forbidden } from "../scoring/code-check.js";
 import { logTrace, logVerdict } from "../logging/log.js";
 import { record } from "../records/record.js";
 
@@ -26,6 +27,8 @@ export interface QualityCase {
   prompt: string;
   /** Practices the judge scores (quality). Omit for a pure grounding case. */
   practices?: string[];
+  /** Practices that code decides: the pattern must not match the answer's ts code blocks (no block fails). */
+  forbidden?: Forbidden[];
   /** Substrings that must ALL appear before the judge runs (cheap-tier gate). */
   grounding?: string[];
   /** Judge score gate (default 0.6). */
@@ -99,11 +102,15 @@ function runQualityCases(artifact: string, cases: QualityCase[], task: Task): vo
       try {
         // Cheap deterministic tier first — the grounding gate. When it fails the judge is skipped.
         if (c.grounding?.length) grounded = patternMatch(result.text, c.grounding);
-        if (c.practices?.length && (grounded === undefined || grounded === 1)) {
-          judgeFailed = true; // until it answers: a throw must not leave a "passed" record
-          verdict = await llmJudge(result.text, c.practices);
-          judgeFailed = false;
-          logVerdict(c.name, verdict);
+        if (grounded === undefined || grounded === 1) {
+          let judged: Verdict | undefined;
+          if (c.practices?.length) {
+            judgeFailed = true; // until it answers: a throw must not leave a "passed" record
+            judged = await llmJudge(result.text, c.practices);
+            judgeFailed = false;
+          }
+          verdict = mergeVerdict(judged, codeCheck(result.text, c.forbidden ?? []));
+          if (verdict) logVerdict(c.name, verdict);
         }
       } finally {
         record(c.name, { result, verdict, judgeFailed, grounded, threshold });
