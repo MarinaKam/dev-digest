@@ -1,6 +1,6 @@
 {
-  "id": "e1d27221-cd6d-407b-a47a-c23d33e338ae",
-  "prevId": "796e63cf-521b-45a0-8385-cc394e9262d0",
+  "id": "75752380-ee46-4598-ab06-79349fb6ad44",
+  "prevId": "7046ed07-20e1-4657-93f5-00d1387f0d16",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1037,6 +1037,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1142,20 +1148,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "attached_doc_paths": {
-          "name": "attached_doc_paths",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "threat_level": {
-          "name": "threat_level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'unknown'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1164,7 +1156,29 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "skills_workspace_id_name_idx": {
+          "name": "skills_workspace_id_name_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "skills_workspace_id_workspaces_id_fk": {
           "name": "skills_workspace_id_workspaces_id_fk",
@@ -1388,13 +1402,6 @@
           "notNull": true,
           "default": true
         },
-        "attached_doc_paths": {
-          "name": "attached_doc_paths",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "enabled": {
           "name": "enabled",
           "type": "boolean",
@@ -1511,13 +1518,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {},

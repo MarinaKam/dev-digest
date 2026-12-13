@@ -15,9 +15,9 @@ import { assemblePrompt } from '@devdigest/reviewer-core';
 
 const COMMON = {
   system: 'You are a reviewer.',
-  skills: ['## skill\nDetect X'],
+  skills: [{ name: 'skill', version: 1, description: 'Flag X.', body: 'Detect X' }],
   memory: ['Do not flag try/catch around JSON.parse'],
-  specs: ['# Security baseline\nNo secrets in code.'],
+  specs: [{ path: 'specs/security-baseline.md', text: '# Security baseline\nNo secrets in code.' }],
   diff: '@@ -1 +1 @@\n+stripeKey',
   task: "Review PR #482 'rate limit'",
 } as const;

@@ -2,12 +2,28 @@
    request_changes / approve / comment + summary + finding/blocker counts + score. */
 "use client";
 
-import React from "react";
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Badge, CircularScore } from "@devdigest/ui";
 import type { Verdict } from "@devdigest/shared";
 import { VERDICT_META } from "./constants";
 import { s } from "./styles";
+import { RunCostBadge } from "../../../_components/RunCostBadge";
+
+interface VerdictBannerProps {
+  verdict: Verdict;
+  summary: string | null;
+  score: number | null;
+  findingsCount: number;
+  blockers: number;
+  agentName?: string | null;
+  /** Cost of the run that produced this review; null = no cost data → "—". */
+  costUsd?: number | null;
+  tokensIn?: number | null;
+  tokensOut?: number | null;
+  /** Optional controls rendered at the end of the title row. */
+  actions?: ReactNode;
+}
 
 export function VerdictBanner({
   verdict,
@@ -16,14 +32,11 @@ export function VerdictBanner({
   findingsCount,
   blockers,
   agentName,
-}: {
-  verdict: Verdict;
-  summary: string | null;
-  score: number | null;
-  findingsCount: number;
-  blockers: number;
-  agentName?: string | null;
-}) {
+  costUsd = null,
+  tokensIn = null,
+  tokensOut = null,
+  actions,
+}: VerdictBannerProps) {
   const t = useTranslations("prReview");
   const m = VERDICT_META[verdict] ?? VERDICT_META.comment;
   const VIcon = Icon[m.icon];
@@ -44,8 +57,12 @@ export function VerdictBanner({
               {agentName}
             </Badge>
           )}
+          {actions}
         </div>
         {summary && <p style={s.summary}>{summary}</p>}
+        <div style={s.costLine}>
+          <RunCostBadge variant="full" costUsd={costUsd} tokensIn={tokensIn} tokensOut={tokensOut} />
+        </div>
       </div>
       {score != null && (
         <div style={s.scoreCol}>

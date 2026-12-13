@@ -1,15 +1,19 @@
 /* ToolCallRow — one expandable tool-call line in the Tool calls section. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@devdigest/ui";
 import type { ToolCall } from "@devdigest/shared";
 import { s } from "../../styles";
 
-export function ToolCallRow({ tc }: { tc: ToolCall }) {
+interface ToolCallRowProps {
+  tc: ToolCall;
+}
+
+export function ToolCallRow({ tc }: ToolCallRowProps) {
   const t = useTranslations("runs");
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = useState(false);
   return (
     <div style={s.toolRow}>
       <div onClick={() => setOpen((o) => !o)} style={s.toolHead}>

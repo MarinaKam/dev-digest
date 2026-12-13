@@ -1,0 +1,61 @@
+import type { CSSProperties } from "react";
+
+const mono = "var(--font-mono, monospace)";
+
+export const s = {
+  wrap: { margin: "16px 0 0", paddingTop: 16, borderTop: "1px solid var(--border)" } satisfies CSSProperties,
+  box: {
+    border: "1px solid var(--border)",
+    borderRadius: 7,
+    overflow: "hidden",
+  } satisfies CSSProperties,
+  head: (open: boolean): CSSProperties => ({
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    width: "100%",
+    padding: "9px 12px",
+    border: "none",
+    background: open ? "var(--bg-surface)" : "transparent",
+    cursor: "pointer",
+    textAlign: "left",
+    fontSize: 12.5,
+    fontWeight: 600,
+    color: "var(--text-primary)",
+  }),
+  muted: { color: "var(--text-muted)", flexShrink: 0 } satisfies CSSProperties,
+  title: { flex: 1 } satisfies CSSProperties,
+  chevron: (open: boolean): CSSProperties => ({
+    flexShrink: 0,
+    color: "var(--text-muted)",
+    transform: open ? "rotate(180deg)" : "none",
+    transition: "transform .12s",
+  }),
+  body: { borderTop: "1px solid var(--border)", padding: "10px 12px" } satisfies CSSProperties,
+  list: { display: "flex", flexDirection: "column", margin: 0, padding: 0, listStyle: "none" } satisfies CSSProperties,
+  row: { display: "flex", gap: 10 } satisfies CSSProperties,
+  rail: { display: "flex", flexDirection: "column", alignItems: "center", width: 8, paddingTop: 5 } satisfies CSSProperties,
+  dot: { width: 8, height: 8, borderRadius: "50%", background: "var(--text-muted)", flexShrink: 0 } satisfies CSSProperties,
+  line: { flex: 1, width: 1, background: "var(--border)", marginTop: 2 } satisfies CSSProperties,
+  content: { flex: 1, minWidth: 0, paddingBottom: 12 } satisfies CSSProperties,
+  first: { display: "flex", alignItems: "baseline", gap: 8 } satisfies CSSProperties,
+  number: { fontFamily: mono, fontSize: 12, color: "var(--accent)" } satisfies CSSProperties,
+  prTitle: { fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)" } satisfies CSSProperties,
+  meta: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 3,
+    fontSize: 11.5,
+    color: "var(--text-muted)",
+  } satisfies CSSProperties,
+  overlap: {
+    margin: "4px 0 0",
+    fontFamily: mono,
+    fontSize: 11.5,
+    lineHeight: 1.5,
+    color: "var(--text-muted)",
+    overflowWrap: "anywhere",
+  } satisfies CSSProperties,
+  empty: { margin: 0, fontSize: 12.5, color: "var(--text-muted)" } satisfies CSSProperties,
+} as const;

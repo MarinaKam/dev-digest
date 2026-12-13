@@ -1,18 +1,26 @@
+const DEFAULT_API_URL = 'http://localhost:3001';
+
 /**
- * Config — read environment variables once at startup.
- *
- * NEVER reads secrets. NEVER logs to stdout (stdout is the JSON-RPC channel).
- * Any value that could be a secret should use SecretsProvider on the server side,
- * not here.
+ * Reads DEVDIGEST_API_URL: trimmed, http(s) only, no trailing slash.
+ * It is the only network target of this server and no secret is read here.
  */
+function readApiUrl(raw: string | undefined): string {
+  const value = (raw ?? '').trim() || DEFAULT_API_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error('DEVDIGEST_API_URL must be a valid http(s) URL, e.g. http://localhost:3001');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('DEVDIGEST_API_URL must use http: or https:');
+  }
+  return value.replace(/\/+$/, '');
+}
 
 export const config = {
-  /** Base URL of the DevDigest API. Default: http://localhost:3001. */
-  apiUrl: process.env['DEVDIGEST_API_URL'] ?? 'http://localhost:3001',
-
-  /** Milliseconds between poll attempts when waiting for a review run. */
-  pollIntervalMs: 2_000,
-
-  /** Maximum milliseconds to wait for a review run before returning a timeout result. */
-  runTimeoutMs: 120_000,
+  apiUrl: readApiUrl(process.env.DEVDIGEST_API_URL),
+  pollIntervalMs: 2000,
+  runTimeoutMs: 120000,
+  requestTimeoutMs: 30000,
 } as const;

@@ -1,252 +1,117 @@
 "use client";
 
-import React from "react";
-import type { ConventionCandidate } from "@devdigest/shared";
-import {
-  useAcceptConvention,
-  useRejectConvention,
-  useUpdateConventionRule,
-} from "@/lib/hooks/conventions";
+import { useTranslations } from "next-intl";
+import type { ConventionCandidate, ConventionStatus } from "@devdigest/shared";
+import { Button, Icon, ProgressBar, TextInput } from "@devdigest/ui";
+import { useToast } from "@/lib/toast";
+import { CONVENTION_RULE_MAX, HIGH_CONFIDENCE } from "../../constants";
+import { evidenceLabel } from "../../helpers";
+import { StatusActions } from "./_components/StatusActions";
+import { useRuleDraft } from "./hooks/useRuleDraft";
+import { s } from "./styles";
 
-interface Props {
+interface ConventionCardProps {
   convention: ConventionCandidate;
-  repoId: string;
-  repoUrl?: string;
+  /** The evidence on GitHub (file at the cited lines). */
+  githubUrl: string;
+  /** A request for this card is in flight: its buttons wait. */
+  busy?: boolean;
+  onStatus: (status: ConventionStatus) => void;
+  onRule: (rule: string) => void;
 }
 
-function confidenceColor(v: number): string {
-  if (v >= 0.85) return "var(--success)";
-  if (v >= 0.7) return "#f59e0b";
-  return "var(--text-muted)";
-}
-
-export function ConventionCard({ convention: c, repoId, repoUrl }: Props) {
-  const accept = useAcceptConvention();
-  const reject = useRejectConvention();
-  const updateRule = useUpdateConventionRule();
-
-  const [editing, setEditing] = React.useState(false);
-  const [draftRule, setDraftRule] = React.useState(c.rule);
-
-  const handleSaveRule = () => {
-    if (draftRule.trim() && draftRule !== c.rule) {
-      updateRule.mutate({ repoId, id: c.id, rule: draftRule.trim() });
+/**
+ * One candidate (design: `ConventionCard`): the rule (click to edit), the
+ * evidence file and snippet, the confidence, and Accept / Reject.
+ */
+export function ConventionCard({ convention, githubUrl, busy, onStatus, onRule }: ConventionCardProps) {
+  const t = useTranslations("conventions");
+  const toast = useToast();
+  const rule = useRuleDraft(convention.rule, onRule);
+  const percent = Math.round(convention.confidence * 100);
+  const label = evidenceLabel(convention);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(convention.evidence_snippet);
+      toast.success(t("card.copied"));
+    } catch {
+      /* Clipboard refused (insecure context): nothing to undo. */
     }
-    setEditing(false);
   };
-
-  const handleCancelEdit = () => {
-    setDraftRule(c.rule);
-    setEditing(false);
-  };
-
-  const evidenceUrl =
-    repoUrl && c.evidence_path
-      ? `${repoUrl}/blob/main/${c.evidence_path}`
-      : undefined;
 
   return (
-    <div
-      style={{
-        border: `1.5px solid ${c.accepted ? "var(--success)" : "var(--border)"}`,
-        borderRadius: 10,
-        padding: 16,
-        background: "var(--bg-surface)",
-        display: "flex",
-        gap: 16,
-      }}
-    >
-      {/* Left: rule + evidence */}
-      <div style={{ flex: 1 }}>
-        {editing ? (
-          <div style={{ marginBottom: 10 }}>
-            <textarea
-              value={draftRule}
-              onChange={(e) => setDraftRule(e.target.value)}
-              rows={2}
-              style={{
-                width: "100%",
-                padding: "6px 10px",
-                border: "1px solid var(--accent)",
-                borderRadius: 6,
-                background: "var(--bg-elevated)",
-                color: "var(--text-primary)",
-                fontSize: 14,
-                fontStyle: "italic",
-                fontWeight: 600,
-                resize: "vertical",
-                boxSizing: "border-box",
-              }}
-            />
-            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-              <button
-                onClick={handleSaveRule}
-                disabled={updateRule.isPending}
-                style={{
-                  padding: "4px 10px",
-                  borderRadius: 5,
-                  border: "none",
-                  background: "var(--accent)",
-                  color: "#fff",
-                  fontSize: 12,
-                  cursor: "pointer",
+    <article style={s.card(convention.status)} aria-label={convention.rule}>
+      <div style={s.row}>
+        <div style={s.main}>
+          {rule.draft === null ? (
+            <button type="button" style={s.rule} title={t("card.editRule")} onClick={rule.edit}>
+              {convention.rule}
+            </button>
+          ) : (
+            <div>
+              <TextInput
+                aria-label={t("card.ruleLabel")}
+                value={rule.draft}
+                onChange={rule.change}
+                maxLength={CONVENTION_RULE_MAX}
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") rule.save();
+                  if (e.key === "Escape") rule.cancel();
                 }}
-              >
-                Save
-              </button>
-              <button
-                onClick={handleCancelEdit}
-                style={{
-                  padding: "4px 10px",
-                  borderRadius: 5,
-                  border: "1px solid var(--border)",
-                  background: "transparent",
-                  color: "var(--text-muted)",
-                  fontSize: 12,
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
+              />
+              <div style={s.editActions}>
+                <Button kind="primary" size="sm" onClick={rule.save} disabled={!rule.canSave}>
+                  {t("card.save")}
+                </Button>
+                <Button kind="ghost" size="sm" onClick={rule.cancel}>
+                  {t("card.cancel")}
+                </Button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <p
-            onClick={() => setEditing(true)}
-            title="Click to edit"
-            style={{
-              fontStyle: "italic",
-              fontWeight: 600,
-              marginBottom: 10,
-              fontSize: 14,
-              cursor: "text",
-            }}
-          >
-            {c.rule}
-          </p>
-        )}
+          )}
 
-        {/* Evidence snippet */}
-        {c.evidence_path && (
-          <div
-            style={{
-              background: "var(--bg-elevated)",
-              borderRadius: 7,
-              padding: "8px 12px",
-              fontFamily: "monospace",
-              fontSize: 12,
-              marginBottom: 10,
-            }}
-          >
-            <div
-              style={{
-                color: "var(--text-muted)",
-                marginBottom: 6,
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <span>{c.evidence_path}</span>
-              {evidenceUrl && (
-                <a
-                  href={evidenceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: "var(--accent)", fontSize: 11 }}
-                >
-                  ↗ GitHub
-                </a>
-              )}
+          <div style={s.evidence}>
+            <div style={s.evidenceHeader}>
+              <span className="mono" style={s.path}>
+                {label}
+              </span>
+              <a
+                href={githubUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={s.githubLink}
+                aria-label={t("card.openOnGithub", { path: label })}
+              >
+                <Icon.ExternalLink size={11} />
+                {t("card.github")}
+              </a>
+              <button type="button" style={s.copy} onClick={copy} aria-label={t("card.copySnippet")}>
+                <Icon.Copy size={12} />
+              </button>
             </div>
-            <pre
-              style={{
-                margin: 0,
-                whiteSpace: "pre-wrap",
-                color: "var(--text-primary)",
-              }}
-            >
-              {c.evidence_snippet}
+            <pre className="mono" style={s.snippet}>
+              {convention.evidence_snippet}
             </pre>
           </div>
-        )}
 
-        {/* Confidence bar */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: 12,
-            color: "var(--text-muted)",
-          }}
-        >
-          <span>Confidence</span>
-          <div
-            style={{
-              width: 120,
-              height: 4,
-              background: "var(--border)",
-              borderRadius: 2,
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                width: `${Math.round(c.confidence * 100)}%`,
-                height: "100%",
-                background: confidenceColor(c.confidence),
-                borderRadius: 2,
-              }}
-            />
+          <div style={s.confidence}>
+            <span style={s.confidenceLabel}>{t("card.confidence")}</span>
+            <div style={s.confidenceBar}>
+              <ProgressBar
+                value={percent}
+                height={5}
+                color={convention.confidence >= HIGH_CONFIDENCE ? "var(--ok)" : "var(--warn)"}
+              />
+            </div>
+            <span className="mono tnum" style={s.confidenceValue}>
+              {percent}%
+            </span>
           </div>
-          <span>{Math.round(c.confidence * 100)}%</span>
         </div>
-      </div>
 
-      {/* Right: actions */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 6,
-          flexShrink: 0,
-          minWidth: 110,
-        }}
-      >
-        <button
-          onClick={() => !c.accepted && accept.mutate({ repoId, id: c.id })}
-          disabled={c.accepted || accept.isPending}
-          style={{
-            padding: "6px 12px",
-            borderRadius: 6,
-            border: "none",
-            background: c.accepted ? "var(--success)" : "var(--accent)",
-            color: "#fff",
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: c.accepted ? "default" : "pointer",
-            opacity: accept.isPending ? 0.7 : 1,
-          }}
-        >
-          {c.accepted ? "✓ Accepted" : "✓ Accept"}
-        </button>
-        <button
-          onClick={() => reject.mutate({ repoId, id: c.id })}
-          disabled={reject.isPending}
-          style={{
-            padding: "6px 12px",
-            borderRadius: 6,
-            border: "1px solid var(--border)",
-            background: "transparent",
-            color: "var(--text-muted)",
-            fontSize: 13,
-            cursor: "pointer",
-          }}
-        >
-          × Reject
-        </button>
+        <StatusActions status={convention.status} busy={busy} onStatus={onStatus} />
       </div>
-    </div>
+    </article>
   );
 }

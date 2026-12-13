@@ -11,10 +11,12 @@
 
 services:
   litellm:
-    image: ghcr.io/berriai/litellm:main-stable
+    # Pinned: the container gets the API key. `main-stable` of 2026-12-12; raise it on purpose.
+    image: ghcr.io/berriai/litellm@sha256:64fa7b0363586fbf7bb4498d602cc41fe1b9419d2dda0851a3ff269ff11a3dbb
     container_name: devdigest-eval-litellm
     ports:
-      - "4000:4000"
+      # Loopback only: the proxy has no login, and every call through it spends the key.
+      - "127.0.0.1:4000:4000"
     environment:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in the environment}
     volumes:

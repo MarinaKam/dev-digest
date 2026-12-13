@@ -1,13 +1,28 @@
-/* hooks/settings.ts — React Query hooks for settings and secrets. */
+/* hooks/settings.ts — React Query hooks for the settings API:
+   GET/PUT /settings, POST /settings/test-connection, GET /settings/secrets-status. */
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api";
-import type { Settings, SettingsUpdate, ConnTestProvider, ConnTestResult, SecretsStatus } from "../types";
+import type {
+  ConnTestProvider,
+  ConnTestResult,
+  SecretsStatus,
+  Settings,
+  SettingsUpdate,
+} from "@devdigest/shared";
+import { api } from "@/lib/api";
+import { agentKeys } from "./agents";
+
+export const settingsKeys = {
+  all: ["settings"],
+  secretsStatus: ["secrets-status"],
+} as const;
+
+const SECRETS_STATUS_STALE_MS = 30_000;
 
 export function useSettings() {
   return useQuery({
-    queryKey: ["settings"],
+    queryKey: settingsKeys.all,
     queryFn: () => api.get<Settings>("/settings"),
   });
 }
@@ -16,7 +31,7 @@ export function useUpdateSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (patch: SettingsUpdate) => api.put<Settings>("/settings", patch),
-    onSuccess: (data) => qc.setQueryData(["settings"], data),
+    onSuccess: (data) => qc.setQueryData(settingsKeys.all, data),
   });
 }
 
@@ -32,8 +47,8 @@ export function useTestConnection() {
     // refresh the "Configured / Not set" key-status badges.
     onSuccess: (res) => {
       if (res.ok) {
-        qc.invalidateQueries({ queryKey: ["provider-models"] });
-        qc.invalidateQueries({ queryKey: ["secrets-status"] });
+        qc.invalidateQueries({ queryKey: agentKeys.providerModelsAll });
+        qc.invalidateQueries({ queryKey: settingsKeys.secretsStatus });
       }
     },
   });
@@ -42,8 +57,8 @@ export function useTestConnection() {
 /** Which provider keys are configured (booleans only — never the values). */
 export function useSecretsStatus() {
   return useQuery({
-    queryKey: ["secrets-status"],
+    queryKey: settingsKeys.secretsStatus,
     queryFn: () => api.get<SecretsStatus>("/settings/secrets-status"),
-    staleTime: 30_000,
+    staleTime: SECRETS_STATUS_STALE_MS,
   });
 }

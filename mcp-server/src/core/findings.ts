@@ -1,164 +1,158 @@
-/**
- * Findings application logic — application layer.
- *
- * Shared by both `get_findings` (T7) and `run_agent_on_pr` (T8).  Pure
- * functions over @devdigest/shared types + format helpers — no I/O, no MCP
- * imports, no fetch.
- *
- * Layer: application/orchestration.  Imports from @devdigest/shared and
- * src/format only.  Never imports from tools/*.
- */
+import type { FindingRecord, ReviewRecord, RunSummary, Verdict } from '@devdigest/shared';
+import type { DevDigestApi } from './ports.js';
+import { isResolveError, resolveAgent, resolvePullId } from './resolve.js';
+import { lookupRun } from './run-registry.js';
 
-import type { ReviewRecord, FindingRecord } from '@devdigest/shared';
-import { compactFinding, type CompactFinding } from '../format.js';
+export type SeverityCounts = { critical: number; warning: number; suggestion: number };
 
-// ---------------------------------------------------------------------------
-// Review selection
-// ---------------------------------------------------------------------------
-
-/**
- * Pick the best ReviewRecord from a list.
- *
- * Filters to kind === "review" rows only (excludes summary-kind rows).
- * If runId is provided, prefers the record whose run_id matches.
- * Otherwise returns the newest record by created_at (lexicographic ISO-8601
- * comparison is safe for full timestamps).
- */
-export function pickReview(
-  reviews: ReviewRecord[],
-  opts: { runId?: string },
-): ReviewRecord | undefined {
-  const candidates = reviews.filter((r) => r.kind === 'review');
-  if (candidates.length === 0) return undefined;
-
-  if (opts.runId !== undefined) {
-    const exact = candidates.find((r) => r.run_id === opts.runId);
-    if (exact) return exact;
-    // Fall through to newest if runId not matched
-  }
-
-  // Sort descending by created_at (ISO-8601 strings sort correctly lexicographically)
-  const sorted = [...candidates].sort((a, b) =>
-    b.created_at.localeCompare(a.created_at),
-  );
-  return sorted[0];
-}
-
-// ---------------------------------------------------------------------------
-// Severity sort order
-// ---------------------------------------------------------------------------
-
-const SEVERITY_ORDER: Record<string, number> = {
-  CRITICAL: 0,
-  WARNING: 1,
-  SUGGESTION: 2,
-};
-
-function severityRank(severity: string): number {
-  return SEVERITY_ORDER[severity] ?? 3;
-}
-
-// ---------------------------------------------------------------------------
-// Findings shaping
-// ---------------------------------------------------------------------------
-
-/** Concise finding counts by severity. */
-export type FindingCounts = {
-  critical: number;
-  warning: number;
-  suggestion: number;
-};
-
-/** Output of shapeFindings for concise format. */
-export type ConciseFindingsResult = {
-  verdict: string | null;
+/** One review, findings sorted most severe first. Paging and field trimming happen at the edge. */
+export type ReviewView = {
+  runId: string;
+  agent: string | null;
+  verdict: Verdict | null;
   score: number | null;
   total: number;
-  returned: number;
-  offset: number;
-  counts: FindingCounts;
-  findings: CompactFinding[];
-};
-
-/** Output of shapeFindings for detailed format. */
-export type DetailedFindingsResult = {
-  verdict: string | null;
-  score: number | null;
-  total: number;
-  returned: number;
-  offset: number;
-  counts: FindingCounts;
+  counts: SeverityCounts;
   findings: FindingRecord[];
 };
 
-export type FindingsResult = ConciseFindingsResult | DetailedFindingsResult;
+export type FindingsOutcome =
+  | { ok: ReviewView }
+  | { running: string }
+  | { error: string };
 
-export type ShapeFindingsOpts = {
-  format: 'concise' | 'detailed';
-  offset: number;
-  limit: number;
+/** Outcome of getFindings: repo + pr without agent yields one review per agent. */
+export type GetFindingsOutcome = FindingsOutcome | { many: ReviewView[] };
+
+export type FindingsInput = {
+  runId?: string | undefined;
+  repo?: string | undefined;
+  pr?: number | undefined;
+  agent?: string | undefined;
 };
 
-/**
- * Shape findings from a ReviewRecord into a paginated, token-efficient
- * response suitable for tool output.
- *
- * Concise mode: compactFinding projection, sorted CRITICAL→WARNING→SUGGESTION,
- *   with severity counts.
- * Detailed mode: full FindingRecord fields, same sort order, with counts.
- *
- * verdict guards: ReviewRecord.verdict is nullable (summary rows have null).
- * score guards: ReviewRecord.score is nullable.
- */
-export function shapeFindings(
-  review: ReviewRecord,
-  opts: ShapeFindingsOpts,
-): FindingsResult {
-  const { format, offset, limit } = opts;
+const SEVERITY_RANK: Record<string, number> = { CRITICAL: 0, WARNING: 1, SUGGESTION: 2 };
+const MAX_ERROR_CHARS = 300;
 
-  // Guard nullable verdict
-  const verdict = review.verdict ?? null;
-  const score = review.score ?? null;
+/** Newest review first; summary records are skipped. */
+export function pickReview(
+  reviews: ReviewRecord[],
+  opts: { runId?: string | undefined; agentId?: string | undefined },
+): ReviewRecord | undefined {
+  return reviews
+    .filter((r) => r.kind === 'review')
+    .filter((r) => (opts.runId ? r.run_id === opts.runId : true))
+    .filter((r) => (opts.agentId ? r.agent_id === opts.agentId : true))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+}
 
-  const allFindings = review.findings;
-  const total = allFindings.length;
+/** Newest completed review of each agent, newest first. Reviews without an agent id stand alone. */
+export function pickLatestPerAgent(reviews: ReviewRecord[]): ReviewRecord[] {
+  const newestFirst = reviews
+    .filter((r) => r.kind === 'review')
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const seen = new Set<string>();
+  return newestFirst.filter((r) => {
+    const key = r.agent_id ?? `run:${r.run_id ?? r.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
-  // Compute counts over the full set before pagination
-  const counts: FindingCounts = {
-    critical: allFindings.filter((f) => f.severity === 'CRITICAL').length,
-    warning: allFindings.filter((f) => f.severity === 'WARNING').length,
-    suggestion: allFindings.filter((f) => f.severity === 'SUGGESTION').length,
-  };
-
-  // Sort by severity CRITICAL→WARNING→SUGGESTION
-  const sorted = [...allFindings].sort(
-    (a, b) => severityRank(a.severity) - severityRank(b.severity),
+export function sortFindings(findings: FindingRecord[]): FindingRecord[] {
+  return [...findings].sort(
+    (a, b) =>
+      (SEVERITY_RANK[a.severity] ?? 3) - (SEVERITY_RANK[b.severity] ?? 3) ||
+      a.file.localeCompare(b.file) ||
+      a.start_line - b.start_line,
   );
+}
 
-  // Apply offset + limit
-  const page = sorted.slice(offset, offset + limit);
-  const returned = page.length;
+export function countBySeverity(findings: FindingRecord[]): SeverityCounts {
+  const count = (severity: string) => findings.filter((f) => f.severity === severity).length;
+  return { critical: count('CRITICAL'), warning: count('WARNING'), suggestion: count('SUGGESTION') };
+}
 
-  if (format === 'concise') {
-    return {
-      verdict,
-      score,
-      total,
-      returned,
-      offset,
-      counts,
-      findings: page.map(compactFinding),
-    };
+export function page<T>(items: T[], offset: number, limit: number): T[] {
+  return items.slice(offset, offset + limit);
+}
+
+export function toReviewView(review: ReviewRecord): ReviewView {
+  const findings = sortFindings(review.findings);
+  return {
+    runId: review.run_id ?? '',
+    agent: review.agent_name ?? null,
+    verdict: review.verdict,
+    score: review.score,
+    total: findings.length,
+    counts: countBySeverity(findings),
+    findings,
+  };
+}
+
+export function runFailureText(run: RunSummary): string {
+  const what = run.status === 'cancelled' ? 'was cancelled' : 'failed';
+  const reason = (run.error ?? 'no error recorded').slice(0, MAX_ERROR_CHARS);
+  return `Run ${run.run_id} ${what}: ${reason}. Run devdigest_run_agent_on_pr again or check the run in DevDigest.`;
+}
+
+const NO_REVIEW =
+  'No completed review yet — run devdigest_run_agent_on_pr first, or wait and call devdigest_get_findings with the run_id.';
+
+/** Reads the review of a PR, either of one known run, the newest of one agent, or the newest of every agent. */
+export async function getFindings(
+  api: DevDigestApi,
+  input: FindingsInput,
+): Promise<GetFindingsOutcome> {
+  if (input.runId) return findByRun(api, input.runId);
+  if (!input.repo || input.pr === undefined) {
+    return { error: 'Provide either run_id, or repo + pr.' };
   }
 
-  // Detailed: return full FindingRecord fields
-  return {
-    verdict,
-    score,
-    total,
-    returned,
-    offset,
-    counts,
-    findings: page,
-  };
+  const pull = await resolvePullId(api, input.repo, input.pr);
+  if (isResolveError(pull)) return pull;
+
+  let agentId: string | undefined;
+  if (input.agent) {
+    const agent = await resolveAgent(api, input.agent);
+    if (isResolveError(agent)) return agent;
+    agentId = agent.agentId;
+  }
+
+  const reviews = await api.listReviews(pull.pullId);
+  if (agentId) {
+    const review = pickReview(reviews, { agentId });
+    if (review) return { ok: toReviewView(review) };
+  } else {
+    const latest = pickLatestPerAgent(reviews);
+    if (latest.length > 0) return { many: latest.map(toReviewView) };
+  }
+
+  const runs = await api.listRuns(pull.pullId);
+  const active = runs.find(
+    (r) => (agentId ? r.agent_id === agentId : true) && (r.status === 'running' || r.status === null),
+  );
+  return active ? { running: active.run_id } : { error: NO_REVIEW };
+}
+
+async function findByRun(api: DevDigestApi, runId: string): Promise<FindingsOutcome> {
+  const known = lookupRun(runId);
+  if (!known) {
+    return {
+      error: `Run '${runId}' is not known to this DevDigest MCP session. Pass repo and pr (and optionally agent) to get the latest review.`,
+    };
+  }
+  const runs = await api.listRuns(known.pullId);
+  const run = runs.find((r) => r.run_id === runId);
+  if (!run) {
+    return { error: `Run ${runId} no longer exists in DevDigest. Run devdigest_run_agent_on_pr again.` };
+  }
+  if (run.status === 'failed' || run.status === 'cancelled') return { error: runFailureText(run) };
+  if (run.status !== 'done') return { running: runId };
+
+  const review = pickReview(await api.listReviews(known.pullId), { runId });
+  return review
+    ? { ok: toReviewView(review) }
+    : { error: `Run ${runId} is done but its review was not found. ${NO_REVIEW}` };
 }

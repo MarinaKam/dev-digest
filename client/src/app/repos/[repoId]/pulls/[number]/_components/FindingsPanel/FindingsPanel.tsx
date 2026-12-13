@@ -1,63 +1,64 @@
-/* FindingsPanel — hide-low-confidence + j/k navigation + FindingCard list,
-   wiring the accept/dismiss action hook (A2). */
+/* FindingsPanel — severity counters + hide-low-confidence + j/k navigation +
+   FindingCard list, wiring the accept/dismiss action hook (A2). */
 "use client";
 
-import React from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Toggle, EmptyState, SEV, Icon } from "@devdigest/ui";
+import { Toggle, EmptyState } from "@devdigest/ui";
 import type { FindingRecord, Severity } from "@devdigest/shared";
 import { FindingCard } from "../FindingCard";
-import { useFindingAction } from "../../../../../../../lib/hooks/reviews";
-import { KEY_TO_ACTION, SEVERITY_FILTERS } from "./constants";
-import { visibleFindings } from "./helpers";
+import { SeverityCounters } from "../SeverityCounters";
+import { useFindingAction } from "@/lib/hooks/reviews";
+import { KEY_TO_ACTION } from "./constants";
+import { countBySeverity, visibleFindings } from "../../../helpers";
 import { s } from "./styles";
 
-export function FindingsPanel({
-  findings,
-  prId,
-  repoFullName,
-  headSha,
-}: {
+interface FindingsPanelProps {
   findings: FindingRecord[];
   prId: string;
   repoFullName?: string | null;
   headSha?: string | null;
-}) {
+}
+
+export function FindingsPanel({ findings, prId, repoFullName, headSha }: FindingsPanelProps) {
   const t = useTranslations("prReview");
   const action = useFindingAction();
-  const [hideLow, setHideLow] = React.useState(false);
-  const [activeSeverity, setActiveSeverity] = React.useState<Severity | null>(
-    null,
-  );
-  const [focusIdx, setFocusIdx] = React.useState(0);
+  const [hideLow, setHideLow] = useState(false);
+  const [focusIdx, setFocusIdx] = useState(0);
 
-  const counts = React.useMemo(
-    () => ({
-      CRITICAL: findings.filter((f) => f.severity === "CRITICAL").length,
-      WARNING: findings.filter((f) => f.severity === "WARNING").length,
-      SUGGESTION: findings.filter((f) => f.severity === "SUGGESTION").length,
-    }),
-    [findings],
+  const [selected, setSelected] = useState<Severity | null>(null);
+
+  const counts = useMemo(() => countBySeverity(findings), [findings]);
+  // A level that lost all its findings cannot be un-clicked (its counter is
+  // disabled), so a filter on it is ignored at once (derived, no state change)…
+  const severity = selected && counts[selected] > 0 ? selected : null;
+  // …and then dropped for good, so that it does not come back by itself if the
+  // level gets findings again.
+  const selectedIsEmpty = selected !== null && counts[selected] === 0;
+  useEffect(() => {
+    if (!selectedIsEmpty) return;
+    setSelected(null);
+    setFocusIdx(0);
+  }, [selectedIsEmpty]);
+  const shown = useMemo(
+    () => visibleFindings(findings, hideLow, severity),
+    [findings, hideLow, severity],
   );
 
-  const shown = React.useMemo(
-    () => visibleFindings(findings, hideLow, activeSeverity),
-    [findings, hideLow, activeSeverity],
-  );
+  const selectSeverity = (next: Severity | null) => {
+    setSelected(next);
+    setFocusIdx(0);
+  };
 
   // j/k navigation + a/d shortcuts on the focused finding (keyboard).
-  React.useEffect(() => {
+  useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (e.key === "j") setFocusIdx((i) => Math.min(i + 1, shown.length - 1));
       else if (e.key === "k") setFocusIdx((i) => Math.max(i - 1, 0));
       else if (KEY_TO_ACTION[e.key] && shown[focusIdx]) {
-        action.mutate({
-          findingId: shown[focusIdx]!.id,
-          action: KEY_TO_ACTION[e.key]!,
-          prId,
-        });
+        action.mutate({ findingId: shown[focusIdx]!.id, action: KEY_TO_ACTION[e.key]!, prId });
       }
     };
     window.addEventListener("keydown", handler);
@@ -67,39 +68,21 @@ export function FindingsPanel({
   return (
     <div>
       <div style={s.toolbar}>
-        <div style={s.sevPills}>
-          {SEVERITY_FILTERS.map(({ sev }) => {
-            const n = counts[sev];
-            if (!n) return null;
-            const meta = SEV[sev];
-            const SIcon = Icon[meta.icon];
-            const active = activeSeverity === sev;
-            return (
-              <button
-                key={sev}
-                type="button"
-                style={s.sevPill(active, meta.c)}
-                onClick={() => setActiveSeverity(active ? null : sev)}
-              >
-                <SIcon size={12} />
-                {n} {t(`panel.severity${sev}`)}
-              </button>
-            );
-          })}
-        </div>
-        <div style={s.divider} />
+        {findings.length > 0 && (
+          <>
+            <SeverityCounters counts={counts} active={severity} onSelect={selectSeverity} />
+            <span style={s.divider} aria-hidden />
+          </>
+        )}
         <div style={s.toggleGroup}>
           {t("panel.hideLowConfidence")}
           <Toggle on={hideLow} onChange={setHideLow} size={16} />
         </div>
       </div>
+
       <div style={s.list}>
         {shown.length === 0 ? (
-          <EmptyState
-            icon="Filter"
-            title={t("panel.noMatchTitle")}
-            body={t("panel.noMatchBody")}
-          />
+          <EmptyState icon="Filter" title={t("panel.noMatchTitle")} body={t("panel.noMatchBody")} />
         ) : (
           shown.map((f, i) => (
             <FindingCard
@@ -110,9 +93,7 @@ export function FindingsPanel({
               pending={action.isPending}
               repoFullName={repoFullName}
               headSha={headSha}
-              onAction={(act) =>
-                action.mutate({ findingId: f.id, action: act, prId })
-              }
+              onAction={(act) => action.mutate({ findingId: f.id, action: act, prId })}
             />
           ))
         )}

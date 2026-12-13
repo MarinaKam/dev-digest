@@ -1,5 +1,4 @@
-import { Severity } from "@devdigest/shared";
-import type { PrMeta } from "../../../../lib/types";
+import type { PrMeta, Severity } from "@devdigest/shared";
 
 /** Constants for the PR list page (/repos/:repoId/pulls). */
 
@@ -24,15 +23,13 @@ export const SIZE_COLOR: Record<string, string> = {
   L: "var(--crit)",
 };
 
-/** Grid template for both the header row and PR rows. */
-export const GRID = "1fr 132px 92px 60px 150px 118px 72px 78px";
+/** Horizontal inset of every block on the page (header, banner, table card), px. */
+export const PAGE_INSET_X = 32;
+/** Vertical gap between the page header and the blocks below it, px. */
+export const SECTION_GAP = 14;
 
-/** PrMeta severity-count field per severity bucket (for the FINDINGS column). */
-export const FINDINGS_FIELDS = [
-  { sev: Severity.enum.CRITICAL, field: "findings_critical" },
-  { sev: Severity.enum.WARNING, field: "findings_warning" },
-  { sev: Severity.enum.SUGGESTION, field: "findings_suggestion" },
-] as const;
+/** Grid template for both the header row and PR rows. */
+export const GRID = "1fr 132px 92px 60px 104px 132px 84px 78px";
 
 /** Line-count thresholds for the S/M/L size bucket. */
 export const SIZE_SMALL_MAX = 100;
@@ -46,6 +43,18 @@ export const STATUS_FILTERS: { key: string; labelKey: string }[] = [
   { key: "stale", labelKey: "stale" },
 ];
 
+/** `?status=` when the URL names none — the most actionable filter on open. */
+export const DEFAULT_STATUS = "needs_review";
+/** `?status=` value that shows every PR. */
+export const ALL_STATUSES = "all";
+
+/** `?sort=` values; the first is the default. */
+export const SORT_NEWEST = "newest";
+export const SORT_OLDEST = "oldest";
+
+/** Open PRs carry a derived review status; everything else is merged/closed. */
+export const OPEN_STATUSES: ReadonlySet<string> = new Set(["needs_review", "reviewed", "stale"]);
+
 /** Column header i18n keys (under `list.columns`), in display order. */
 export const COLUMN_KEYS: string[] = [
   "pullRequest",
@@ -58,6 +67,20 @@ export const COLUMN_KEYS: string[] = [
   "updated",
 ];
 
+/** Severity levels that get a counter, most severe first. */
+export const SEVERITY_LEVELS = ["CRITICAL", "WARNING", "SUGGESTION"] as const satisfies readonly Severity[];
+
+/** Sort weight per severity (lower = shown first). */
+export const SEVERITY_ORDER: Record<string, number> = {
+  CRITICAL: 0,
+  WARNING: 1,
+  SUGGESTION: 2,
+  INFO: 3,
+};
+
+/** Confidence below this is hidden when "hide low confidence" is on. */
+export const LOW_CONFIDENCE_THRESHOLD = 0.65;
+
 /** Number of skeleton rows shown while loading. */
 export const SKELETON_ROWS = 4;
 
@@ -66,3 +89,6 @@ export type SizeInfo = { size: PrSize; lines: number };
 
 /** Re-exported for helpers that consume PrMeta. */
 export type { PrMeta };
+
+/** Where the GitHub token is set (the repo access banner links here, spec 005). */
+export const SETTINGS_HREF = "/settings/api-keys";

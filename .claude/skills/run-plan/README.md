@@ -1,74 +1,94 @@
-# Run Plan Skill
+# run-plan
 
-Implementation Plan executor for the DevDigest project. One command takes an **already-approved**
-plan and drives it to reviewed code — dispatching the implementer/reviewer agents, keeping its own
-context lean (only short agent reports), and resolving review comments in a bounded fix loop.
+Version 3.0.0
 
-Spec authoring (`spec-creator`) and planning (`implementation-planner`) are run **separately and
-manually** beforehand. This command starts from the plan.
+## Need
 
-## What it does
+The Spec-Driven flow is `spec-creator` → `implementation-planner` →
+implementation. The first two run by hand, each with its own review by the
+user. The plan already holds the execution mode, the phases, the `Depends-on`
+DAG, the `Owned paths` and the per-task skills and acceptance. Retyping that
+in a new chat costs tokens and invites mistakes: a forgotten `Depends-on` puts
+two parallel implementers on one file. This command runs the plan.
 
-Runs in the main session as the **orchestrator**. It never implements or reviews itself — it spawns
-the agents, runs independent ones concurrently, and resolves architecture-review + traceability
-comments through a bounded fix loop. It never pushes or merges.
+## Usage
+
+Start the session inside a sibling worktree (`../<repo>-<track>`, see Step 1 of
+[SKILL.md](SKILL.md)); in the main checkout the command only prints how to make one.
 
 ```
-args: plan:<path>  [mode:multi|single]  [max-fix:N]
-  └─ read plan (tasks · DAG · owned paths · execution mode)
-       └─ implementer ×N   (multi-agent by DAG / non-overlapping owned paths, or single-agent)
-            └─ architecture-reviewer ‖ plan-verifier   (parallel, read-only, Sonnet)
-                 └─ fix loop ×≤max-fix   (implementer fixes crit/high + missing/partial → re-review changed files)
-                      └─ final report  +  "run pr-self-review before push"
+/run-plan plan:docs/plans/<feature>.md
+/run-plan plan:docs/plans/<feature>.md mode:single max-fix:2
 ```
-
-## When to invoke
-
-- `/run-plan plan:docs/plans/<feature>.md` (optionally `mode:single`, `max-fix:2`)
-- Phrases: "run the plan", "execute the plan", "implement docs/plans/<x>.md".
-
-## Inputs
 
 | Token | Meaning | Default |
-|-------|---------|---------|
-| `plan:<path>` | Approved Implementation Plan. **Required.** | — |
-| free-text prose | Notes/constraints for this run | — |
-| `mode:multi` / `mode:single` | Override the plan's Execution mode | read from plan |
-| `max-fix:<n>` | Cap on the fix loop | `3` |
+|---|---|---|
+| `plan:<path>` | the approved plan | required |
+| `mode:multi\|single` | overrides the plan's execution mode | the plan's |
+| `max-fix:<n>` | fix-loop rounds after review | `3` |
 
-## Agents orchestrated
+`disable-model-invocation: true`: the run starts many agents, so only the user
+starts it.
 
-| Stage | Agent | Model | Role |
-|-------|-------|-------|------|
-| Build | `implementer` ×N | sonnet | One task each; parallel by non-overlapping owned paths; self-verifies |
-| Review | `architecture-reviewer` | sonnet | Structural contracts (read-only) |
-| Review | `plan-verifier` | sonnet | Requirement traceability / completeness (read-only) |
-| Fix | `implementer` ×N | sonnet | Resolve critical/high + missing/partial findings |
+## Workflow
 
-**Not invoked here:** `spec-creator`, `implementation-planner` (run manually beforehand), and
-`test-writer` (dedicated test authoring is intentionally disabled to save tokens — coverage comes
-from each implementer's self-verification).
-
-## Guardrails
-
-- Starts from a plan — never authors a spec or a plan.
-- Never `git push`, merge, or open a PR — ends with a recommendation to run `pr-self-review`.
-- Fix loop is bounded by `max-fix`; remaining findings are reported for a human, never looped forever.
-- Concurrent implementers must own non-overlapping paths.
-- Orchestrator keeps only short agent reports in context — heavy work stays isolated per agent.
-
-## File structure
-
+```mermaid
+flowchart TD
+  SC[spec-creator, by hand] --> IP[implementation-planner, by hand]
+  IP --> RP[/run-plan plan:…/]
+  RP --> E[check worktree and plan<br/>→ locked installs → baseline]
+  E --> I[implementer × N<br/>waves along Depends-on<br/>tests named by the plan, RTL for UI]
+  I --> C[full checks vs baseline]
+  C --> R[architecture-reviewer ‖ plan-verifier<br/>both sonnet]
+  R --> F{findings?}
+  F -- yes, round ≤ max-fix and progress --> X[implementer per owning task] --> R
+  F -- none --> H[commit → pr-self-review]
+  H --> V{client/src changed?}
+  V -- no --> PR[push → pull request → report<br/>user reviews and merges]
+  V -- yes --> S[stop before the push:<br/>UI check and demo video need the user]
+  F -- limit or no progress --> U{user: one more round / accept / abort}
 ```
-run-plan/
-├── SKILL.md     ← orchestrator — phased execution algorithm + bounded fix loop
-├── tile.json    ← skill metadata
-└── README.md    ← this file
-```
+
+## Token choices (while the workflow is being run in)
+
+- `test-writer` is off. Tests come from the implementers: each writes the
+  tests the plan's `AC coverage` table names for its task, React Testing
+  Library tests for UI tasks included. `plan-verifier` reports a missing test
+  as `missing`, and the fix loop sends it back.
+- No e2e runs; e2e ACs are listed for the user.
+- `architecture-reviewer` and `plan-verifier` run on sonnet. Return one of them
+  to opus if a run shows it missing findings.
+- A re-review reads only the files the round changed plus the earlier
+  findings; the loop stops early when a round makes no progress.
 
 ## Relationship to `pr-self-review`
 
-`run-plan` builds and reviews a feature **before** push (deep structural + traceability gate via the
-dedicated agents). `pr-self-review` is the **broad pre-push gate** (security, npm audit, contract
-sync, test-coverage, react/next checks) that runs at `git push`. Run `run-plan` to build the feature,
-then `pr-self-review` as the final gate before pushing.
+`run-plan` builds and reviews a feature **before** the push: structure against
+the written project rules (`architecture-reviewer`) and traceability against
+the spec and the plan (`plan-verifier`). `pr-self-review` is the broad
+pre-push gate: checks, the frontend and backend practice skills, security, the
+shared-contract mirror. `run-plan` runs it itself after the commits and pushes
+only when it passes.
+
+## Related
+
+- Agents: `implementer`, `architecture-reviewer`, `plan-verifier`
+  (`.claude/agents/`); input from `spec-creator` and `implementation-planner`.
+- The `orchestrator` skill of the agent-kit plugin is the general main-session
+  policy; it runs code-editing agents one after another. This project skill
+  runs them in parallel when the plan says multi-agent, which non-overlapping
+  Owned paths make safe. The project skill wins.
+
+## Changelog
+
+- 3.0.0 (2026-12-12) — a run goes to the open pull request without the user:
+  started in a sibling worktree, locked installs, commits, `pr-self-review`, push
+  and pull request by the main session; the diff review moved to the pull request;
+  paid calls only under a limit of the plan; a list of what stops a run; cleanup
+  after the merge.
+- 2.0.0 (2026-12-06) — implementation only: spec-creator and the planner run
+  separately; test-writer off (implementers write the plan's tests, UI
+  included); reviewers on sonnet; `plan:` / `mode:` / `max-fix:` arguments.
+  Replaces the short-lived `sdd-run` skill.
+- 1.0.0 (2026-12-06) — first version: plan execution with test-writer and a
+  two-round fix loop.

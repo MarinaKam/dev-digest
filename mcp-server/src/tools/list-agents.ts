@@ -1,35 +1,25 @@
-/**
- * devdigest_list_agents — lists all reviewer agents configured in DevDigest.
- *
- * No input schema (empty object). Returns { agents: [{ id, name, enabled, model }] }.
- * An empty list is a valid result, not an error.
- * HTTP/network failure returns toolError with guidance to start the API.
- */
-
-import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { DevDigestClient } from '../http/client.js';
-import { ApiError } from '../http/client.js';
-import { toolOk, toolError } from '../format.js';
-import { config } from '../config.js';
+import { z } from 'zod';
+import type { DevDigestApi } from '../core/ports.js';
+import { compactAgent, toolOk, withToolErrors } from '../format.js';
 
-// ---------------------------------------------------------------------------
-// Input schema — no fields (empty object)
-// ---------------------------------------------------------------------------
-
-const inputSchema: Record<string, z.ZodTypeAny> = {};
-
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
-
-export function registerListAgents(server: McpServer, client: DevDigestClient): void {
+export function registerListAgents(server: McpServer, api: DevDigestApi, apiUrl: string): void {
   server.registerTool(
     'devdigest_list_agents',
     {
+      title: 'List reviewer agents',
       description:
-        "List the reviewer agents configured in DevDigest (id, name, model, enabled). Call this first to get a valid 'agent' id for devdigest_run_agent_on_pr — do not guess or invent agent ids.",
-      inputSchema,
+        'List configured reviewer agents. Call this first to obtain a valid agent id for devdigest_run_agent_on_pr — do not guess agent names.',
+      outputSchema: {
+        agents: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            enabled: z.boolean(),
+            model: z.string(),
+          }),
+        ),
+      },
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -37,23 +27,10 @@ export function registerListAgents(server: McpServer, client: DevDigestClient): 
         openWorldHint: true,
       },
     },
-    async (_args) => {
-      try {
-        const agents = await client.listAgents();
-        return toolOk({
-          agents: agents.map((a) => ({
-            id: a.id,
-            name: a.name,
-            enabled: a.enabled,
-            model: a.model,
-          })),
-        });
-      } catch (err) {
-        const url = err instanceof ApiError ? err.url : config.apiUrl;
-        return toolError(
-          `DevDigest API unreachable at ${url} — start it with ./scripts/dev.sh.`,
-        );
-      }
-    },
+    () =>
+      withToolErrors(apiUrl, async () => {
+        const agents = await api.listAgents();
+        return toolOk({ agents: agents.map(compactAgent) });
+      }),
   );
 }

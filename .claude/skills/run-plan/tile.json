@@ -1,8 +1,8 @@
 {
-  "name": "local/run-plan",
-  "version": "0.1.0",
+  "name": "devdigest/run-plan",
+  "version": "2.0.0",
   "private": true,
-  "summary": "Implementation Plan executor — runs an approved plan via implementer agents (multi-agent by DAG / owned paths, or single-agent), then gates with architecture-reviewer + plan-verifier in parallel, then resolves their comments in a bounded fix loop. Starts from a plan; no spec/planning/test-writer. Never pushes or merges.",
+  "summary": "Implements an approved Implementation Plan: implementers along the plan's Depends-on DAG (parallel by Owned paths in multi-agent mode), architecture-reviewer and plan-verifier in parallel, a bounded fix loop, and a report with the hand-off to pr-self-review. Spec-creator and the implementation planner run separately.",
   "skills": {
     "run-plan": {
       "path": "SKILL.md"

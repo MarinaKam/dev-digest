@@ -1,24 +1,33 @@
-/* hooks/intent.ts — React Query hooks for PR intent (classifier output). */
+/* hooks/intent.ts — React Query hooks for the PR intent report:
+   GET /pulls/:id/intent (computed lazily), POST /pulls/:id/intent/recompute. */
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api";
-import type { PrIntentRecord } from "@devdigest/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { PrIntentReport } from "@devdigest/shared";
+import { api } from "@/lib/api";
 
-/** Fetch the intent for a PR (lazily computed server-side on first access). */
-export function useIntent(prId: string | number | null | undefined) {
+export const intentKeys = {
+  all: ["intent"] as const,
+  pr: (prId: string | null | undefined) => ["intent", prId] as const,
+};
+
+export function useIntent(prId: string | null | undefined) {
   return useQuery({
-    queryKey: ["intent", prId],
-    queryFn: () => api.get<PrIntentRecord>(`/pulls/${prId}/intent`),
-    enabled: prId != null,
+    queryKey: intentKeys.pr(prId),
+    queryFn: () => api.get<PrIntentReport>(`/pulls/${prId}/intent`),
+    enabled: !!prId,
+    // Changes only through Recompute or a run.
+    staleTime: Number.POSITIVE_INFINITY,
+    // A failed lazy compute must not call the model three times.
+    retry: false,
   });
 }
 
-/** Trigger a fresh intent computation for a PR and update the cache on success. */
-export function useRecomputeIntent(prId: string | number | null | undefined) {
+/** One model call; the answer replaces the cached report. */
+export function useRecomputeIntent(prId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<PrIntentRecord>(`/pulls/${prId}/intent/recompute`),
-    onSuccess: (data) => qc.setQueryData(["intent", prId], data),
+    mutationFn: () => api.post<PrIntentReport>(`/pulls/${prId}/intent/recompute`),
+    onSuccess: (data) => qc.setQueryData(intentKeys.pr(prId), data),
   });
 }

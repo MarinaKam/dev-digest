@@ -1,203 +1,150 @@
 ---
 name: workflow-retro
-description: >
-  Post-mortem / retrospective for a multi-agent run. Run it AFTER a workflow finishes
-  (/run-plan, the spec → plan → implement chain, a Workflow() fan-out, or any batch of
-  sub-agents) to collect how the run actually went and turn it into actionable change.
-  Gathers cost & resource metrics (tokens, cache efficiency, tool calls, durations,
-  agent count, launch order, parallelism), reconstructs qualitative insights (what was
-  hard, what was easy, what context was duplicated, what was missed), and ends with
-  concrete recommendations (improve an agent's brief, pre-fetch a shared file once, merge
-  or split agents, change concurrency). Outputs a full report to chat and appends one
-  trend row to docs/retros/ledger.md.
-  TRIGGER only when explicitly asked: "/workflow-retro", "retro this run", "workflow
-  retrospective", "analyze that multi-agent run", "how did that workflow go".
-  Does NOT cover: running the workflow itself, editing product code, pushing/merging.
+description: Runs a retrospective of a finished multi-agent run (/run-plan, a spec flow, a Workflow tool script, a chain of subagents) in three phases (metrics, analysis, recommendations) and appends one summary line to docs/retros/ledger.md so runs can be compared over time. Use when the user types /workflow-retro or asks for a retro of the agents or the workflow, how the run went, what it cost or where the tokens went ("retro", "workflow retro", "how did the agents do", "ретро", "ретроспектива агентов", "сколько токенов потратили агенты", "як пройшов workflow", "скільки коштував прогін"). Proposes changes to agents and skills but never edits them. Not for insights about product code, which belong to engineering-insights.
 ---
 
-# Workflow Retro — retrospective for a multi-agent run
+# Workflow retro
 
-> **Hand me a finished multi-agent run and I tell you what it cost, where it struggled, what
-> it wasted, and exactly what to change next time — then log a trend row so runs can be compared.**
+Looks back at one multi-agent run and turns what happened into concrete changes to the agents,
+skills and briefs. It measures first, then explains, then recommends, because a recommendation
+without a number behind it is a guess. The skill proposes changes and never edits an agent or a
+skill file itself: the user decides which change is worth making, and an edit made mid-retro would
+also change the next run's baseline without anyone noticing.
 
-You are the **analyst**, running in the main session. The workflow already ran; your job is to
-look back at it. You read metrics and reports, reason about them, and produce a report plus
-recommendations. **You do not re-run the workflow and you do not edit agent/skill definitions or
-product code** — you *recommend* changes and, if the user says yes, that application is a separate
-follow-up step.
+Write the report in the language of the user's last message. Write the ledger line in English,
+whatever language the conversation uses; keep identifiers and file paths as they are.
 
-## Manual only — never automatic
+## Phase 1: metrics
 
-This skill is **invoked by hand**, on demand, after a run the user wants to review. There is **no
-hook and there must never be one**: do not wire it to a `Stop`/`SubagentStop`/`PreToolUse` event,
-do not chain it at the end of another skill or workflow, and do not register it in `settings.json`.
-The user runs it explicitly when a run is worth reviewing. If you ever see it auto-triggering, that
-is a bug — stop and tell the user.
+Pick the mode from how the skill was called.
 
-## Count nested sub-agents (do not undercount)
+**In-context (default).** Use what is already in this conversation. Every finished subagent left a
+task notification whose `<usage>` holds `subagent_tokens`, `tool_uses` and `duration_ms`; the
+Agent and SendMessage calls give the agent types, the launch order and every resume. This is
+free, but it has no input / cache split, no per-tool counts and no failures, so fill those cells
+with "n/a (run --deep)" instead of estimating them. Mark every number you derived yourself (a sum,
+a ratio) as an estimate.
 
-A sub-agent can spawn its **own** sub-agents (e.g. `spec-creator` and `implementation-planner` hold
-the `Agent` tool and fan out `researcher`s; a `Workflow()` fans out many). These **nested** agents
-consume real tokens and tool calls and **must be included** in the per-agent breakdown and in every
-total.
+**Deep (`/workflow-retro --deep`, or when the user asks for exact numbers).** Run the script, which
+parses the journals on disk deterministically:
 
-- **They are easy to miss in-context.** A parent agent's `<usage>` block reports only the parent's
-  own tokens — it does **not** include its children's. So the in-context view of a run that used a
-  spawning agent **undercounts** the real cost (one observed run looked like "1 agent / ~75k" but
-  was really **5 agents** — a `spec-creator` plus 4 nested `researcher`s — at a far higher true total).
-- **Deep mode catches them.** Journals are stored **flat** in `subagents/`, so a plain
-  `agent-*.jsonl` glob already includes every nesting level. Each journal has a sibling
-  `<journal>.meta.json` with `agentType`, `description`, and **`spawnDepth`** (1 = spawned by the
-  main session, > 1 = nested). The helper reads these, indents nested agents under their depth, and
-  **sums all depths into the total**.
-- **Rule:** whenever the run used an agent that can spawn sub-agents — or you simply are not sure —
-  prefer `deep`, or at minimum state in the report that the in-context totals exclude nested agents.
-
-## Inputs (args)
-
-| Token | Meaning | Default |
-|-------|---------|---------|
-| `label:<slug>` | Name for this retro (the run under review). | derived from the run / date |
-| `deep` | Parse the on-disk JSONL journals for exact token / cache / tool / timing data. | off (in-context metrics only) |
-| `session:<id>` | Which session transcript to analyse in `deep` mode. | the current session |
-| `scope:last` / `scope:session` | Review just the most recent agent batch, or every agent in the session. | `last` |
-| `no-ledger` | Print the report only; do not append a trend row. | off (ledger row is written) |
-
-If it is ambiguous *which* run to review (several distinct batches in one session), ask before
-analysing — do not silently pick.
-
-## Data sources (both are real; prefer the cheap one)
-
-1. **In-context (default).** As orchestrator you saw every `Agent` result's `<usage>` block
-   (`subagent_tokens`, `tool_uses`, `duration_ms`), every `<task-notification>`, the launch order,
-   which agents were dispatched in the same message (parallel), and each agent's final report. This
-   is enough for a solid retro with **zero file reads**.
-2. **Deep (the `deep` flag).** Parse the JSONL journals for exact, per-turn numbers
-   (input / output / **cache-read** / cache-creation tokens, tool-call counts, timestamps):
-   - Subagent journals: `~/.claude/projects/<project-slug>/<session-id>/subagents/agent-*.jsonl`
-   - Main session transcript: `~/.claude/projects/<project-slug>/<session-id>.jsonl`
-   - Run the bundled helper (read-only, stdlib-only):
-     ```
-     python3 .claude/skills/workflow-retro/scripts/analyze_journals.py \
-       "~/.claude/projects/<project-slug>/<session-id>/subagents/agent-*.jsonl" --json
-     ```
-   - It prints per-agent and total tokens, **cache hit ratio**, tool calls, wall-clock span, and a
-     **parallelism factor** (Σ agent spans ÷ wall-clock). Nested sub-agents (spawnDepth > 1) are
-     indented under their parent and **included in the totals** (the summary reports `nested=` and
-     `max_depth=`). For a cost estimate pass `--prices prices.json`; **do not hard-code prices —
-     confirm current per-model rates via the `claude-api` skill first**, since they drift.
-
-   Find the project slug / session id from the symlink targets under the session's `tasks/`
-   directory, or by matching the most recently modified `*.jsonl` under
-   `~/.claude/projects/<project-slug>/`.
-
-## What to measure (the dimensions)
-
-Collect what you can; mark anything unavailable as `n/a` rather than guessing.
-
-**Cost & resources (quantitative)**
-- Tokens — input / output / cache-read / cache-creation, **per agent and total**.
-- **Cache efficiency** = cache-read ÷ total input-side tokens. Low ratio = something is breaking
-  the prompt cache (a big cost lever).
-- Tool calls per agent and total.
-- Wall-clock per agent and total; **parallelism factor** = Σ(agent spans) ÷ wall-clock.
-- **Critical path** — the single agent that dominated wall-clock.
-- Cost ($) per agent and total (only with verified prices), plus **cost per useful output**
-  ($/finding, $/spec, $/fixed-task) — a better signal than raw spend.
-
-**Process & effectiveness**
-- Agent count **including nested sub-agents** (report depth-1 vs nested separately, e.g.
-  "5 agents: 1 top-level + 4 nested"), **launch order**, and the parallelism map (which ran
-  concurrently vs serially, at every depth).
-- **Clarifying round-trips** per agent — how often it had to be re-prompted or corrected. High =
-  the dispatch brief was underspecified.
-- Rework — fix-loop iterations, retries, re-spawns.
-- Delegation correctness — did the right agent type take each task; did agents stay in their
-  owned paths / scope (scope drift).
-- **Failure taxonomy** — terminal API errors, tool denials, blocked-on-human; categorise so
-  recurring friction surfaces.
-
-**Qualitative insights**
-- **What was hard** — where agents stalled, looped, or asked questions.
-- **What was easy** — what went cleanly first try.
-- **Duplicated information** — the same large file read by multiple agents, the same context
-  re-sent, overlapping work → candidates for a single shared pre-read.
-- **What was missed** — gaps the orchestrator or the human caught only afterwards.
-
-## Method
-
-1. **Scope the run.** Decide which agents/workflow this retro covers (`scope`, or ask if
-   ambiguous). List them with their roles.
-2. **Collect metrics.** In-context by default; if `deep`, locate the journals and run the helper.
-   Build the per-agent table + totals.
-3. **Analyse** across the dimensions above. Separate the *quantitative* findings (from the table)
-   from the *qualitative* ones (from the reports and your own observation of the run).
-4. **Recommend.** Turn each finding into a concrete, owned action (see *Recommendations*). No vague
-   "could be better" — name the agent, the file, or the parameter, and the expected effect.
-5. **Output** the report (below) to chat. Unless `no-ledger`, append one trend row to
-   `docs/retros/ledger.md` (create the file with a header if missing). Writing that ledger row —
-   and an optional full per-run file under `docs/retros/` — is the **only** file write this skill
-   makes.
-6. **Offer**, but do not perform, the follow-up: "want me to apply recommendation X?" Applying it
-   (editing an agent prompt, a skill, the orchestration) is a separate, explicitly-approved step.
-
-## Recommendations — make them actionable
-
-Each recommendation names a target, a change, and the expected payoff. Examples of the *shape*:
-
-- *Brief:* "`implementer` for T-3 needed 2 clarifying round-trips on owned paths — add the sibling
-  tasks' owned-paths to its dispatch brief." → fewer round-trips, less token churn.
-- *Duplication:* "3 agents each read `server/docs/architecture.md` (~4k tokens ×3) — have the
-  orchestrator read it once and pass the relevant excerpt." → ~8k tokens saved per run.
-- *Concurrency:* "review agents ran serially but have disjoint inputs — dispatch them in one
-  message." → wall-clock down from Σ to max.
-- *Topology:* "agents A and B always run back-to-back on the same files — consider merging." /
-  "agent C did two unrelated jobs — consider splitting."
-- *Cache:* "cache hit ratio 38% — the dynamic block is injected before the stable one; reorder so
-  the stable prefix is cached."
-
-## Output format (report)
-
+```bash
+node .claude/skills/workflow-retro/scripts/retro.mjs [--session <id>] [--prices '<json>'] [--useful <n> --useful-label <spec|finding|...>] [--json]
 ```
-## Workflow Retro — <label>
 
-**Run:** <what ran> · <N> agents · mode <multi|single> · data: <in-context | deep>
+- It reads `~/.claude/projects/<cwd with non-alphanumerics as "-">/<session>.jsonl` and
+  `<session>/subagents/agent-*.jsonl`. Without `--session` it takes the newest session of this
+  project, which is normally the current one. `--project-dir` overrides the folder.
+- Prices: the script ships no price table, because prices change. Load the `claude-api` skill,
+  take the current per-model prices from it, and pass them in USD per million tokens, keyed by
+  model id or a prefix of it:
+  `--prices '{"claude-opus-5-5":{"input":5,"output":25,"cache_write":6.25,"cache_read":0.5}}'`
+  (the numbers here only show the shape). Without `--prices`, every cost is "n/a"; say so, and do not
+  fill in a cost yourself.
+- `--useful <n> --useful-label <label>` gives cost per useful output ($/spec, $/finding). Count the
+  useful outputs from the conversation (specs written, findings that survived review) and say how
+  you counted.
+- Quote the script's numbers verbatim. If a number looks wrong, say so next to it; do not correct
+  it by hand.
+
+What the numbers mean:
+
+| Metric | Definition |
+|---|---|
+| Tokens | input, cache write (cache_creation), cache read, output; one API response counted once |
+| Cache efficiency | cache_read / (input + cache_creation + cache_read) |
+| Active time | an agent's span minus the idle time between a hand-back and its resume |
+| Workflow window | first subagent launch to the last subagent journal line |
+| Parallelism factor | sum of subagent active time / workflow window; 1.0 is serial |
+| Critical path | the subagent with the most active time |
+| Resumes | SendMessage calls addressed to the agent (by id or launch name) |
+| Duplicated reads | a file path Read more than once, by one agent or several |
+| Failures | `api_error` (failed API call), `tool_denied` (hook or permission rule), `tool_error` (the tool ran and failed), `blocked_on_human` (AskUserQuestion, or a call the user rejected) |
+
+## Phase 2: analysis
+
+Read the metrics against the conversation and answer, citing a number or a message for each point:
+
+- What was hard (most active time, most failures, most resumes) and what went easily.
+- What information was duplicated: the duplicated reads, and context that the coordinator passed
+  to several agents in full.
+- What was missed: a question asked after the work started, a requirement found late.
+- Round-trips: count the clarifications and corrections sent to each agent. More than one or two
+  means the brief was under-specified; name what the brief lacked.
+- Delegation: was each task given to the right agent type, and did each agent stay inside the paths
+  it owned? Compare "Files written per agent" with the plan's owned paths or the brief; a write
+  outside them is scope drift.
+- Missing-tool friction: an agent told to do something it had no tool for (a `tool_denied`, a
+  read-only agent asked to write, an agent handing a command back to the coordinator).
+
+## Phase 3: recommendations
+
+Each recommendation is one concrete action with its evidence and the metric it should move. The
+useful shapes are:
+
+- change agent X's prompt or tool list at `file:line`;
+- pre-read file Y once and pass excerpts to the agents that need it;
+- merge agents A and B, or split agent C;
+- raise or lower the concurrency;
+- run task Z on a cheaper model.
+
+Rank them by expected saving, at most five. A recommendation without a number or a message behind
+it is left out. Hand the list to the user and stop there: the edits are theirs to approve.
+
+## Report template
+
+```markdown
+## Workflow retro: <label>
 
 ### Metrics
-| agent | role | in | out | cache-read | hit% | tools | span | cost |
-|-------|------|----|----|-----------|------|-------|------|------|
-| …     | …    | …  | …  | …         | …    | …     | …    | …    |
-**Totals:** in <…> · out <…> · cache hit <…>% · tools <…> · wall <…>s · parallelism <…>x · cost <…>
-**Launch order:** A → (B ‖ C) → D     **Critical path:** <agent> (<…>s)
+<the script's Markdown in --deep mode, quoted as printed; in-context mode, the same table with
+"n/a (run --deep)" where a value is unknown>
 
-### What went well
-- <…>
+### Launch order
+<agent, type, launched at, resumes>
 
-### What was hard / wasteful
-- <difficulty / stall> — <evidence>
-- <duplicated context> — <which agents, ~tokens>
-- <what was missed> — <caught when / by whom>
+### Analysis
+- Hard: ...
+- Easy: ...
+- Duplicated: ...
+- Missed: ...
+- Round-trips: ...
+- Delegation and scope: ...
+- Missing tools: ...
 
-### Recommendations (actionable)
-1. <target> — <change> → <expected effect>
-2. …
+### Recommendations
+1. <action> at <file:line>. Evidence: <number or message>. Expected effect: <metric>.
 
-### Ledger
-Appended to `docs/retros/ledger.md` (row: <date> · <label> · agents · tokens · cost · parallelism).
+### Ledger line
+<the line appended to docs/retros/ledger.md>
 ```
 
-### Ledger row format (`docs/retros/ledger.md`)
+## Ledger
 
-A single Markdown table; one row per retro so runs can be compared over time:
+After the report, append the summary line. It is the only file this skill writes, and one line per
+run is what makes a trend visible between runs:
 
+```bash
+node .claude/skills/workflow-retro/scripts/retro.mjs --session <id> [--prices '<json>'] \
+  --ledger docs/retros/ledger.md --label "<workflow name>" --recommendation "<top recommendation, one line>"
 ```
-| date | label | agents | in→out tok | cache hit | wall | parallelism | cost | top recommendation |
-|------|-------|--------|-----------|-----------|------|-------------|------|--------------------|
-```
 
-## When you cannot proceed
+The script writes the header when the file is absent or empty, then the one line, and cuts the
+recommendation at 200 characters. It refuses, writing nothing, any path that is not a `.md` file
+directly in `docs/retros/` of the git repository (so `AGENTS.md`, `.claude/**` and every other
+instruction file are out of reach), a symlink anywhere on the path (the file or any folder above it, inside
+or outside the repository, dangling or not), a target that is not a regular file, and any run
+outside a git repository. In in-context mode, run this command anyway: the ledger
+numbers come from the journals, so the trend stays comparable.
 
-If no multi-agent run is identifiable in scope (e.g. invoked with nothing to review), or `deep` is
-requested but the journals cannot be located, say so plainly and offer the in-context retro instead.
-A clear "nothing to retro / journals not found, here's the in-context view" is a valid result — a
-fabricated metric is not.
+## Rules
+
+- Never print prompt text, messages, tool inputs or tool output in the report: they can hold
+  secrets and they make the report long. From tool inputs and journals the script prints only the
+  file paths of Read/Edit/Write calls and each subagent's description, type and name (from the
+  Agent tool input and the subagent meta file), all passed through its cell escaping; keep the
+  analysis at that level and paraphrase a message instead of quoting it.
+- Never edit an agent, a skill, a hook or a settings file from this skill. Propose the change.
+- Insights about the product code (a gotcha in the server, a test quirk) are not part of the retro.
+  Hand them to the `engineering-insights` skill, which owns the module `INSIGHTS.md` files.
+- Mark every estimate as an estimate, and every value the script could not compute as "n/a".

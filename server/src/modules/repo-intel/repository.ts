@@ -14,9 +14,10 @@
  * facade keeps returning degraded — never throws.
  */
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
+import type { DbExecutor } from '../../db/client.js';
 import * as t from '../../db/schema.js';
 import { clampIndexedName } from '../../db/schema/context.js';
+import { partialReasonFromStats } from './helpers.js';
 import type { DegradedReason, FileRankRow, IndexState, IndexStatus } from './types.js';
 
 /** Chunk size for batched inserts — same value blast already uses. */
@@ -131,7 +132,16 @@ export interface ResolvedCallerRow {
 }
 
 export class RepoIntelRepository {
-  constructor(private db: Db) {}
+  constructor(private db: DbExecutor) {}
+
+  /**
+   * Run `fn` as one unit of work: every write made through the repository it
+   * receives is committed together, or none is when `fn` throws. Inside a unit
+   * a nested call is a savepoint, so a failed inner part can be dropped alone.
+   */
+  inTransaction<T>(fn: (repo: RepoIntelRepository) => Promise<T>): Promise<T> {
+    return this.db.transaction((tx) => fn(new RepoIntelRepository(tx)));
+  }
 
   async getRepoBasics(repoId: string): Promise<RepoBasics | null> {
     const [row] = await this.db
@@ -230,6 +240,9 @@ export class RepoIntelRepository {
         degradedReason: isDegraded
           ? ((stats.degradedReason as DegradedReason | undefined) ?? 'index_failed')
           : undefined,
+        hasState: true,
+        filesBounded: typeof stats.bounded === 'number' ? stats.bounded : 0,
+        partialReason: partialReasonFromStats(stats),
       };
     } catch {
       // Table missing / schema drift / connection blip — degrade silently. The
@@ -244,8 +257,10 @@ export class RepoIntelRepository {
 
   /** Wipe every cached symbol + reference row for a repo (full-index reset). */
   async deleteAllForRepo(repoId: string): Promise<void> {
-    await this.db.delete(t.symbols).where(eq(t.symbols.repoId, repoId));
-    await this.db.delete(t.references).where(eq(t.references.repoId, repoId));
+    await this.db.transaction(async (tx) => {
+      await tx.delete(t.symbols).where(eq(t.symbols.repoId, repoId));
+      await tx.delete(t.references).where(eq(t.references.repoId, repoId));
+    });
   }
 
   /**
@@ -255,14 +270,14 @@ export class RepoIntelRepository {
    */
   async deleteForFiles(repoId: string, paths: string[]): Promise<void> {
     if (paths.length === 0) return;
-    await this.db
-      .delete(t.symbols)
-      .where(and(eq(t.symbols.repoId, repoId), inArray(t.symbols.path, paths)));
-    await this.db
-      .delete(t.references)
-      .where(
-        and(eq(t.references.repoId, repoId), inArray(t.references.fromPath, paths)),
-      );
+    await this.db.transaction(async (tx) => {
+      await tx
+        .delete(t.symbols)
+        .where(and(eq(t.symbols.repoId, repoId), inArray(t.symbols.path, paths)));
+      await tx
+        .delete(t.references)
+        .where(and(eq(t.references.repoId, repoId), inArray(t.references.fromPath, paths)));
+    });
   }
 
   /** Batched insert into `symbols`. Uses the same chunk size as blast. */
@@ -347,40 +362,40 @@ export class RepoIntelRepository {
   // T3 — graph / rank / repo-map / facts writes.
   // -------------------------------------------------------------------------
 
+  // Each `replace*` / `patch*` below deletes and inserts in ONE transaction: when
+  // the new rows cannot be stored, the previous ones stay.
+
   /** Replace the whole import-graph for a repo (full index / incremental). */
   async replaceEdges(repoId: string, edges: IndexerEdgeRow[]): Promise<void> {
-    await this.db.delete(t.fileEdges).where(eq(t.fileEdges.repoId, repoId));
-    if (edges.length === 0) return;
     const rows = edges.map((e) => ({ repoId, fromFile: e.fromFile, toFile: e.toFile }));
-    for (let i = 0; i < rows.length; i += INSERT_CHUNK_SIZE) {
-      await this.db.insert(t.fileEdges).values(rows.slice(i, i + INSERT_CHUNK_SIZE));
-    }
+    await this.db.transaction(async (tx) => {
+      await tx.delete(t.fileEdges).where(eq(t.fileEdges.repoId, repoId));
+      for (let i = 0; i < rows.length; i += INSERT_CHUNK_SIZE) {
+        await tx.insert(t.fileEdges).values(rows.slice(i, i + INSERT_CHUNK_SIZE));
+      }
+    });
   }
 
   /** Replace the whole file_rank table for a repo. */
   async replaceFileRank(repoId: string, rows: IndexerFileRankRow[]): Promise<void> {
-    await this.db.delete(t.fileRank).where(eq(t.fileRank.repoId, repoId));
-    if (rows.length === 0) return;
     const values = rows.map((r) => ({ repoId, ...r }));
-    for (let i = 0; i < values.length; i += INSERT_CHUNK_SIZE) {
-      await this.db.insert(t.fileRank).values(values.slice(i, i + INSERT_CHUNK_SIZE));
-    }
+    await this.db.transaction(async (tx) => {
+      await tx.delete(t.fileRank).where(eq(t.fileRank.repoId, repoId));
+      for (let i = 0; i < values.length; i += INSERT_CHUNK_SIZE) {
+        await tx.insert(t.fileRank).values(values.slice(i, i + INSERT_CHUNK_SIZE));
+      }
+    });
   }
 
   /** Replace per-file facts; only rows with at least one endpoint/cron persist. */
   async replaceFileFacts(repoId: string, rows: IndexerFileFactsRow[]): Promise<void> {
-    await this.db.delete(t.fileFacts).where(eq(t.fileFacts.repoId, repoId));
-    const nonEmpty = rows.filter((r) => r.endpoints.length > 0 || r.crons.length > 0);
-    if (nonEmpty.length === 0) return;
-    const values = nonEmpty.map((r) => ({
-      repoId,
-      filePath: r.filePath,
-      endpoints: r.endpoints,
-      crons: r.crons,
-    }));
-    for (let i = 0; i < values.length; i += INSERT_CHUNK_SIZE) {
-      await this.db.insert(t.fileFacts).values(values.slice(i, i + INSERT_CHUNK_SIZE));
-    }
+    const values = toFileFactValues(repoId, rows);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(t.fileFacts).where(eq(t.fileFacts.repoId, repoId));
+      for (let i = 0; i < values.length; i += INSERT_CHUNK_SIZE) {
+        await tx.insert(t.fileFacts).values(values.slice(i, i + INSERT_CHUNK_SIZE));
+      }
+    });
   }
 
   /**
@@ -398,12 +413,13 @@ export class RepoIntelRepository {
    * parameterised on repoId (no injection surface).
    */
   async resolveReferences(repoId: string, opts: { reset: boolean }): Promise<void> {
-    if (opts.reset) {
-      await this.db.execute(
-        sql`UPDATE "references" SET decl_file = NULL WHERE repo_id = ${repoId}`,
-      );
-    }
-    await this.db.execute(sql`
+    // One transaction: a reset whose re-resolution fails must not leave every
+    // reference of the repo unresolved.
+    await this.db.transaction(async (tx) => {
+      if (opts.reset) {
+        await tx.execute(sql`UPDATE "references" SET decl_file = NULL WHERE repo_id = ${repoId}`);
+      }
+      await tx.execute(sql`
       WITH cand AS (
         SELECT r.id AS ref_id, e.to_file AS decl
         FROM "references" r
@@ -422,6 +438,7 @@ export class RepoIntelRepository {
       JOIN uniq u ON u.ref_id = c.ref_id
       WHERE r.id = c.ref_id
     `);
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -456,6 +473,56 @@ export class RepoIntelRepository {
       .where(eq(t.fileRank.repoId, repoId))
       .orderBy(desc(t.fileRank.rank))
       .limit(limit);
+  }
+
+  /** Top `limit` `file_rank` rows: rank DESC, path ASC (a stable tie-break). */
+  async getRankedRows(repoId: string, limit: number): Promise<IndexerFileRankRow[]> {
+    return this.db
+      .select({
+        filePath: t.fileRank.filePath,
+        pagerank: t.fileRank.pagerank,
+        hotness: t.fileRank.hotness,
+        rank: t.fileRank.rank,
+        percentile: t.fileRank.percentile,
+      })
+      .from(t.fileRank)
+      .where(eq(t.fileRank.repoId, repoId))
+      .orderBy(desc(t.fileRank.rank), asc(t.fileRank.filePath))
+      .limit(limit);
+  }
+
+  /**
+   * Every indexed path: the ranked files, or the files with symbols when rank is
+   * empty (a soft-budget run writes no `file_rank`). Path order.
+   */
+  async getIndexedPaths(repoId: string): Promise<string[]> {
+    const ranked = await this.db
+      .selectDistinct({ path: t.fileRank.filePath })
+      .from(t.fileRank)
+      .where(eq(t.fileRank.repoId, repoId))
+      .orderBy(asc(t.fileRank.filePath));
+    if (ranked.length > 0) return ranked.map((r) => r.path);
+    const withSymbols = await this.db
+      .selectDistinct({ path: t.symbols.path })
+      .from(t.symbols)
+      .where(eq(t.symbols.repoId, repoId))
+      .orderBy(asc(t.symbols.path));
+    return withSymbols.map((r) => r.path);
+  }
+
+  /** `file_facts` rows with at least one endpoint, path order. */
+  async getAllEndpoints(repoId: string): Promise<Array<{ filePath: string; endpoints: string[] }>> {
+    const rows = await this.db
+      .select({ filePath: t.fileFacts.filePath, endpoints: t.fileFacts.endpoints })
+      .from(t.fileFacts)
+      .where(
+        and(eq(t.fileFacts.repoId, repoId), sql`jsonb_array_length(${t.fileFacts.endpoints}) > 0`),
+      )
+      .orderBy(asc(t.fileFacts.filePath));
+    return rows.map((r) => ({
+      filePath: r.filePath,
+      endpoints: Array.isArray(r.endpoints) ? (r.endpoints as string[]) : [],
+    }));
   }
 
   /** Repo-map candidates: symbols with a signature, joined to rank, ordered. */
@@ -598,21 +665,24 @@ export class RepoIntelRepository {
     files: string[],
     rows: IndexerFileFactsRow[],
   ): Promise<void> {
-    if (files.length > 0) {
-      await this.db
-        .delete(t.fileFacts)
-        .where(and(eq(t.fileFacts.repoId, repoId), inArray(t.fileFacts.filePath, files)));
-    }
-    const nonEmpty = rows.filter((r) => r.endpoints.length > 0 || r.crons.length > 0);
-    if (nonEmpty.length === 0) return;
-    const values = nonEmpty.map((r) => ({
-      repoId,
-      filePath: r.filePath,
-      endpoints: r.endpoints,
-      crons: r.crons,
-    }));
-    for (let i = 0; i < values.length; i += INSERT_CHUNK_SIZE) {
-      await this.db.insert(t.fileFacts).values(values.slice(i, i + INSERT_CHUNK_SIZE));
-    }
+    const values = toFileFactValues(repoId, rows);
+    if (files.length === 0 && values.length === 0) return;
+    await this.db.transaction(async (tx) => {
+      if (files.length > 0) {
+        await tx
+          .delete(t.fileFacts)
+          .where(and(eq(t.fileFacts.repoId, repoId), inArray(t.fileFacts.filePath, files)));
+      }
+      for (let i = 0; i < values.length; i += INSERT_CHUNK_SIZE) {
+        await tx.insert(t.fileFacts).values(values.slice(i, i + INSERT_CHUNK_SIZE));
+      }
+    });
   }
+}
+
+/** The fact rows worth storing: files with at least one endpoint or cron. */
+function toFileFactValues(repoId: string, rows: IndexerFileFactsRow[]) {
+  return rows
+    .filter((r) => r.endpoints.length > 0 || r.crons.length > 0)
+    .map((r) => ({ repoId, filePath: r.filePath, endpoints: r.endpoints, crons: r.crons }));
 }

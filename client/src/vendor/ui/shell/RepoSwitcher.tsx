@@ -9,6 +9,7 @@ export function RepoSwitcher({ ctx }: { ctx: ShellContext }) {
     ...(ctx.repos ?? []).map((r) => ({
       label: r.full_name,
       icon: "GitBranch" as const,
+      ...(r.warning ? { hint: r.warning } : {}),
       onClick: () => ctx.onSelectRepo?.(r.id),
       ...(ctx.onRemoveRepo
         ? { onRemove: () => ctx.onRemoveRepo!(r.id), removeLabel: `Remove ${r.full_name}` }
@@ -62,9 +63,19 @@ export function RepoSwitcher({ ctx }: { ctx: ShellContext }) {
             >
               {active?.full_name ?? "No repo selected"}
             </div>
-            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              {active ? `${active.default_branch ?? "main"} · ${active.syncedLabel ?? "not synced"}` : "Add a repo to begin"}
-            </div>
+            {active?.warning ? (
+              <div
+                style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "var(--warn)" }}
+              >
+                <span>{active.default_branch ?? "main"} ·</span>
+                <Icon.AlertTriangle size={12} aria-hidden />
+                <span>{active.warning}</span>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                {active ? `${active.default_branch ?? "main"} · ${active.syncedLabel ?? "not synced"}` : "Add a repo to begin"}
+              </div>
+            )}
           </div>
           <Icon.ChevronsUpDown size={14} style={{ color: "var(--text-muted)" }} />
         </div>

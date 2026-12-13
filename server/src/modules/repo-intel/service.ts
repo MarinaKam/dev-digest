@@ -19,24 +19,22 @@
  */
 import type { CodeSymbol, RepoRef } from '@devdigest/shared';
 import type { Container } from '../../platform/container.js';
-import { extractEndpoints } from '../../adapters/codeindex/extract.js';
-import {
-  parseImports,
-  parseInvocationHeads,
-  parseSymbols,
-  langForFile,
-} from '../../adapters/astgrep/index.js';
-import { readContainedFile } from '../../platform/contained-read.js';
+import type { ParsedImport, ParsedInvocationHead, ParsedSymbol } from './ports.js';
 import { extname } from 'node:path';
 import { RepoIntelRepository, type FullSymbolRow } from './repository.js';
+import { readCloneFile, readCloneFileHead } from '../../platform/clone-files.js';
 import type {
   BlastCallerRow,
   BlastChangedSymbol,
+  BlastReadOptions,
   BlastResult,
+  ConventionSampleOptions,
   FileRankRow,
   IndexResult,
   IndexState,
+  RankedFileRow,
   RefRow,
+  RepoFacts,
   RepoIntel,
   RepoMapResult,
   SignatureRow,
@@ -48,12 +46,36 @@ import {
   INDEX_JOB_KIND,
   INDEXER_VERSION,
   MAX_CALLERS_PER_SYMBOL,
+  RANKED_FILES_OVERFETCH,
   REFRESH_JOB_KIND,
+  REPO_FACTS_MANIFEST_MAX_BYTES,
+  REPO_FACTS_MANIFESTS,
+  REPO_FACTS_MAX_COMMANDS,
+  REPO_FACTS_MAX_DEPENDENCIES,
+  REPO_FACTS_MAX_FOLDERS,
+  REPO_FACTS_MAX_MANIFESTS,
+  REPO_FACTS_MAX_ROUTES,
+  REPO_FACTS_MAX_STRING,
   RESYNC_JOB_KIND,
   SUPPORTED_EXT,
 } from './constants.js';
+import {
+  foldersWithCounts,
+  languagesByExtension,
+  parseCargoToml,
+  parseCompose,
+  parseGoMod,
+  parseMakefile,
+  parsePackageJson,
+  parsePomXml,
+  parsePyproject,
+  parseRequirements,
+  type ManifestFacts,
+} from './helpers.js';
 import { runFullIndex, type IndexPayload } from './pipeline/full.js';
 import { runIncremental } from './pipeline/incremental.js';
+import { spreadAcrossFolders } from './pipeline/samples.js';
+import { walkClone } from './pipeline/walk.js';
 
 /**
  * GLOBALS allowlist — common JS/TS builtins + runtime that appear as bare
@@ -201,6 +223,8 @@ export class RepoIntelService implements RepoIntel {
       updatedAt: new Date(0),
       degraded: true,
       degradedReason: 'no_data',
+      hasState: false,
+      filesBounded: 0,
     };
   }
 
@@ -217,10 +241,18 @@ export class RepoIntelService implements RepoIntel {
    * every caller gets `rank: 0` and HTTP impact is detected by re-reading the
    * clone (not the index). T2 promotes this path to the persistent layer.
    */
-  async getBlastRadius(repoId: string, changedFiles: string[]): Promise<BlastResult> {
+  async getBlastRadius(
+    repoId: string,
+    changedFiles: string[],
+    opts: BlastReadOptions = {},
+  ): Promise<BlastResult> {
+    const allowFallback = opts.allowFallback ?? true;
+    const flagOn = this.container.config.repoIntelEnabled;
+    const limits = { maxCallersPerSymbol: MAX_CALLERS_PER_SYMBOL, bfsDepth: BFS_DEPTH };
+
     // T3: serve from the persistent index when it's built. Falls through to the
     // ripgrep best-effort below when the flag is off / index is absent.
-    if (this.container.config.repoIntelEnabled && changedFiles.length > 0) {
+    if (flagOn && changedFiles.length > 0) {
       const persistent = await this.tryPersistentBlast(repoId, changedFiles);
       if (persistent) return persistent;
     }
@@ -231,7 +263,15 @@ export class RepoIntelService implements RepoIntel {
       impactedEndpoints: [],
       degraded: true,
       reason: 'no_data',
+      limits,
     };
+    // A PR with no stored files has nothing to look up: not a degraded read.
+    // The caller derives the index verdict from `getIndexState` alone.
+    if (!allowFallback && flagOn && changedFiles.length === 0) {
+      return { changedSymbols: [], callers: [], impactedEndpoints: [], degraded: false, limits };
+    }
+    // No clone fallback: report why the persistent index was not used.
+    if (!allowFallback) return { ...empty, reason: flagOn ? 'no_data' : 'flag_off' };
 
     const repo = await this.repo.getRepoBasics(repoId);
     if (!repo || !repo.clonePath || changedFiles.length === 0) return empty;
@@ -290,7 +330,7 @@ export class RepoIntelService implements RepoIntel {
       for (const file of callerFiles) {
         const content = await readClone(repo.clonePath, file);
         if (!content) continue;
-        for (const e of extractEndpoints(content)) endpoints.add(e);
+        for (const e of this.container.sourceParser.extractEndpoints(content)) endpoints.add(e);
       }
     }
 
@@ -300,6 +340,7 @@ export class RepoIntelService implements RepoIntel {
       impactedEndpoints: [...endpoints],
       degraded: true,
       reason: 'no_data',
+      limits,
     };
   }
 
@@ -335,7 +376,13 @@ export class RepoIntelService implements RepoIntel {
       nameSet.add(s.name);
     }
     if (nameSet.size === 0) {
-      return { changedSymbols, callers: [], impactedEndpoints: [], degraded: false };
+      return {
+        changedSymbols,
+        callers: [],
+        impactedEndpoints: [],
+        degraded: false,
+        limits: { maxCallersPerSymbol: MAX_CALLERS_PER_SYMBOL, bfsDepth: BFS_DEPTH },
+      };
     }
 
     // Resolved cross-file callers.
@@ -351,9 +398,14 @@ export class RepoIntelService implements RepoIntel {
       else symsByFile.set(s.path, [s]);
     }
 
+    // A caller in the file that declares a changed symbol of the same name is
+    // the declaration itself or a same-name local, not a real caller (P2.5).
+    const declaredHere = new Set(changedSymbols.map((s) => `${s.file}|${s.name}`));
+
     const callers: BlastCallerRow[] = [];
     const seenCaller = new Set<string>();
     for (const c of callerRows) {
+      if (declaredHere.has(`${c.fromPath}|${c.toSymbol}`)) continue;
       const enclosing =
         enclosingFromRows(symsByFile.get(c.fromPath) ?? [], c.line) ??
         c.fromPath.split('/').pop() ??
@@ -369,7 +421,20 @@ export class RepoIntelService implements RepoIntel {
         rank: c.rank,
       });
     }
-    callers.sort((a, b) => b.rank - a.rank);
+
+    // Cap per changed symbol (not in total): best-ranked first, ties by file
+    // then line, so one hot symbol cannot starve the others.
+    const byVia = new Map<string, BlastCallerRow[]>();
+    for (const c of callers) {
+      const group = byVia.get(c.viaSymbol);
+      if (group) group.push(c);
+      else byVia.set(c.viaSymbol, [c]);
+    }
+    const cappedCallers: BlastCallerRow[] = [];
+    for (const group of byVia.values()) {
+      group.sort((a, b) => b.rank - a.rank || a.file.localeCompare(b.file) || a.line - b.line);
+      cappedCallers.push(...group.slice(0, MAX_CALLERS_PER_SYMBOL));
+    }
 
     // Precomputed facts per caller file (endpoints + crons), so consumers can
     // attribute them to the changed symbol whose callers live in that file.
@@ -383,10 +448,11 @@ export class RepoIntelService implements RepoIntel {
 
     return {
       changedSymbols,
-      callers: callers.slice(0, MAX_CALLERS_PER_SYMBOL),
+      callers: cappedCallers,
       impactedEndpoints: [...endpoints],
       factsByFile,
       degraded: false,
+      limits: { maxCallersPerSymbol: MAX_CALLERS_PER_SYMBOL, bfsDepth: BFS_DEPTH },
     };
   }
 
@@ -466,11 +532,11 @@ export class RepoIntelService implements RepoIntel {
     //    call sites, so chasing references for them just wastes work.
     const declaredSymbols = new Map<string, { file: string; kind: string }>();
     for (const file of changedFiles) {
-      if (!langForFile(file)) continue;
+      if (!this.container.sourceParser.supports(file)) continue;
       const source = await readClone(repo.clonePath, file);
       if (source == null) continue;
       try {
-        for (const s of parseSymbols(file, source)) {
+        for (const s of this.container.sourceParser.parseSymbols(file, source)) {
           if (s.kind !== 'function' && s.kind !== 'method' && s.kind !== 'class') continue;
           // Dual-emit (Class.method + method): only store the bare name; the
           // qualified form would double-count callers.
@@ -490,7 +556,7 @@ export class RepoIntelService implements RepoIntel {
     const seen = new Set<string>();
     // Cache caller-file astgrep parses so we don't re-parse the same file per
     // referenced symbol.
-    const callerSymbolsByFile = new Map<string, ReturnType<typeof parseSymbols>>();
+    const callerSymbolsByFile = new Map<string, ParsedSymbol[]>();
 
     for (const [symbolName, decl] of declaredSymbols) {
       if (out.length >= limit) break;
@@ -507,7 +573,7 @@ export class RepoIntelService implements RepoIntel {
         // Parse the caller file once; reuse for further symbols in this loop.
         let callerSyms = callerSymbolsByFile.get(r.fromPath);
         if (callerSyms === undefined) {
-          if (!langForFile(r.fromPath)) {
+          if (!this.container.sourceParser.supports(r.fromPath)) {
             callerSymbolsByFile.set(r.fromPath, []);
             callerSyms = [];
           } else {
@@ -517,7 +583,7 @@ export class RepoIntelService implements RepoIntel {
               callerSyms = [];
             } else {
               try {
-                callerSyms = parseSymbols(r.fromPath, callerSrc);
+                callerSyms = this.container.sourceParser.parseSymbols(r.fromPath, callerSrc);
               } catch {
                 callerSyms = [];
               }
@@ -591,13 +657,13 @@ export class RepoIntelService implements RepoIntel {
       const source = await readClone(repo.clonePath, file);
       if (source == null) continue;
 
-      let declared: ReturnType<typeof parseSymbols>;
-      let imports: ReturnType<typeof parseImports>;
-      let heads: ReturnType<typeof parseInvocationHeads>;
+      let declared: ParsedSymbol[];
+      let imports: ParsedImport[];
+      let heads: ParsedInvocationHead[];
       try {
-        declared = parseSymbols(file, source);
-        imports = parseImports(file, source);
-        heads = parseInvocationHeads(file, source);
+        declared = this.container.sourceParser.parseSymbols(file, source);
+        imports = this.container.sourceParser.parseImports(file, source);
+        heads = this.container.sourceParser.parseInvocationHeads(file, source);
       } catch {
         // Tree-sitter is lenient but a napi-level failure shouldn't blow up
         // the whole gate. Skip the file (= "no phantoms here" — conservative).
@@ -626,9 +692,36 @@ export class RepoIntelService implements RepoIntel {
     return out;
   }
 
-  /** Top-N files by rank, minus tests/configs/migrations — conventions sample. */
-  async getConventionSamples(repoId: string, n: number): Promise<string[]> {
-    return this.getTopFilesByRank(repoId, n);
+  /**
+   * Up to N source files for the conventions extractor, minus tests, configs
+   * and migrations. Ranked files when the repo is indexed (with `spread`, the
+   * ranked files are spread across folders). Before the first index there is no
+   * rank, so the clone is walked and the files are spread across folders.
+   * Never throws: no clone, or an unreadable one, gives `[]`.
+   */
+  async getConventionSamples(
+    repoId: string,
+    n: number,
+    opts?: ConventionSampleOptions,
+  ): Promise<string[]> {
+    if (n <= 0) return [];
+    const spread = opts?.spread ?? false;
+    const ranked = await this.getTopFilesByRank(repoId, spread ? n * SPREAD_OVERFETCH : n);
+    if (ranked.length > 0) return spread ? spreadAcrossFolders(ranked, n) : ranked;
+    return this.sampleFromClone(repoId, n);
+  }
+
+  /** Files of the clone in path order, spread across folders. `[]` without a clone. */
+  private async sampleFromClone(repoId: string, n: number): Promise<string[]> {
+    const repo = await this.repo.getRepoBasics(repoId);
+    if (!repo?.clonePath) return [];
+    try {
+      const walk = await walkClone(repo.clonePath);
+      const files = walk.files.filter((p) => !isJunkPath(p)).sort();
+      return spreadAcrossFolders(files, n);
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -653,6 +746,100 @@ export class RepoIntelService implements RepoIntel {
       if (out.length >= n) break;
     }
     return out;
+  }
+
+  /**
+   * Top-N `file_rank` rows, rank DESC then path ASC, dropping tests/configs/
+   * migrations. Over-fetches like `getTopFilesByRank`. `[]` when the flag is off
+   * or the repo has no rank (a soft-budget index writes none).
+   */
+  async getRankedFiles(repoId: string, n: number): Promise<RankedFileRow[]> {
+    if (!this.container.config.repoIntelEnabled) return [];
+    if (n <= 0) return [];
+    const rows = await this.repo.getRankedRows(repoId, Math.max(n * RANKED_FILES_OVERFETCH, 100));
+    const out: RankedFileRow[] = [];
+    for (const r of rows) {
+      if (isJunkPath(r.filePath)) continue;
+      out.push({
+        path: r.filePath,
+        pagerank: r.pagerank,
+        hotness: r.hotness,
+        rank: r.rank,
+        percentile: r.percentile,
+      });
+      if (out.length >= n) break;
+    }
+    return out;
+  }
+
+  /**
+   * Stack, structure, run commands and routes for the onboarding prompt. Reads
+   * a fixed list of root manifests (at most 8 existing files, 64 KB each,
+   * through the clone-path guard) and the index. Flag off, no clone or any
+   * failure gives empty lists; it never throws and never enqueues a job.
+   */
+  async getRepoFacts(repoId: string): Promise<RepoFacts> {
+    const facts: RepoFacts = {
+      languages: [],
+      manifests: [],
+      dependencies: [],
+      folders: [],
+      commands: [],
+      routes: [],
+    };
+    if (!this.container.config.repoIntelEnabled) return facts;
+    try {
+      const repo = await this.repo.getRepoBasics(repoId);
+      if (!repo?.clonePath) return facts;
+
+      const dependencies: string[] = [];
+      const commands: Array<{ command: string; source: string }> = [];
+      for (const name of REPO_FACTS_MANIFESTS) {
+        if (facts.manifests.length >= REPO_FACTS_MAX_MANIFESTS) break;
+        let text: string;
+        try {
+          text = await readCloneFileHead(repo.clonePath, name, REPO_FACTS_MANIFEST_MAX_BYTES);
+        } catch {
+          continue; // missing, a symlink out of the clone, or unreadable
+        }
+        facts.manifests.push(name);
+        const parsed = parseManifest(name, text);
+        dependencies.push(...parsed.dependencies);
+        for (const command of parsed.commands) commands.push({ command, source: name });
+      }
+      facts.dependencies = [...new Set(dependencies)]
+        .slice(0, REPO_FACTS_MAX_DEPENDENCIES)
+        .map(capString);
+      facts.commands = commands
+        .slice(0, REPO_FACTS_MAX_COMMANDS)
+        .map((c) => ({ command: capString(c.command), source: c.source }));
+
+      const paths = await this.repo.getIndexedPaths(repoId);
+      facts.languages = languagesByExtension(paths);
+      facts.folders = foldersWithCounts(paths)
+        .slice(0, REPO_FACTS_MAX_FOLDERS)
+        .map((f) => ({ path: capString(f.path), files: f.files }));
+
+      const routes: RepoFacts['routes'] = [];
+      for (const row of await this.repo.getAllEndpoints(repoId)) {
+        for (const route of row.endpoints) {
+          if (routes.length >= REPO_FACTS_MAX_ROUTES) break;
+          routes.push({ route: capString(route), file: capString(row.filePath) });
+        }
+        if (routes.length >= REPO_FACTS_MAX_ROUTES) break;
+      }
+      facts.routes = routes;
+      return facts;
+    } catch {
+      return {
+        languages: [],
+        manifests: [],
+        dependencies: [],
+        folders: [],
+        commands: [],
+        routes: [],
+      };
+    }
   }
 
   /**
@@ -702,6 +889,9 @@ export class RepoIntelService implements RepoIntel {
   }
 }
 
+/** With `spread`, how many ranked files per wanted sample are read before spreading. */
+const SPREAD_OVERFETCH = 4;
+
 /** How many top-ranked files seed `getCriticalPaths` dependency chains. */
 const CRITICAL_PATH_ROOTS = 5;
 
@@ -726,6 +916,36 @@ const JUNK_PATH_PATTERNS = [
   'eslint',
   'prettier',
 ] as const;
+
+/** Cut a string that came from a repository to the facts cap. */
+function capString(value: string): string {
+  return value.length > REPO_FACTS_MAX_STRING ? value.slice(0, REPO_FACTS_MAX_STRING) : value;
+}
+
+/** Route one root manifest to its parser. A Dockerfile adds no list entries. */
+function parseManifest(name: string, text: string): ManifestFacts {
+  switch (name) {
+    case 'package.json':
+      return parsePackageJson(text);
+    case 'pyproject.toml':
+      return parsePyproject(text);
+    case 'requirements.txt':
+      return parseRequirements(text);
+    case 'go.mod':
+      return parseGoMod(text);
+    case 'Cargo.toml':
+      return parseCargoToml(text);
+    case 'pom.xml':
+      return parsePomXml(text);
+    case 'docker-compose.yml':
+    case 'compose.yaml':
+      return parseCompose(text);
+    case 'Makefile':
+      return parseMakefile(text);
+    default:
+      return { dependencies: [], commands: [] };
+  }
+}
 
 function isJunkPath(path: string): boolean {
   const lower = path.toLowerCase();
@@ -759,7 +979,7 @@ function enclosingSymbolName(
   return inFile[0]?.name ?? fromPath.split('/').pop() ?? fromPath;
 }
 
+/** A regular file inside the clone, or null (missing, or a symlink / `..` out of it). */
 async function readClone(clonePath: string, file: string): Promise<string | null> {
-  // S6 — containment-checked: a committed symlink can't read outside the clone.
-  return readContainedFile(clonePath, file);
+  return readCloneFile(clonePath, file).catch(() => null);
 }

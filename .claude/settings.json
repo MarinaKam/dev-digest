@@ -2,29 +2,56 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash(git push*)",
+        "matcher": "Bash",
         "hooks": [
           {
-            "type": "prompt",
-            "prompt": "Before executing this git push command, invoke the pr-self-review skill. Run: git diff $(git merge-base origin/main HEAD)...HEAD --name-only --diff-filter=AM to get changed files. Filter out vendor/, node_modules/, migrations/, *.md, *.json, e2e/. Route remaining files to buckets: UI Frontend (client/**/*.ts,tsx,css), Backend/Domain (server/**, reviewer-core/**), Tests (*.test.ts,tsx). Spawn one sub-agent per non-empty bucket, applying the skills assigned to each bucket per the pr-self-review skill. Also run: diff -r client/src/vendor/shared/contracts/ server/src/vendor/shared/contracts/ and add a CRITICAL finding if any differences exist. Collect all findings, deduplicate by file:line, sort by severity. Output the PR Self-Review Report in the format defined in the pr-self-review skill. If any CRITICAL findings exist: print 🚫 BLOCKER and DO NOT execute the git push — tell the user to fix CRITICAL issues first. If no CRITICAL findings: print ✅ PASS and proceed with git push."
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/skills/pr-self-review/scripts/check-gate.sh\" || { s=$?; [ \"$s\" -eq 2 ] && exit 2; echo 'pr-self-review gate failed; the command is blocked.' >&2; exit 2; }",
+            "timeout": 30,
+            "onFailure": "block",
+            "statusMessage": "pr-self-review gate"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-user-commands.mjs\" || { echo 'user-only command guard failed; the command is blocked.' >&2; exit 2; }",
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "user-only command guard"
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Write|Edit",
+        "matcher": "Edit|Write|MultiEdit",
         "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/lint-client-file.sh\"",
+            "timeout": 30
+          },
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/skills/unit-testing/evals/capture_hook.py\"",
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/after-pr-create.mjs\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/insights-reminder.mjs\"",
+            "timeout": 10
+          }
+        ]
       }
     ]
-  },
-  "env": {
-    "ENABLE_TOOL_SEARCH": "true"
   }
 }

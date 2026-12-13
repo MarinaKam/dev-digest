@@ -1,0 +1,102 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+  "root": true,
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!**/src/db/migrations/**", "!**/*.flow.json"]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended"
+    },
+    "domains": {
+      "react": "recommended",
+      "next": "recommended"
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["client/**", "!client/src/vendor/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react": {
+                    "importNames": ["default", "*"],
+                    "message": "Import hooks by name: import { useState } from \"react\"."
+                  }
+                }
+              }
+            }
+          },
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "error",
+              "options": { "maxLines": 150 }
+            },
+            "noExcessiveCognitiveComplexity": {
+              "level": "error",
+              "options": { "maxAllowedComplexity": 15 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "client/src/vendor/ui/**",
+        "client/src/app/agents/**",
+        "**/RunTraceDrawer/**",
+        "**/FindingCard/FindingCard.tsx",
+        "**/PRRow/PRRow.tsx",
+        "server/src/adapters/codeindex/ripgrep.ts",
+        "server/src/modules/repo-intel/service.ts",
+        "server/src/modules/reviews/run-executor.ts",
+        "server/src/platform/container.ts"
+      ],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noLabelWithoutControl": "warn",
+            "noStaticElementInteractions": "warn",
+            "noSvgWithoutTitle": "warn",
+            "useButtonType": "warn",
+            "useFocusableInteractive": "warn",
+            "useKeyWithClickEvents": "warn",
+            "useSemanticElements": "warn"
+          },
+          "correctness": {
+            "useExhaustiveDependencies": "warn"
+          },
+          "security": {
+            "noDangerouslySetInnerHtml": "warn"
+          },
+          "suspicious": {
+            "noArrayIndexKey": "warn",
+            "noAssignInExpressions": "warn",
+            "noImplicitAnyLet": "warn"
+          }
+        }
+      }
+    }
+  ]
+}

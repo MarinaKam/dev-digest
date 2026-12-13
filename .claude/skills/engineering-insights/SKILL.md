@@ -1,157 +1,126 @@
 ---
 name: engineering-insights
-description: "Recording non-obvious discoveries, dead ends, and working patterns found during development into {module}/insights/INSIGHTS.md. Use when you encounter unexpected behavior, work around a library quirk, discover why something failed, make an architectural decision with tradeoffs, or wrap up a substantive session (30+ min with a concrete problem and outcome). Covers client/, server/, reviewer-core/, e2e/. Trigger phrases: learned, discovered, realized, unexpected, gotcha, workaround, turns out, figured out, session wrap-up, engineering notes, non-obvious."
+description: "Records and reads engineering insights in the INSIGHTS.md of the touched module (client, server, repo-intel, reviewer-core, mcp-server, e2e, evals). Invoke it FIRST, before exploring any code, when the user reports a discovery or asks to keep one: 'found out why', 'write this down', 'remember this', 'so we do not step on it again', 'запиши', 'зафиксируй', 'зафіксуй', 'щоб не наступати знову'. Invoke it yourself, without being asked, the moment work shows something the code does not (a gotcha, a dead end, a library quirk, a recurring error and its fix) and before the pull request of any code change; also at the start of a code task to read the file, at session end ('wrap up', 'retro'), and on /engineering-insights. Not for a question or a request to explain a topic. Append-only, never duplicates."
 ---
 
-# Engineering Insights Recorder
+# Engineering Insights
 
-Capture non-obvious discoveries and append them to `{module}/insights/INSIGHTS.md` so future sessions benefit. Read existing entries first to avoid duplicates. **Append-only — never rewrite existing content.**
+Read the **INSIGHTS.md of the module the work touches** before starting, and capture each durable
+engineering insight there so the next session does not relearn it. Add only what is new and
+substantial. Never overwrite.
 
----
+## Where to read and write (module routing)
 
-## When to Run
+Use the file of the package the work actually touched; the deepest match wins:
 
-Run when any of the following apply:
+| Work touched | File |
+|---|---|
+| client (`@devdigest/web`) | `client/INSIGHTS.md` |
+| server (`@devdigest/api`), outside repo-intel | `server/INSIGHTS.md` |
+| `server/src/modules/repo-intel/` | `server/src/modules/repo-intel/INSIGHTS.md` |
+| reviewer-core | `reviewer-core/INSIGHTS.md` |
+| mcp-server | `mcp-server/INSIGHTS.md` |
+| e2e | `e2e/INSIGHTS.md` |
+| evals | `evals/INSIGHTS.md` |
+| spans several packages | the part relevant to each, in each file |
+| pure root config / CI only | usually not a module insight — skip it |
 
-- You encounter behavior not obvious from reading the code for 5 minutes
-- You find a dead end — something that does not work and the exact reason
-- A library or tool behaves differently than documented
-- An architectural decision was made with a concrete reason ("we chose X because Y")
-- A recurring error pattern becomes clear with its root cause
-- A session ran 30+ minutes with a concrete problem and resolution
-- The user invokes `/engineering-insights` directly
+Never write insights into this SKILL.md itself.
 
-Skip trivial sessions: config typo, rename, formatting change, comment edit, or no meaningful discovery.
+## Read first (start of every task)
 
----
+Right after the user's first request, before any other work, read the `INSIGHTS.md` of every
+module the task touches or discusses, and apply what it says.
 
-## Algorithm
+## When the user reports a discovery
 
-### 1. Detect touched modules
+"I found out why X happened, write it down" already holds the insight. Do not investigate the
+topic again: read the module's `INSIGHTS.md`, look up the one `file:line` that proves the
+insight, and append the entry. If you cannot write (a read-only session), return the exact
+entry, its file and its section.
 
-Identify modules touched this session by file paths read or modified:
+## What counts (the 7 sections)
 
-| Path prefix | Module | INSIGHTS.md |
-|-------------|--------|------------|
-| `client/` | client | `client/insights/INSIGHTS.md` |
-| `server/` | server | `server/insights/INSIGHTS.md` |
-| `reviewer-core/` | reviewer-core | `reviewer-core/insights/INSIGHTS.md` |
-| `e2e/` | e2e | `e2e/insights/INSIGHTS.md` |
+Each `INSIGHTS.md` has fixed sections — append each entry under the right one:
 
-Write to each module meaningfully touched. Root-only changes (scripts/, docker-compose) → attribute to most affected module.
+- **What Works** — an approach or solution that worked here.
+- **What Doesn't Work** — dead ends and antipatterns, with the reason they failed.
+  **Highest-value section, most often skipped — prioritize it.**
+- **Codebase Patterns** — conventions and architectural decisions.
+- **Tool & Library Notes** — dependency quirks and gotchas.
+- **Recurring Errors & Fixes** — an error you would hit again, plus the fix.
+- **Session Notes** — dated session summaries (use a `### YYYY-MM-DD` subheading).
+- **Open Questions** — what is still unresolved.
 
-### 2. Rank candidate insights by signal strength
+## Concrete, not banal
 
-Collect candidates in priority order (cap at 5 per module):
+Test before writing: **"If this were obvious to anyone reading the code, don't write it."**
 
-1. **User corrections** — user said "no, not like that" or corrected a mistake
-2. **Failed approaches** — paths tried that didn't work, with the exact reason
-3. **Repeated patterns** — same issue appeared 2+ times in the session
-4. **Non-obvious solutions** — worked, but required investigation to discover
-5. **Workflow discoveries** — process or tool behavior learned by doing
+| ❌ Noise | ✅ Useful (actionable cold) |
+|---|---|
+| "Promises can be tricky" | "`Promise.all()` on the ingest pipeline times out after 30 items — use `Promise.allSettled()` in batches of 10" |
+| "be careful with context enrichment" | "context enrichment is best-effort: on unindexed/error, omit the section, never throw — `server/...:NN`" |
 
-### 3. Apply the quality filter
+## Entry format
 
-For each candidate: **"Would this be obvious to anyone reading the relevant code for 5 minutes?"**
+Append a bullet under the matching `##` section:
 
-If yes → discard. Also discard:
-- Vague statements without a specific fact
-- General programming advice not specific to this codebase
-- Content already present in `gotchas.md` or existing INSIGHTS.md
-- Pure process notes ("I ran the tests")
-
-| BAD — discard | GOOD — keep |
-|--------------|------------|
-| "Promises can be tricky" | "Promise.all() on the review pipeline times out after 30 items — use Promise.allSettled() with batches of 10" |
-| "Be careful with async" | "SecretsProvider must be injected — LocalSecretsProvider is the only class that reads process.env" |
-| "The server uses Fastify" | "`groundFindings()` returning empty array with score 100 is correct when LLM hallucinates all quotes — not an error" |
-
-### 4. Classify each insight into one of 7 sections
-
-| Section | Use for |
-|---------|---------|
-| **What Works** | Effective patterns confirmed in this codebase |
-| **What Doesn't Work** | Dead ends with exact reason — *most skipped, most valuable* |
-| **Codebase Patterns** | Project conventions, architectural decisions with reason ("chose X because Y"), DI wiring |
-| **Tool & Library Notes** | Dependency quirks, CLI behavior, test infra specifics |
-| **Recurring Errors & Fixes** | Common errors with root cause and exact fix |
-| **Session Notes** | One datestamped summary per substantive session |
-| **Open Questions** | Unresolved items with context to resume later |
-
-When ambiguous, prefer **What Doesn't Work** over What Works.
-Architectural decisions with rationale → **Codebase Patterns**.
-
-### 5. Read existing INSIGHTS.md (if present)
-
-Read the file in full before writing. Discard any candidate that is already captured — exact duplicate or substantively the same fact.
-
-**Capacity check:** If the file has 180+ entries, include a warning in the output and suggest splitting into domain files (e.g., `INSIGHTS-auth.md`, `INSIGHTS-db.md`).
-
-### 6. Create INSIGHTS.md if it doesn't exist
-
-Use this template (substitute module name):
-
-```markdown
-# {Module} Insights
-
-Non-obvious discoveries from real sessions. Specific and actionable — pass the cold-read test.
-See also: `insights/gotchas.md` for known quirks at project start.
-
----
-
-## What Works
-
-## What Doesn't Work
-
-## Codebase Patterns
-
-## Tool & Library Notes
-
-## Recurring Errors & Fixes
-
-## Session Notes
-
-## Open Questions
+```
+- **YYYY-MM-DD** — <concrete, actionable insight>. Evidence: `path/file.ts:NN`.
 ```
 
-### 7. Entry format
+Session Notes instead group under a dated subheading:
 
-Every entry must be specific and locatable.
-
-**Most sections:**
 ```
-YYYY-MM-DD — Actionable fact specific to this codebase. ref: path/to/file.ts:line
+### YYYY-MM-DD
+- <what the session accomplished / decided, one line per point>
 ```
 
-**Session Notes:**
+## Workflow
+
+Copy this checklist and work through it:
+
 ```
-YYYY-MM-DD — [problem tackled] → [outcome/resolution]. Files: path1, path2.
+- [ ] 1. Gate check — was this session substantial?
+- [ ] 2. Read the touched module's INSIGHTS.md
+- [ ] 3. Draft ≤5 candidates, ranked by signal
+- [ ] 4. Dedup against what's already there
+- [ ] 5. Append automatically (append-only)
+- [ ] 6. One-line summary
 ```
 
-**Open Questions:**
-```
-YYYY-MM-DD — [question with context to resume]. Investigated in: path/file.ts:line.
-```
+1. **Gate check.** Did the session produce something substantial — a problem solved, a decision
+   made, a non-obvious discovery? If not → **write nothing** and stop.
+2. **Read first.** Open the touched module's `INSIGHTS.md` before drafting anything.
+3. **Draft ≤5 candidates**, ranked by signal (user corrections and gotchas highest; nice-to-know
+   patterns lowest). Each candidate = the exact proposed line + its target section + `file:line` evidence.
+4. **Dedup.** Drop any candidate already covered by an existing entry. If reality contradicts an
+   old entry, add a new dated note that supersedes it — never edit the old one.
+5. **Append** the survivors (automatic mode — no approval prompt). If nothing substantial survives
+   gate + dedup, write nothing.
+6. **Summary.** One line: what was written, to which file, what was skipped.
 
-The `ref: file:line` anchor is mandatory for What Works / What Doesn't Work / Codebase Patterns / Recurring Errors entries.
+Run this workflow when an insight appears mid-session, and always once more before the final
+answer of the session.
 
-### 8. Append — never overwrite
+## Non-destructive write contract (hard rule)
 
-- Append each entry under its section header with a blank line between entries
-- Never delete, reword, or replace existing entries
-- If a section header is missing, add it at the end before appending
-- Open question resolved later → add resolution entry in Recurring Errors or What Works; do not edit original Open Questions entry
+This skill is **append-only** and must never clobber existing content:
 
----
+- **Re-read the target `INSIGHTS.md` immediately before writing** — its state may have changed
+  since the session started.
+- **Insert with an anchored `Edit`** that adds the new bullet under the correct `##` heading.
+  **Never use the `Write` tool on an existing `INSIGHTS.md`** — `Write` replaces the whole file
+  and would destroy prior content.
+- **Preserve verbatim** the `# <module> — insights` header, the preamble, every section heading,
+  and every entry already in the file. New content is only ever *added*.
+- **Corrections are additive** — supersede a wrong entry with a new dated note; do not rewrite or
+  delete the old one.
+- **Idempotent** — if an equivalent entry already exists, skip it (no duplicate, no rewrite).
 
-## Output Report
+## Maintenance (not per-session)
 
-After writing, report:
-
-1. Which modules received entries
-2. Number of entries written per module, by section
-3. Entries discarded by quality filter and why (one line each)
-4. Any capacity warnings (approaching 180+ entries)
-5. Open questions recorded
-
-Do not print the full INSIGHTS.md content unless asked.
+Append-only keeps the file growing, so keep it lean out of band: a human prunes monthly (fixed
+bugs, duplicates, never-needed entries), aims for ~30 high-value entries per file before splitting
+into domain files, and treats the file as a reviewed draft — spot-check it, since an incorrect
+entry propagates to every future session until corrected.

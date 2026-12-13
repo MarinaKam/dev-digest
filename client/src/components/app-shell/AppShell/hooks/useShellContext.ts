@@ -1,0 +1,98 @@
+"use client";
+
+import { useCallback, useMemo } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { type ShellContext } from "@devdigest/ui";
+import type { RepoAccessCode } from "@devdigest/shared";
+import { useTheme } from "@/lib/theme";
+import { useActiveRepo } from "@/lib/repo-context";
+import { usePulls } from "@/lib/hooks/pulls";
+import { useDeleteRepo } from "@/lib/hooks/repos";
+import { activeKeyFor, followsActiveRepo, needsReviewBadge, toShellRepo } from "../helpers";
+import { ACCESS_LABEL_KEY } from "../constants";
+
+interface ShellContextOptions {
+  onOpenCommandPalette: () => void;
+}
+
+/**
+ * Assembles the `ShellContext` consumed by AppFrame: active nav key, the repo
+ * list/active repo (mapped to the shell shape), theme, PR count, and the repo
+ * selection / add / removal actions.
+ */
+export function useShellContext({ onOpenCommandPalette }: ShellContextOptions): ShellContext {
+  const t = useTranslations("shell");
+  const pathname = usePathname() ?? "/";
+  const router = useRouter();
+  const { theme, toggle } = useTheme();
+  const { repoId, repos, activeRepo, setRepoId } = useActiveRepo();
+  const { data: pulls, error: pullsError } = usePulls(repoId);
+  const deleteRepo = useDeleteRepo();
+
+  const onSelectRepo = useCallback(
+    (id: string) => {
+      setRepoId(id);
+      // A page without a repo in its URL follows the switch in place.
+      if (!followsActiveRepo(pathname)) router.push(`/repos/${id}/pulls`);
+    },
+    [setRepoId, router, pathname],
+  );
+
+  const onAddRepo = useCallback(() => router.push("/onboarding"), [router]);
+
+  const onRemoveRepo = useCallback(
+    (id: string) => {
+      const target = repos.find((r) => r.id === id);
+      const ok = window.confirm(
+        t("removeRepo.confirm", { name: target?.full_name ?? t("removeRepo.fallbackName") }),
+      );
+      if (!ok) return;
+      deleteRepo.mutate(id, {
+        onSuccess: () => {
+          if (repoId === id) {
+            const next = repos.find((r) => r.id !== id);
+            router.push(next ? `/repos/${next.id}/pulls` : "/onboarding");
+          }
+        },
+      });
+    },
+    [repos, repoId, t, deleteRepo, router],
+  );
+
+  const accessLabel = useCallback((code: RepoAccessCode) => t(`repoAccess.${ACCESS_LABEL_KEY[code]}`), [t]);
+
+  return useMemo<ShellContext>(
+    () => ({
+      Link,
+      activeKey: activeKeyFor(pathname),
+      repoId,
+      repos: repos.map((r) => toShellRepo(r, accessLabel)),
+      activeRepo: activeRepo ? toShellRepo(activeRepo, accessLabel) : null,
+      theme,
+      onToggleTheme: toggle,
+      onOpenCommandPalette,
+      onSelectRepo,
+      onAddRepo,
+      onRemoveRepo,
+      // Sidebar badge = PRs that still NEED review, not the total PR count.
+      prCount: needsReviewBadge(pulls, pullsError),
+    }),
+    [
+      pathname,
+      repoId,
+      repos,
+      activeRepo,
+      theme,
+      toggle,
+      onOpenCommandPalette,
+      onSelectRepo,
+      onAddRepo,
+      onRemoveRepo,
+      pulls,
+      pullsError,
+      accessLabel,
+    ],
+  );
+}

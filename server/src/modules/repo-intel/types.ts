@@ -39,6 +39,9 @@ export interface IndexResult {
   reason?: string;
 }
 
+/** Why a `partial` index is partial. Same values as the shared `OnboardingPartialReason`. */
+export type IndexPartialReason = 'soft_budget' | 'graph_failed' | 'parse_errors' | 'no_files';
+
 export interface IndexState extends IndexResult {
   repoId: string;
   lastIndexedSha: string;
@@ -47,6 +50,11 @@ export interface IndexState extends IndexResult {
   /** True when the layer is running on the ripgrep fallback. */
   degraded?: boolean;
   degradedReason?: DegradedReason;
+  /** True for a persisted row, false for the synthesised "never indexed" fallback. */
+  hasState?: boolean;
+  /** Files the walk cut off at the indexing cap (`stats.bounded`). */
+  filesBounded?: number;
+  partialReason?: IndexPartialReason;
 }
 
 // ---------------------------------------------------------------------------
@@ -84,6 +92,17 @@ export interface BlastResult {
   factsByFile?: Record<string, { endpoints: string[]; crons: string[] }>;
   degraded?: boolean;
   reason?: DegradedReason;
+  /** The limits this read applied, so a consumer can show them. */
+  limits: { maxCallersPerSymbol: number; bfsDepth: number };
+}
+
+/** Options for `getBlastRadius`. */
+export interface BlastReadOptions {
+  /**
+   * Default `true`. `false` skips the ripgrep / clone fallback: when the
+   * persistent index is unusable the result is the empty degraded one.
+   */
+  allowFallback?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -121,6 +140,25 @@ export interface FileRankRow {
   percentile: number;
 }
 
+/** One `file_rank` row, for the onboarding reading path. */
+export interface RankedFileRow {
+  path: string;
+  pagerank: number;
+  hotness: number;
+  rank: number;
+  percentile: number;
+}
+
+/** Facts read from the root manifests and the index, for the onboarding prompt. */
+export interface RepoFacts {
+  languages: Array<{ name: string; files: number }>;
+  manifests: string[];
+  dependencies: string[];
+  folders: Array<{ path: string; files: number }>;
+  commands: Array<{ command: string; source: string }>;
+  routes: Array<{ route: string; file: string }>;
+}
+
 export interface RepoMapResult {
   text: string;
   tokens: number;
@@ -144,7 +182,11 @@ export interface RepoIntel {
   getIndexState(repoId: string): Promise<IndexState>;
 
   // --- Reads --------------------------------------------------------------
-  getBlastRadius(repoId: string, changedFiles: string[]): Promise<BlastResult>;
+  getBlastRadius(
+    repoId: string,
+    changedFiles: string[],
+    opts?: BlastReadOptions,
+  ): Promise<BlastResult>;
   getRepoMap(repoId: string, tokenBudget?: number): Promise<RepoMapResult>;
   getFileRank(repoId: string, paths: string[]): Promise<FileRankRow[]>;
   getSymbolsInFiles(repoId: string, paths: string[]): Promise<SymbolRow[]>;
@@ -159,8 +201,15 @@ export interface RepoIntel {
    * T2/T3: persistent `references.decl_file IS NULL`.
    */
   getUnresolvedReferences(repoId: string, files: string[]): Promise<RefRow[]>;
-  /** Top-N file paths by rank, filtered of tests/configs. */
-  getConventionSamples(repoId: string, n: number): Promise<string[]>;
+  /**
+   * Up to N source files for the conventions extractor, filtered of tests and
+   * configs: by rank when indexed, else from a walk of the clone.
+   */
+  getConventionSamples(
+    repoId: string,
+    n: number,
+    opts?: ConventionSampleOptions,
+  ): Promise<string[]>;
 
   // --- T3: onboarding reading-path + critical paths (graph required) ------
   getTopFilesByRank(
@@ -169,4 +218,16 @@ export interface RepoIntel {
     opts?: { exclude?: string[] },
   ): Promise<string[]>;
   getCriticalPaths(repoId: string): Promise<string[][]>;
+
+  // --- Onboarding generator ------------------------------------------------
+  /** Top `n` ranked files (rank DESC, path ASC), junk paths excluded. `[]` when degraded. */
+  getRankedFiles(repoId: string, n: number): Promise<RankedFileRow[]>;
+  /** Stack, structure, run commands and routes. Empty lists when degraded; never throws. */
+  getRepoFacts(repoId: string): Promise<RepoFacts>;
+}
+
+/** How `getConventionSamples` picks files. */
+export interface ConventionSampleOptions {
+  /** Spread the ranked files across folders instead of taking the top N. */
+  spread?: boolean;
 }

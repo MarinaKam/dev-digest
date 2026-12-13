@@ -31,8 +31,16 @@ import type {
   AuthWorkspace,
   SecretsProvider,
   SecretKey,
-  WebFetchClient,
 } from '@devdigest/shared';
+import type {
+  ParsedImport,
+  ParsedInvocationHead,
+  ParsedReference,
+  ParsedSymbol,
+  SourceParser,
+} from '../modules/repo-intel/ports.js';
+import type { FetchedText, TextFetcher, TextFetchLimits } from '../modules/skills/ports.js';
+import { ExternalServiceError, PayloadTooLargeError } from '../platform/errors.js';
 import { parseUnifiedDiff } from './git/diff-parser.js';
 
 /**
@@ -47,13 +55,21 @@ export interface MockLLMOptions {
   /** Fixture returned by completeStructured (validated against the schema). */
   structured?: unknown;
   /**
-   * Per-schemaName fixtures for multi-call flows (e.g. the conventions 2-step
-   * dialogue: 'ConventionFileSelection' then 'ConventionExtraction'). Looked up
-   * by req.schemaName; falls back to `structured` when no entry matches.
+   * Per-schemaName fixtures, for tests where one app makes structured calls of
+   * several kinds (e.g. a review and the conventions extractor's
+   * 'ConventionExtraction'). Looked up by req.schemaName; falls back to
+   * `structured` when no entry matches.
    */
   structuredBySchema?: Record<string, unknown>;
   completionText?: string;
   embedding?: number[];
+  /**
+   * Cost reported per call (USD). `0` = a free model, `null` = unknown price.
+   * Defaults to 0.001.
+   */
+  costUsd?: number | null;
+  /** Reasoning tokens reported per call; unset = the provider reports none. */
+  reasoningTokens?: number | null;
 }
 
 export class MockLLMProvider implements LLMProvider {
@@ -65,6 +81,11 @@ export class MockLLMProvider implements LLMProvider {
     private opts: MockLLMOptions = {},
   ) {
     this.id = id;
+  }
+
+  /** `undefined` means "not configured" → default; `null` and `0` are kept as given. */
+  private costPerCall(): number | null {
+    return this.opts.costUsd === undefined ? 0.001 : this.opts.costUsd;
   }
 
   async listModels(): Promise<ModelInfo[]> {
@@ -83,7 +104,7 @@ export class MockLLMProvider implements LLMProvider {
       model: req.model,
       tokensIn: 100,
       tokensOut: 50,
-      costUsd: 0.001,
+      costUsd: this.costPerCall(),
     };
   }
 
@@ -99,7 +120,8 @@ export class MockLLMProvider implements LLMProvider {
       model: req.model,
       tokensIn: 100,
       tokensOut: 50,
-      costUsd: 0.001,
+      costUsd: this.costPerCall(),
+      ...(this.opts.reasoningTokens === undefined ? {} : { reasoningTokens: this.opts.reasoningTokens }),
       raw: JSON.stringify(fixture),
       attempts: 1,
     };
@@ -330,32 +352,68 @@ export class MockSecretsProvider implements SecretsProvider {
   }
 }
 
-// ---------- Mock WebFetch ----------
-export interface MockWebFetchOptions {
-  /** Fixed content to return for any URL (default: empty string). */
-  content?: string;
-  /**
-   * Per-URL overrides. Key = URL, value = content to return.
-   * Looked up before `content`; if not found, falls back to `content`.
-   */
-  contentByUrl?: Record<string, string>;
-  /** When true, throw a ValidationError for every call. */
-  throwError?: boolean;
-  errorMessage?: string;
+// ---------- Mock source parser ----------
+export interface MockSourceParserOptions {
+  /** Which files the parser has a grammar for. Default: every file. */
+  supports?: (file: string) => boolean;
+  /** Returned for every parsed file. */
+  symbols?: ParsedSymbol[];
+  references?: ParsedReference[];
+  imports?: ParsedImport[];
+  invocationHeads?: ParsedInvocationHead[];
+  endpoints?: string[];
+  crons?: string[];
 }
 
-export class MockWebFetchClient implements WebFetchClient {
+/**
+ * A SourceParser that parses nothing: every supported file yields the same
+ * caller-supplied facts. For tests of the indexer and the repo-intel facade
+ * that must not depend on ast-grep.
+ */
+export class MockSourceParser implements SourceParser {
+  constructor(private opts: MockSourceParserOptions = {}) {}
+
+  supports(file: string): boolean {
+    return this.opts.supports ? this.opts.supports(file) : true;
+  }
+
+  parseSymbols(_file: string, _source: string): ParsedSymbol[] {
+    return this.opts.symbols ?? [];
+  }
+
+  parseReferences(_file: string, _source: string): ParsedReference[] {
+    return this.opts.references ?? [];
+  }
+
+  parseImports(_file: string, _source: string): ParsedImport[] {
+    return this.opts.imports ?? [];
+  }
+
+  parseInvocationHeads(_file: string, _source: string): ParsedInvocationHead[] {
+    return this.opts.invocationHeads ?? [];
+  }
+
+  extractEndpoints(_source: string): string[] {
+    return this.opts.endpoints ?? [];
+  }
+
+  extractCrons(_source: string): string[] {
+    return this.opts.crons ?? [];
+  }
+}
+
+// ---------- Mock text fetcher (skill import from a URL) ----------
+/** Serves fixed texts by URL; an unknown URL fails like a 404. Records every call. */
+export class MockTextFetcher implements TextFetcher {
   public calls: string[] = [];
-
-  constructor(private opts: MockWebFetchOptions = {}) {}
-
-  async fetch(url: string): Promise<string> {
+  constructor(private texts: Record<string, string> = {}) {}
+  async fetchText(url: string, limits: TextFetchLimits): Promise<FetchedText> {
     this.calls.push(url);
-    if (this.opts.throwError) {
-      // Import inline to avoid circular dependency on platform/errors
-      const { ValidationError } = await import('../platform/errors.js');
-      throw new ValidationError(this.opts.errorMessage ?? 'Mock fetch error');
+    const text = this.texts[url];
+    if (text === undefined) throw new ExternalServiceError(`The server answered 404 for ${url}`);
+    if (Buffer.byteLength(text) > limits.maxBytes) {
+      throw new PayloadTooLargeError(`The file is larger than ${limits.maxBytes} bytes`);
     }
-    return this.opts.contentByUrl?.[url] ?? this.opts.content ?? '';
+    return { text, finalUrl: url, contentType: 'text/plain' };
   }
 }

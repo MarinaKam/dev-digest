@@ -1,63 +1,66 @@
 import { z } from 'zod';
 
 /**
- * Project Context contracts — discovery, document content, and attach/save bodies.
- *
- * Used by the project-context module (server), the agent/skill Context tabs (client),
- * and the run-executor (server) to pass `specs` into reviewPullRequest.
+ * Project Context: the repo's own documents (specs, docs, insights) that can be
+ * listed, edited and attached to an agent or a skill so they reach the review
+ * prompt. API JSON is snake_case.
  */
 
-// ---- Bucket (top-level folder badge) ----
-// A document's "bucket" is the top-level folder of its repo-relative path
-// (e.g. "docs", "server", "client") — or "root" for files at the repo root.
-// Free-form because discovery surfaces every `.md` file in the clone, not a
-// fixed set of folders.
-export const BucketName = z.string();
-export type BucketName = z.infer<typeof BucketName>;
+/** Which kind of document a path is, derived from its folder. */
+export const ContextDocKind = z.enum(['specs', 'docs', 'insights']);
+export type ContextDocKind = z.infer<typeof ContextDocKind>;
 
-// ---- Discovery ----
-
-/** A single discovered markdown document, badged by its top-level folder. */
-export const DiscoveredDocument = z.object({
+/** One document of the repo clone. `path` is repo-relative with posix separators. */
+export const ContextDoc = z.object({
   path: z.string(),
-  bucket: BucketName,
-  estimated_tokens: z.number().int(),
-  /** How many agents currently have this path in their attached_doc_paths. */
-  used_by_agents: z.number().int().optional(),
+  kind: ContextDocKind,
+  size_bytes: z.number().int().nonnegative(),
+  /** Estimate of the whole text. */
+  tokens: z.number().int().nonnegative(),
+  /** Agents whose own attachment list holds the path. */
+  used_by_agents: z.number().int().nonnegative(),
 });
-export type DiscoveredDocument = z.infer<typeof DiscoveredDocument>;
+export type ContextDoc = z.infer<typeof ContextDoc>;
 
-/** Summary footer returned alongside the document list. */
-export const DiscoverySummary = z.object({
-  document_count: z.number().int(),
-  total_estimated_tokens: z.number().int(),
-  /** ISO 8601 timestamp of when discovery ran. */
-  refreshed_at: z.string(),
-  clone_available: z.boolean(),
+/** GET /repos/:repoId/context. */
+export const ProjectContextList = z.object({
+  state: z.enum(['ok', 'clone_missing']),
+  /** The configured context globs. */
+  globs: z.array(z.string()),
+  /** Sorted by path. */
+  docs: z.array(ContextDoc),
+  /** True when the listing cap was reached. */
+  limited: z.boolean(),
+  /** Sum of `tokens` over `docs`. */
+  total_tokens: z.number().int().nonnegative(),
 });
-export type DiscoverySummary = z.infer<typeof DiscoverySummary>;
+export type ProjectContextList = z.infer<typeof ProjectContextList>;
 
-// ---- Document content ----
+/** GET /repos/:repoId/context/file. */
+export const ContextDocContent = ContextDoc.extend({ content: z.string() });
+export type ContextDocContent = z.infer<typeof ContextDocContent>;
 
-/** Path + raw text of a single document (Preview/Edit payload). */
-export const DocumentContent = z.object({
+/** Query of GET /repos/:repoId/context/file. */
+export const ContextDocQuery = z.object({ path: z.string() });
+export type ContextDocQuery = z.infer<typeof ContextDocQuery>;
+
+/** Body of PUT /repos/:repoId/context/file. Path rules are checked by the service. */
+export const SaveContextDocInput = z.object({
   path: z.string(),
-  text: z.string(),
+  content: z.string(),
 });
-export type DocumentContent = z.infer<typeof DocumentContent>;
+export type SaveContextDocInput = z.infer<typeof SaveContextDocInput>;
 
-// ---- Request bodies ----
+/** Attached document paths of an agent or a skill, in stored order. */
+export const ContextAttachments = z.object({ paths: z.array(z.string()) });
+export type ContextAttachments = z.infer<typeof ContextAttachments>;
 
-/** Body for PUT /agents/:id/attached-docs and PUT /skills/:id/attached-docs.
- *  `paths` is ordered — array index IS the attach order. */
-export const SetAttachedDocsBody = z.object({
-  paths: z.array(z.string()),
+/** Body of PUT /agents/:id/context and /skills/:id/context. Shape only. */
+export const SetContextAttachmentsInput = z.object({ paths: z.array(z.string()) });
+export type SetContextAttachmentsInput = z.infer<typeof SetContextAttachmentsInput>;
+
+/** GET/PUT /agents/:id/context: own list plus the paths inherited from enabled linked skills. */
+export const AgentContextAttachments = ContextAttachments.extend({
+  inherited: z.array(z.object({ path: z.string(), skill: z.string() })),
 });
-export type SetAttachedDocsBody = z.infer<typeof SetAttachedDocsBody>;
-
-/** Body for PUT /repos/:repoId/project-context/document (edit-in-place). */
-export const SaveDocumentBody = z.object({
-  path: z.string(),
-  text: z.string(),
-});
-export type SaveDocumentBody = z.infer<typeof SaveDocumentBody>;
+export type AgentContextAttachments = z.infer<typeof AgentContextAttachments>;

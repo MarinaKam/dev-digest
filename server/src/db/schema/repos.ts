@@ -15,6 +15,12 @@ export const repos = pgTable(
     defaultBranch: text('default_branch').notNull().default('main'),
     clonePath: text('clone_path'),
     lastPolledAt: timestamp('last_polled_at', { withTimezone: true }),
+    // Outcome of the latest PR-list sync from GitHub when it failed (spec 005):
+    // the classified code only, never the error text. NULL = the last sync worked.
+    syncProblem: text('sync_problem', {
+      enum: ['no_access', 'not_found', 'auth_failed', 'network', 'unknown'],
+    }),
+    syncProblemAt: timestamp('sync_problem_at', { withTimezone: true }),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: now(),
   },

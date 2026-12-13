@@ -39,14 +39,24 @@ export type ToolCall = z.infer<typeof ToolCall>;
 export const PromptAssembly = z.object({
   system: z.string(),
   skills: z.string().nullish(),
+  /** Tokens of the skills block, counted by the server's tokenizer; null when no skill. */
+  skills_tokens: z.number().int().nullish(),
+  /** Each included skill with the version sent in this run, in prompt order. */
+  skills_used: z.array(z.object({ name: z.string(), version: z.number().int() })).nullish(),
   memory: z.string().nullish(),
+  /** The exact `## Project context` section body sent in the prompt; null when none. */
   specs: z.string().nullish(),
-  /** Callers-of-changed-symbols digest (repo-intel); null when absent. */
+  /** Tokens of the project-context section, counted by the server's tokenizer; null when none. */
+  specs_tokens: z.number().int().nullish(),
+  /** Callers-of-changed-symbols digest (T1.3); null when absent. */
   callers: z.string().nullish(),
-  /** Repo skeleton / map (repo-intel); null when absent. */
+  /** Repo skeleton / map (T3); null when absent. Enables per-slot token
+      attribution in the run trace. */
   repo_map: z.string().nullish(),
   /** PR author's description/body (truncated); null when absent. */
   pr_description: z.string().nullish(),
+  /** The `## Intent` section sent to the reviewer (intent, scope, confidence); null when absent. */
+  intent: z.string().nullish(),
   user: z.string(),
 });
 export type PromptAssembly = z.infer<typeof PromptAssembly>;
@@ -61,7 +71,9 @@ export const RunStats = z.object({
   duration_ms: z.number().int(),
   tokens_in: z.number().int(),
   tokens_out: z.number().int(),
-  cost_usd: z.number().nullable(),
+  // Run cost in USD. null = no cost data, 0 = free model. Absent on traces
+  // stored before the field existed (read it as null).
+  cost_usd: z.number().nullish(),
   findings: z.number().int(),
   grounding: z.string(),
 });
@@ -82,11 +94,20 @@ export const RunTrace = z.object({
   tool_calls: z.array(ToolCall),
   raw_output: z.string(),
   memory_pulled: z.array(MemoryPulled),
+  /** Repo-relative paths of the project-context documents sent, in prompt order. */
   specs_read: z.array(z.string()),
+  /** Attached paths skipped as missing or unreadable; absent on old traces and when nothing was skipped. */
   specs_missing: z.array(z.string()).optional(),
   log: z.array(RunLogLine),
 });
 export type RunTrace = z.infer<typeof RunTrace>;
+
+/**
+ * State of one agent run (`agent_runs.status`): `running` from creation, then
+ * `done`, `failed` (also a run reaped on boot) or `cancelled`.
+ */
+export const RunStatus = z.enum(['running', 'done', 'failed', 'cancelled']);
+export type RunStatus = z.infer<typeof RunStatus>;
 
 /**
  * One row of a PR's run history (every agent_runs row, any status). Surfaced on
@@ -98,11 +119,13 @@ export const RunSummary = z.object({
   agent_name: z.string().nullable(),
   provider: z.string().nullable(),
   model: z.string().nullable(),
-  status: z.string().nullable(), // running | done | failed | cancelled
+  status: RunStatus.nullable(),
   error: z.string().nullable(),
   duration_ms: z.number().int().nullable(),
   tokens_in: z.number().int().nullable(),
   tokens_out: z.number().int().nullable(),
+  // Run cost in USD. null = no cost data (not done, unknown price, old run);
+  // 0 = free model.
   cost_usd: z.number().nullable(),
   findings_count: z.number().int().nullable(),
   grounding: z.string().nullable(),
@@ -112,8 +135,5 @@ export const RunSummary = z.object({
   // findings that trip the agent's gate. Null on failed/cancelled runs.
   score: z.number().int().nullable(),
   blockers: z.number().int().nullable(),
-  findings_critical: z.number().int().nullish(),
-  findings_warning: z.number().int().nullish(),
-  findings_suggestion: z.number().int().nullish(),
 });
 export type RunSummary = z.infer<typeof RunSummary>;

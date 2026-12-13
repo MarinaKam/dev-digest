@@ -1,17 +1,20 @@
-import type { FastifyPluginAsync } from "fastify";
-import settings from "./settings/routes.js";
-import repos from "./repos/routes.js";
-import pulls from "./pulls/routes.js";
-import polling from "./polling/routes.js";
-import workspace from "./workspace/routes.js";
-import agents from "./agents/routes.js";
-import reviews from "./reviews/routes.js";
-import repoIntel from "./repo-intel/routes.js";
-import skills from "./skills/routes.js";
-import conventions from "./conventions/routes.js";
-import intent from "./intent/routes.js";
-import blast from "./blast/routes.js";
-import projectContext from "./project-context/routes.js";
+import type { FastifyPluginAsync } from 'fastify';
+import settings from './settings/routes.js';
+import repos from './repos/routes.js';
+import pulls from './pulls/routes.js';
+import polling from './polling/routes.js';
+import workspace from './workspace/routes.js';
+import agents from './agents/routes.js';
+import skills from './skills/routes.js';
+import reviews from './reviews/routes.js';
+import repoIntel from './repo-intel/routes.js';
+import conventions from './conventions/routes.js';
+import intent from './intent/routes.js';
+import smartDiff from './smart-diff/routes.js';
+import blast from './blast/routes.js';
+import projectContext from './project-context/routes.js';
+import onboarding from './onboarding/routes.js';
+import brief from './brief/routes.js';
 
 /**
  * Module registry. Each feature module is a Fastify plugin in
@@ -23,7 +26,7 @@ import projectContext from "./project-context/routes.js";
  * bundler, and vitest — native dynamic import() of .ts files is not portable.)
  *
  * This is the starter set. Each later milestone adds its own module here
- * (skills, intent/smart-diff, blast, brief/context/onboarding, eval/ci/hooks,
+ * (brief/context/onboarding, eval/ci/hooks,
  * memory, plugins, …) without touching any other module or the shared schema.
  */
 export const modules: Record<string, FastifyPluginAsync> = {
@@ -33,11 +36,14 @@ export const modules: Record<string, FastifyPluginAsync> = {
   polling,
   workspace,
   agents,
+  skills,
   reviews,
   repoIntel,
-  skills,
   conventions,
   intent,
+  smartDiff,
   blast,
   projectContext,
+  onboarding,
+  brief,
 };

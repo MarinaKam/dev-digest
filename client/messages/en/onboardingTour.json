@@ -1,0 +1,104 @@
+{
+  "nav": {
+    "label": "Onboarding Tour"
+  },
+  "page": {
+    "title": "Onboarding Tour",
+    "loadError": "Couldn’t load the onboarding tour"
+  },
+  "empty": {
+    "unavailable": "This repository is not cloned and indexed yet",
+    "unavailableHint": "Add the repository and wait for its index, then come back to write the tour.",
+    "none": "No onboarding tour yet",
+    "noneHint": "The tour is written from the existing index and takes one model call of about 5,000 input tokens.",
+    "generate": "Generate onboarding tour"
+  },
+  "generating": {
+    "title": "Generating…",
+    "hint": "Writing the tour from the existing index. This page updates when it is ready."
+  },
+  "failed": {
+    "title": "The last generation failed",
+    "hint": "Try again with Regenerate."
+  },
+  "header": {
+    "title": "Onboarding for {repo}",
+    "subline": "Generated from index of {files} files · last refreshed {age}",
+    "modelAndCost": "{model} · {cost}",
+    "noModelCall": "no model call",
+    "regenerate": "Regenerate",
+    "regenerating": "Generating…",
+    "shareLink": "Share link"
+  },
+  "stale": {
+    "notice": "Index changed since this tour — Regenerate"
+  },
+  "toc": {
+    "label": "On this page"
+  },
+  "sections": {
+    "architecture_overview": "Architecture overview",
+    "critical_paths": "Critical paths",
+    "how_to_run": "How to run locally",
+    "guided_reading": "Guided reading path",
+    "first_tasks": "First tasks"
+  },
+  "facts": {
+    "languages": "Languages",
+    "manifests": "Manifests",
+    "dependencies": "Dependencies",
+    "folders": "Folders"
+  },
+  "missing": {
+    "facts": "No stack or folder facts were found in the index",
+    "criticalPaths": "No ranked files were found in the index",
+    "runSteps": "No run scripts were found in the repository manifests",
+    "readingPath": "No ranked files were found in the index",
+    "tasks": "No first tasks were suggested",
+    "routes": "No routes were detected in the repository"
+  },
+  "hotness": {
+    "note": "Order comes from the import graph only (no change history)."
+  },
+  "skeleton": {
+    "title": "Facts only",
+    "regenerate": "Regenerate",
+    "tasksUnavailable": "Not available without the model",
+    "reason": {
+      "index_not_full": "The index is incomplete: the narrative was not generated",
+      "no_rank": "The index has no ranked files: the narrative was not generated",
+      "llm_failed": "The model call failed: showing the facts only",
+      "llm_timeout": "The model call timed out: showing the facts only",
+      "llm_invalid_output": "The model returned an answer that could not be used: showing the facts only",
+      "llm_unavailable": "The model is not available: showing the facts only"
+    }
+  },
+  "partial": {
+    "notice": "Built from a partial index: {reason}",
+    "reason": {
+      "soft_budget": "the indexer stopped at its time budget",
+      "graph_failed": "the import graph could not be built",
+      "parse_errors": "some files could not be parsed",
+      "no_files": "no files were indexed"
+    }
+  },
+  "actions": {
+    "open": "Open",
+    "openFile": "Open {path} on GitHub",
+    "copy": "Copy",
+    "copyCommand": "Copy command {command}",
+    "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "expand": "Expand section",
+    "collapse": "Collapse section"
+  },
+  "percentile": "top {percentile}%",
+  "complexity": {
+    "Low": "Low",
+    "Medium": "Medium",
+    "High": "High"
+  },
+  "diagram": {
+    "label": "Architecture diagram"
+  }
+}

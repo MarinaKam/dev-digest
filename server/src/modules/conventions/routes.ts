@@ -1,105 +1,57 @@
-import type { FastifyInstance } from "fastify";
-import type { ZodTypeProvider } from "fastify-type-provider-zod";
-import { z } from "zod";
-import { getContext } from "../_shared/context.js";
-import { NotFoundError, ValidationError } from "../../platform/errors.js";
-import { ConventionsService } from "./service.js";
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import {
+  CreateSkillFromConventions,
+  ExtractConventionsRequest,
+  UpdateConvention,
+} from '@devdigest/shared';
+import { getContext } from '../_shared/context.js';
+import { IdParams } from '../_shared/schemas.js';
+import { ConventionsService } from './service.js';
 
-const RepoParams = z.object({ repoId: z.string().uuid() });
-const ConventionParams = z.object({
-  repoId: z.string().uuid(),
-  id: z.string().uuid(),
-});
+const ConventionParams = IdParams.extend({ conventionId: z.string().uuid() });
 
-const PatchBody = z.object({
-  accepted: z.boolean().optional(),
-  rule: z.string().min(1).optional(),
-});
-
-const CreateSkillBody = z.object({
-  name: z.string().min(1),
-  description: z.string().default(""),
-});
-
+/**
+ * Conventions module (spec 004). `:id` is the repo.
+ *   GET   /repos/:id/conventions                    → candidates + last run
+ *   POST  /repos/:id/conventions/extract            → one run (one model call)
+ *   PATCH /repos/:id/conventions/:conventionId      → edit the rule, accept or reject
+ *   POST  /repos/:id/conventions/skill              → save accepted ones as a skill
+ */
 export default async function conventionsRoutes(appBase: FastifyInstance) {
   const app = appBase.withTypeProvider<ZodTypeProvider>();
+  const service = new ConventionsService(app.container);
 
-  /** POST /repos/:repoId/conventions/extract — запустити екстракцію */
+  app.get('/repos/:id/conventions', { schema: { params: IdParams } }, async (req) => {
+    const { workspaceId } = await getContext(app.container, req);
+    return service.list(workspaceId, req.params.id);
+  });
+
   app.post(
-    "/repos/:repoId/conventions/extract",
-    { schema: { params: RepoParams } },
-    async (req, reply) => {
-      const { workspaceId } = await getContext(app.container, req);
-      const service = new ConventionsService(app.container);
-      const candidates = await service.extract(workspaceId, req.params.repoId);
-      reply.status(201);
-      return candidates;
-    },
-  );
-
-  /** GET /repos/:repoId/conventions — список конвенцій */
-  app.get(
-    "/repos/:repoId/conventions",
-    { schema: { params: RepoParams } },
+    '/repos/:id/conventions/extract',
+    { schema: { params: IdParams, body: ExtractConventionsRequest.optional() } },
     async (req) => {
       const { workspaceId } = await getContext(app.container, req);
-      const service = new ConventionsService(app.container);
-      return service.list(workspaceId, req.params.repoId);
+      return service.extract(workspaceId, req.params.id, req.body?.sampling, req.log);
     },
   );
 
-  /**
-   * PATCH /repos/:repoId/conventions/:id
-   * { accepted: true }  → прийняти
-   * { accepted: false } → відхилити (видалити)
-   * { rule: "..." }     → оновити текст правила (inline edit)
-   */
   app.patch(
-    "/repos/:repoId/conventions/:id",
-    { schema: { params: ConventionParams, body: PatchBody } },
+    '/repos/:id/conventions/:conventionId',
+    { schema: { params: ConventionParams, body: UpdateConvention } },
     async (req) => {
       const { workspaceId } = await getContext(app.container, req);
-      const service = new ConventionsService(app.container);
-      const { id } = req.params;
-      const { accepted, rule } = req.body;
-
-      if (rule !== undefined) {
-        const result = await service.updateRule(workspaceId, id, rule);
-        if (!result) throw new NotFoundError("Convention not found");
-        return result;
-      }
-
-      if (accepted === true) {
-        const result = await service.accept(workspaceId, id);
-        if (!result) throw new NotFoundError("Convention not found");
-        return result;
-      }
-
-      if (accepted === false) {
-        const ok = await service.reject(workspaceId, id);
-        if (!ok) throw new NotFoundError("Convention not found");
-        return { ok: true };
-      }
-
-      throw new ValidationError("Nothing to update: provide accepted or rule");
+      return service.update(workspaceId, req.params.id, req.params.conventionId, req.body);
     },
   );
 
-  /** POST /repos/:repoId/conventions/skill — створити скіл з accepted */
   app.post(
-    "/repos/:repoId/conventions/skill",
-    { schema: { params: RepoParams, body: CreateSkillBody } },
-    async (req, reply) => {
+    '/repos/:id/conventions/skill',
+    { schema: { params: IdParams, body: CreateSkillFromConventions } },
+    async (req) => {
       const { workspaceId } = await getContext(app.container, req);
-      const service = new ConventionsService(app.container);
-      const skill = await service.createSkillFromAccepted(
-        workspaceId,
-        req.params.repoId,
-        req.body.name,
-        req.body.description,
-      );
-      reply.status(201);
-      return skill;
+      return service.createSkill(workspaceId, req.params.id, req.body);
     },
   );
 }

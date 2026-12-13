@@ -1,27 +1,4 @@
 {
-  "blastRadius": {
-    "title": "Blast Radius",
-    "symbols": "{count} symbols",
-    "callers": "{count} callers",
-    "endpoints": "{count} endpoints",
-    "crons": "{count} crons",
-    "tree": "Tree",
-    "graph": "Graph",
-    "degraded": "Degraded",
-    "emptyTitle": "No blast radius data",
-    "emptyBody": "Run at least one review agent to compute impact.",
-    "priorPrs": "Prior PRs touching these files",
-    "callerAt": "line {line}",
-    "loadingTitle": "Computing blast radius…",
-    "callersCount": "{count} callers",
-    "changedSymbol": "Changed symbol",
-    "caller": "Caller",
-    "endpoint": "Endpoint",
-    "openGraph": "Graph",
-    "graphTitle": "Blast Radius Graph",
-    "closeGraph": "Close graph",
-    "error": "Failed to load blast radius"
-  },
   "finding": {
     "accepted": "accepted",
     "dismissed": "dismissed",
@@ -51,11 +28,11 @@
   },
   "panel": {
     "hideLowConfidence": "Hide low confidence",
+    "severityFilterLabel": "Filter findings by severity",
+    "severityCount": "{count} {level}",
+    "severityTally": "{count} {level}",
     "noMatchTitle": "No findings match",
-    "noMatchBody": "Adjust the filters above, or run a review to generate findings.",
-    "severityCRITICAL": "Critical",
-    "severityWARNING": "Warning",
-    "severitySUGGESTION": "Suggestion"
+    "noMatchBody": "Adjust the filters above, or run a review to generate findings."
   },
   "runReview": {
     "runAll": "Run all enabled agents",
@@ -63,7 +40,9 @@
     "running": "Running…",
     "runReview": "Run Review",
     "mergedWarning": "Already merged — review is informational",
-    "mergedTooltip": "This PR is already merged; running a review won’t affect the merged code."
+    "mergedTooltip": "This PR is already merged; running a review won’t affect the merged code.",
+    "noAgents": "No agents yet — create one",
+    "disabledHint": "{model} · disabled"
   },
   "runStatus": {
     "elapsed": "Running · {count} agent(s)",
@@ -77,9 +56,31 @@
     "blockers": " · {count} blockers"
   },
   "smartDiff": {
-    "coreLabel": "Core",
+    "title": "Reviewer-ordered diff",
+    "coreLabel": "Core logic",
+    "testsLabel": "Tests",
     "wiringLabel": "Wiring",
+    "docsLabel": "Docs",
     "boilerplateLabel": "Boilerplate",
+    "coreDesc": "The substance of the change — review closely",
+    "testsDesc": "Test files and fixtures",
+    "wiringDesc": "Hooks the core into the app",
+    "docsDesc": "Documentation and licensing",
+    "boilerplateDesc": "Generated / mechanical — skim",
+    "smartOrder": "Smart order",
+    "originalOrder": "Original order",
+    "orderLabel": "File order",
+    "summary": "{count} files",
+    "noReviewYet": "Review hasn't been run yet — run agents to see findings here.",
+    "blocker": "blocker",
+    "warning": "warning",
+    "suggestion": "suggestion",
+    "lineFindings": "Findings on line {line}",
+    "unanchoredTitle": "Findings outside the diff",
+    "fileHasFindings": "Has findings",
+    "groupFindingFiles": "{count} files with findings",
+    "loadError": "Could not load the Smart Diff",
+    "retry": "Retry",
     "largeTitle": "This PR is large ({lines} changed lines)",
     "largeBody": "Consider splitting it into smaller, focused PRs for easier review:",
     "filesCount": "{count} files",
@@ -97,7 +98,9 @@
       "merged": "Merged",
       "needs_review": "Needs review",
       "reviewed": "Reviewed",
-      "stale": "Stale"
+      "stale": "Stale",
+      "reviewing": "{count, plural, one {Reviewing…} other {Reviewing · # agents}}",
+      "outdated": "From the previous review — a new one is running"
     },
     "filter": {
       "all": "All",
@@ -129,20 +132,102 @@
     "emptyAllBody": "No open PRs found for this repo yet. Refresh to sync from GitHub.",
     "emptyStatusBody": "No PRs with status “{status}”."
   },
+  "popover": {
+    "loading": "Loading findings…",
+    "empty": "No findings to show",
+    "findingsInPr": "{count, plural, one {# finding} other {# findings}}"
+  },
   "timeline": {
     "goToReview": "Jump to this run’s findings below",
+    "findingsInRun": "{count, plural, one {# finding in this run} other {# findings in this run}}",
     "openTrace": "Open run trace & logs",
-    "deleteRun": "Delete run"
-  },
-  "overview": {
-    "descriptionLabel": "Description"
+    "deleteRun": "Delete run",
+    "agentFallback": "Agent",
+    "deleteRunConfirm": "Delete this run from history? (its logs are removed too)"
   },
   "intent": {
-    "sectionLabel": "Intent",
+    "title": "Intent",
+    "inScope": "In scope",
+    "outOfScope": "Out of scope",
+    "none": "None listed",
+    "scope": "Scope · {inCount} in · {outCount} out",
     "recompute": "Recompute",
-    "recomputeAriaLabel": "Recompute PR intent",
-    "inScopeLabel": "In scope",
-    "outOfScopeLabel": "Out of scope",
-    "error": "Could not load intent. Click Recompute to try again."
+    "lowConfidence": "Low confidence",
+    "lowConfidenceHint": "Little context was available (no linked issue or readable spec), so this intent is mostly inferred from the PR text.",
+    "sources": "Sources",
+    "sourceUnavailable": "This source could not be read",
+    "error": "Couldn't load the intent",
+    "retry": "Retry",
+    "empty": "No intent could be derived for this PR"
+  },
+  "detail": {
+    "loadErrorTitle": "Couldn't load this pull request",
+    "loadErrorBody": "PR #{number} could not be loaded.",
+    "viewOnGitHub": "View on GitHub",
+    "closedBanner": "This PR is already {status} — running a review is informational and won't affect the merged code.",
+    "tabs": {
+      "overview": "Overview",
+      "findings": "Agent runs",
+      "diff": "Files changed"
+    },
+    "description": "Description",
+    "filesChanged": "Files changed · {count} files",
+    "showComments": "Show comments ({count})",
+    "hideComments": "Hide comments ({count})",
+    "commentError": "Couldn't post the comment to GitHub."
+  },
+  "findingsTab": {
+    "liveReview": "Live review",
+    "cancel": "Cancel",
+    "openRunTrace": "Open run trace",
+    "inProgress": "Review in progress…",
+    "inProgressHint": "the agent is analyzing the diff — this can take a while on large PRs.",
+    "lethalTrifecta": "Lethal Trifecta detected",
+    "lethalTrifectaCount": "{count} finding(s)",
+    "timeline": "Timeline",
+    "timelineNote": "runs & commits · newest first",
+    "reviewRuns": "Review runs",
+    "reviewRunsNote": "grouped by run · newest first",
+    "emptyTitle": "No findings yet",
+    "emptyBody": "Run a review to generate findings. Use Run Review ▾ above (run all enabled agents or a specific one)."
+  },
+  "accordion": {
+    "findings": "{count, plural, one {# finding} other {# findings}}",
+    "blockers": " · {count, plural, one {# blocker} other {# blockers}}",
+    "deleteTitle": "Delete this review run",
+    "deleteConfirm": "Delete this \"{agent}\" review run and its findings?"
+  },
+  "access": {
+    "whyLabel": "Why",
+    "fixLabel": "What to do",
+    "retry": "Retry",
+    "retrying": "Retrying…",
+    "openSettings": "Open Settings",
+    "hiddenNote": "Pull requests will show again once GitHub access works.",
+    "noAccess": {
+      "title": "DevDigest can’t read {repo} on GitHub",
+      "why": "The GitHub token in Settings has no access to this private repository.",
+      "fix": "Give the fine-grained token access to this repository with Contents: Read and Pull requests: Read and write, then retry."
+    },
+    "notFound": {
+      "title": "GitHub can’t find {repo}",
+      "why": "The repository was renamed or deleted, or it is private and the GitHub token in Settings can’t see it.",
+      "fix": "Give the fine-grained token access to this repository with Contents: Read and Pull requests: Read and write, then retry."
+    },
+    "authFailed": {
+      "title": "GitHub rejected the token",
+      "why": "The GitHub token in Settings is missing, invalid or expired.",
+      "fix": "Create a new fine-grained token with Contents: Read and Pull requests: Read and write, save it in Settings, then retry."
+    },
+    "network": {
+      "title": "DevDigest can’t reach GitHub",
+      "why": "The network or GitHub is unavailable right now.",
+      "fix": "Retry in a moment."
+    },
+    "unknown": {
+      "title": "DevDigest couldn’t sync {repo}",
+      "why": "GitHub returned an error DevDigest doesn’t recognise. The server log has the details.",
+      "fix": "Retry in a moment."
+    }
   }
 }

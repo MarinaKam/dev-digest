@@ -1,148 +1,116 @@
-/**
- * HTTP client — the ONLY place that calls fetch against the DevDigest API.
- *
- * All response types are imported from @devdigest/shared — no shapes are
- * redefined here. Endpoints return bare shapes (no { data: ... } envelope).
- *
- * Throws ApiError on non-2xx responses.
- */
-
 import type {
   Agent,
-  Repo,
+  BlastRadius,
+  ConventionList,
   PrMeta,
+  Repo,
+  ReviewRecord,
   ReviewRunResponse,
   RunSummary,
-  ReviewRecord,
-  RunTrace,
-  ConventionCandidate,
-  BlastRadiusResult,
 } from '@devdigest/shared';
 import { config } from '../config.js';
+import type { DevDigestApi } from '../core/ports.js';
 
-/** Typed HTTP error with status code and request URL for forward-leading messages. */
+/** fetch rejected or timed out: the API is not reachable at `url`. */
+export class ApiUnreachableError extends Error {
+  constructor(readonly url: string) {
+    super(`DevDigest API unreachable at ${url}`);
+    this.name = 'ApiUnreachableError';
+  }
+}
+
+/** The API answered with a non-2xx status. `code`/`message` come from its error envelope. */
 export class ApiError extends Error {
   constructor(
-    public readonly status: number,
-    public readonly url: string,
+    readonly status: number,
+    readonly url: string,
+    readonly code: string,
     message: string,
   ) {
-    super(message);
+    super(`DevDigest API error ${status} ${code}: ${message}`);
     this.name = 'ApiError';
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = `${config.apiUrl}${path}`;
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      ...init,
-    });
-  } catch (cause) {
-    // Network-level failure (DNS, ECONNREFUSED, etc.)
-    throw new ApiError(0, url, `Network error reaching ${url}: ${String(cause)}`);
-  }
+function readEnvelope(body: unknown): { code: string; message: string } | undefined {
+  if (typeof body !== 'object' || body === null) return undefined;
+  const error = (body as { error?: unknown }).error;
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (typeof code !== 'string' || typeof message !== 'string') return undefined;
+  return { code, message };
+}
 
-  if (!res.ok) {
-    let detail = '';
+/** The only place that talks HTTP. Read-only calls plus exactly one write (start a review). */
+export class HttpDevDigestApi implements DevDigestApi {
+  constructor(private readonly baseUrl: string = config.apiUrl) {}
+
+  private async send<T>(path: string, init: RequestInit): Promise<T> {
+    const url = `${this.baseUrl}${path}`;
+    let res: Response;
     try {
-      detail = await res.text();
+      res = await fetch(url, { ...init, signal: AbortSignal.timeout(config.requestTimeoutMs) });
     } catch {
-      // ignore body-read failure
+      throw new ApiUnreachableError(this.baseUrl);
     }
-    throw new ApiError(res.status, url, `HTTP ${res.status} from ${url}: ${detail}`);
+
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      body = undefined;
+    }
+
+    if (!res.ok) {
+      const envelope = readEnvelope(body);
+      throw new ApiError(
+        res.status,
+        url,
+        envelope?.code ?? 'unknown',
+        envelope?.message ?? res.statusText,
+      );
+    }
+    return body as T;
   }
 
-  return res.json() as Promise<T>;
-}
+  private get<T>(path: string): Promise<T> {
+    return this.send<T>(path, { method: 'GET', headers: { accept: 'application/json' } });
+  }
 
-// ---------------------------------------------------------------------------
-// Public API surface — mirrors the DevDigest API endpoints used by MCP tools
-// ---------------------------------------------------------------------------
+  listAgents(): Promise<Agent[]> {
+    return this.get<Agent[]>('/agents');
+  }
 
-/** GET /agents → Agent[] */
-export async function listAgents(): Promise<Agent[]> {
-  return request<Agent[]>('/agents');
-}
+  listRepos(): Promise<Repo[]> {
+    return this.get<Repo[]>('/repos');
+  }
 
-/** GET /repos → Repo[] */
-export async function listRepos(): Promise<Repo[]> {
-  return request<Repo[]>('/repos');
-}
+  listPulls(repoId: string): Promise<PrMeta[]> {
+    return this.get<PrMeta[]>(`/repos/${encodeURIComponent(repoId)}/pulls`);
+  }
 
-/** GET /repos/:repoId/pulls → PrMeta[] */
-export async function listPulls(repoId: string): Promise<PrMeta[]> {
-  return request<PrMeta[]>(`/repos/${encodeURIComponent(repoId)}/pulls`);
-}
+  /** The only write call. Never retried: it is not idempotent and the route allows 10 per minute. */
+  triggerReview(pullId: string, agentId: string): Promise<ReviewRunResponse> {
+    return this.send<ReviewRunResponse>(`/pulls/${encodeURIComponent(pullId)}/review`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ agentId }),
+    });
+  }
 
-/**
- * POST /pulls/:pullId/review { agentId } → ReviewRunResponse
- * Body: { agentId: string }
- * Returns: { pr_id, runs: [{ run_id, agent_id, agent_name }], reviews: [] }
- * Background fire-and-forget. Rate-limited 10/min.
- */
-export async function triggerReview(
-  pullId: string,
-  agentId: string,
-): Promise<ReviewRunResponse> {
-  return request<ReviewRunResponse>(`/pulls/${encodeURIComponent(pullId)}/review`, {
-    method: 'POST',
-    body: JSON.stringify({ agentId }),
-  });
-}
+  listRuns(pullId: string): Promise<RunSummary[]> {
+    return this.get<RunSummary[]>(`/pulls/${encodeURIComponent(pullId)}/runs`);
+  }
 
-/** GET /pulls/:pullId/runs → RunSummary[] */
-export async function listRuns(pullId: string): Promise<RunSummary[]> {
-  return request<RunSummary[]>(`/pulls/${encodeURIComponent(pullId)}/runs`);
-}
+  listReviews(pullId: string): Promise<ReviewRecord[]> {
+    return this.get<ReviewRecord[]>(`/pulls/${encodeURIComponent(pullId)}/reviews`);
+  }
 
-/** GET /pulls/:pullId/reviews → ReviewRecord[] */
-export async function listReviews(pullId: string): Promise<ReviewRecord[]> {
-  return request<ReviewRecord[]>(`/pulls/${encodeURIComponent(pullId)}/reviews`);
-}
+  listConventions(repoId: string): Promise<ConventionList> {
+    return this.get<ConventionList>(`/repos/${encodeURIComponent(repoId)}/conventions`);
+  }
 
-/** GET /runs/:runId/trace → RunTrace */
-export async function getTrace(runId: string): Promise<RunTrace> {
-  return request<RunTrace>(`/runs/${encodeURIComponent(runId)}/trace`);
-}
-
-/** GET /repos/:repoId/conventions → ConventionCandidate[] */
-export async function listConventions(repoId: string): Promise<ConventionCandidate[]> {
-  return request<ConventionCandidate[]>(
-    `/repos/${encodeURIComponent(repoId)}/conventions`,
-  );
-}
-
-/** GET /pulls/:pullId/blast → BlastRadiusResult */
-export async function getBlastRadius(pullId: string): Promise<BlastRadiusResult> {
-  return request<BlastRadiusResult>(`/pulls/${encodeURIComponent(pullId)}/blast`);
-}
-
-/** Bundled client object for dependency injection into tools and core modules. */
-export type DevDigestClient = {
-  listAgents: typeof listAgents;
-  listRepos: typeof listRepos;
-  listPulls: typeof listPulls;
-  triggerReview: typeof triggerReview;
-  listRuns: typeof listRuns;
-  listReviews: typeof listReviews;
-  getTrace: typeof getTrace;
-  listConventions: typeof listConventions;
-  getBlastRadius: typeof getBlastRadius;
-};
-
-export function createClient(): DevDigestClient {
-  return {
-    listAgents,
-    listRepos,
-    listPulls,
-    triggerReview,
-    listRuns,
-    listReviews,
-    getTrace,
-    listConventions,
-    getBlastRadius,
-  };
+  getBlastRadius(pullId: string): Promise<BlastRadius> {
+    return this.get<BlastRadius>(`/pulls/${encodeURIComponent(pullId)}/blast`);
+  }
 }

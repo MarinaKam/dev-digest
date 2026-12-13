@@ -48,6 +48,9 @@ export interface CompletionResult {
   costUsd: number | null;
 }
 
+/** How much an OpenRouter reasoning model may think before it answers. */
+export type ReasoningEffort = 'max' | 'xhigh' | 'high' | 'medium' | 'low' | 'minimal' | 'none';
+
 /**
  * Structured-output request. `schema` is a Zod schema; `schemaName` names the
  * tool / json_schema. `maxRetries` controls reprompt-on-error.
@@ -61,12 +64,40 @@ export interface StructuredRequest<T> {
   maxTokens?: number;
   timeoutMs?: number;
   maxRetries?: number;
+  /** Extra transport attempts after the first; unset = the provider's default; 0 = exactly one request. */
+  transportRetries?: number;
   /**
    * OpenRouter session id — groups related generations (e.g. all map-reduce
    * chunks of one review) into a session in the OpenRouter dashboard. Sent as
    * the `session_id` body field; ignored by providers that don't support it.
    */
   sessionId?: string;
+  /**
+   * Reasoning control of a reasoning model, sent as the `reasoning` body field.
+   * OpenRouter only (`effort: 'none'` turns reasoning off); other providers
+   * ignore it. Unset = the model's own default.
+   */
+  reasoning?: { effort: ReasoningEffort };
+  /**
+   * The caller's overall budget: once it fires, the provider stops this call
+   * (including the attempt in flight) and makes no further attempt.
+   */
+  signal?: AbortSignal;
+  /** Called after each transport attempt, for the run log. */
+  onAttempt?: (attempt: LlmAttempt) => void;
+}
+
+/** How one transport attempt of a model call ended (for the run log/trace). */
+export interface LlmAttempt {
+  /** 1-based attempt number. */
+  attempt: number;
+  maxAttempts: number;
+  durationMs: number;
+  outcome: 'answered' | 'stalled' | 'network' | 'budget' | 'error';
+  /** Short reason, e.g. "stalled after 180 s", "ECONNRESET after 40 s". */
+  detail: string;
+  /** Whether another attempt follows this one. */
+  willRetry: boolean;
 }
 
 export interface StructuredResult<T> {
@@ -75,8 +106,36 @@ export interface StructuredResult<T> {
   tokensIn: number;
   tokensOut: number;
   costUsd: number | null;
+  /** Reasoning tokens billed as output; null when the provider never reports them. */
+  reasoningTokens?: number | null;
   raw: string;
   attempts: number;
+}
+
+/**
+ * A provider answered (HTTP 200) but the structured output never validated
+ * after its reprompts. The attempts were paid for, so the usage travels with
+ * the error. `statusCode` keeps the 502 the API returned before this class.
+ */
+export class StructuredOutputError extends Error {
+  readonly code = 'structured_output_invalid';
+  readonly statusCode = 502;
+  readonly tokensIn: number;
+  readonly tokensOut: number;
+  readonly costUsd: number | null;
+  readonly attempts: number;
+
+  constructor(
+    message: string,
+    usage: { tokensIn: number; tokensOut: number; costUsd: number | null; attempts: number },
+  ) {
+    super(message);
+    this.name = 'StructuredOutputError';
+    this.tokensIn = usage.tokensIn;
+    this.tokensOut = usage.tokensOut;
+    this.costUsd = usage.costUsd;
+    this.attempts = usage.attempts;
+  }
 }
 
 export interface LLMProvider {
@@ -251,17 +310,6 @@ export interface CodeIndex {
   grep(repo: RepoRef, pattern: string): Promise<CodeMatch[]>;
   symbols(repo: RepoRef): Promise<CodeSymbol[]>;
   references(repo: RepoRef, symbol: string): Promise<CodeReference[]>;
-}
-
-// ---------- WebFetch (outbound HTTP, SSRF-guarded) ----------
-export interface WebFetchClient {
-  /**
-   * Fetch the content of a remote URL and return it as text.
-   * Implementations MUST enforce: HTTPS-only, no private/loopback/link-local
-   * hosts, a request timeout, a response body size cap, and text/* Content-Type.
-   * Throws a ValidationError on any SSRF-guard violation or HTTP error.
-   */
-  fetch(url: string): Promise<string>;
 }
 
 // ---------- Auth (pluggable; MVP = LocalNoAuthProvider) ----------

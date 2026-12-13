@@ -1,224 +1,80 @@
-/* SkillCard — single row in the skills list. Shows name, type badge,
-   description, enabled toggle, and stats line. */
 "use client";
 
-import React from "react";
 import { useTranslations } from "next-intl";
-import { Icon, Badge, Toggle, Button, Modal } from "@devdigest/ui";
+import { Icon, Toggle } from "@devdigest/ui";
 import type { Skill } from "@devdigest/shared";
-import { useUpdateSkill, useDeleteSkill } from "@/lib/hooks/skills";
-import { resolveSkillThreat } from "@/lib/skill-threat";
+import { SkillTypeBadge } from "@/components/skill-type";
+import { useUpdateSkill } from "@/lib/hooks/skills";
+import { typeColor } from "../helpers";
+import { useConfirmDeleteSkill } from "./hooks/useConfirmDeleteSkill";
+import { s } from "./styles";
 
-const TYPE_COLOR: Record<string, string> = {
-  rubric: "var(--accent)",
-  convention: "var(--ok)",
-  security: "var(--crit)",
-  custom: "var(--warn)",
-};
-
-export function SkillCard({
-  skill,
-  active,
-  onClick,
-  onDeleted,
-}: {
+interface SkillCardProps {
   skill: Skill;
   active?: boolean;
-  onClick?: () => void;
-  onDeleted?: () => void;
-}) {
+  onSelect: (id: string) => void;
+  /** Called after the skill was deleted from its card. */
+  onDeleted: (id: string) => void;
+}
+
+/** One skill in the list: type icon, name, enabled toggle, delete, description, type, source, version, agents. */
+export function SkillCard({ skill, active, onSelect, onDeleted }: SkillCardProps) {
   const t = useTranslations("skills");
   const update = useUpdateSkill();
-  const del = useDeleteSkill();
-  const [confirming, setConfirming] = React.useState(false);
-
-  const color = TYPE_COLOR[skill.type] ?? "var(--text-muted)";
-  const { isDangerous, isSuspicious, isScanning, isBlocked, badge } =
-    resolveSkillThreat(skill);
-
-  const borderColor = isDangerous
-    ? "var(--crit)"
-    : isSuspicious
-      ? "var(--warn)"
-      : active
-        ? "var(--accent)"
-        : "var(--border)";
-
-  const bgColor = isDangerous
-    ? "color-mix(in srgb, var(--crit) 6%, var(--bg-surface))"
-    : isSuspicious
-      ? "color-mix(in srgb, var(--warn) 6%, var(--bg-surface))"
-      : active
-        ? "var(--accent-bg)"
-        : "var(--bg-surface)";
+  const { confirmDelete, pending } = useConfirmDeleteSkill(skill, onDeleted);
+  const deleteLabel = t("card.deleteLabel", { name: skill.name });
 
   return (
-    <div
-      onClick={onClick}
-      style={{
-        padding: "12px 14px",
-        borderRadius: 8,
-        border: `1px solid ${borderColor}`,
-        background: bgColor,
-        cursor: "pointer",
-        display: "flex",
-        flexDirection: "column",
-        gap: 6,
-        opacity: skill.enabled ? 1 : 0.65,
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span
-          style={{
-            fontWeight: 600,
-            fontSize: 13,
-            flex: 1,
-            minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {skill.name}
-        </span>
-        {badge ? (
-          <span
-            title={badge.title}
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              color: badge.color,
-              background: badge.bg,
-              border: `1px solid ${badge.border}`,
-              padding: "2px 6px",
-              borderRadius: 4,
-              flexShrink: 0,
-              whiteSpace: "nowrap",
-              maxWidth: 120,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {badge.text}
+    <div style={s.card(!!active, skill.enabled)}>
+      {/* The toggle sits beside this button, not inside it: a click on the
+          toggle can never select the card. */}
+      <button
+        type="button"
+        aria-label={skill.name}
+        aria-current={active ? "true" : undefined}
+        onClick={() => onSelect(skill.id)}
+        style={s.selectButton}
+      />
+      <div style={s.content}>
+        <div style={s.headerRow}>
+          <div style={s.iconBox(typeColor(skill.type))}>
+            <Icon.Sparkles size={15} />
+          </div>
+          <span className="mono" style={s.name}>
+            {skill.name}
           </span>
-        ) : (
-          <Badge color={color}>{t(`listItem.type.${skill.type}`)}</Badge>
-        )}
-        <div
-          onClick={(e) => e.stopPropagation()}
-          title={
-            isBlocked ? "Blocked: vet this skill before enabling" : undefined
-          }
-          style={{
-            cursor: isBlocked ? "not-allowed" : undefined,
-            flexShrink: 0,
-          }}
-        >
-          <Toggle
-            on={skill.enabled}
-            size={13}
-            onChange={(enabled) => {
-              if (!isBlocked)
-                update.mutate({ id: skill.id, patch: { enabled } });
-            }}
-          />
+          {/* The UI kit's Toggle takes no aria-label: the label names the switch. */}
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: Toggle renders a role="switch" button, a labelable element */}
+          <label style={s.toggle}>
+            <span style={s.visuallyHidden}>{t("card.enabledLabel", { name: skill.name })}</span>
+            <Toggle
+              on={skill.enabled}
+              onChange={(enabled) => update.mutate({ id: skill.id, patch: { enabled } })}
+              size={14}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={confirmDelete}
+            disabled={pending}
+            title={deleteLabel}
+            aria-label={deleteLabel}
+            style={s.deleteButton(pending)}
+          >
+            <Icon.Trash size={14} />
+          </button>
         </div>
-        <button
-          onClick={(e) => { e.stopPropagation(); setConfirming(true); }}
-          disabled={del.isPending}
-          title="Delete skill"
-          aria-label="Delete skill"
-          style={{
-            background: "none",
-            border: "none",
-            cursor: del.isPending ? "not-allowed" : "pointer",
-            color: "var(--text-muted)",
-            padding: 4,
-            display: "inline-flex",
-          }}
-        >
-          <Icon.Trash
-            size={14}
-            style={del.isPending ? { animation: "ddspin 1s linear infinite" } : undefined}
-          />
-        </button>
-      </div>
-
-      {confirming && (
-        // Stop click from bubbling to SkillCard's onClick (which would navigate to the skill)
-        <div onClick={(e) => e.stopPropagation()}>
-        <Modal
-          width={380}
-          title="Delete skill"
-          subtitle={`"${skill.name}" will be permanently removed. This cannot be undone.`}
-          onClose={() => setConfirming(false)}
-          footer={
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <Button kind="ghost" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
-              <Button
-                kind="danger"
-                size="sm"
-                onClick={() => {
-                  setConfirming(false);
-                  del.mutate(skill.id, { onSuccess: () => onDeleted?.() });
-                }}
-              >
-                Delete
-              </Button>
-            </div>
-          }
-        />
+        <div style={s.description}>{skill.description}</div>
+        <div style={s.metaRow}>
+          <SkillTypeBadge type={skill.type} label={t(`card.type.${skill.type}`)} />
+          <span style={s.metaText}>{t(`card.source.${skill.source}`)}</span>
+          <span className="mono" style={s.metaText}>
+            {t("card.version", { version: skill.version })}
+          </span>
+          <span className="tnum" style={s.metaText}>
+            {t("card.agents", { count: skill.used_by.length })}
+          </span>
         </div>
-      )}
-      {skill.description && (
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--text-secondary)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {skill.description}
-        </div>
-      )}
-      <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-        {t(`listItem.source.${skill.source}`)} · v{skill.version}
-        {!skill.enabled && !isBlocked && (
-          <>
-            {" "}
-            ·{" "}
-            <span style={{ color: "var(--warn)" }}>
-              {t("preview.disabled")}
-            </span>
-          </>
-        )}
-        {isBlocked && (
-          <>
-            {" "}
-            ·{" "}
-            <span
-              style={{
-                color: isDangerous ? "var(--crit)" : "var(--warn)",
-                fontWeight: 600,
-              }}
-            >
-              {isDangerous
-                ? "blocked — injection detected"
-                : "disabled — suspicious content"}
-            </span>
-          </>
-        )}
-        {isScanning && (
-          <>
-            {" "}
-            ·{" "}
-            <span style={{ color: "var(--text-muted)" }}>
-              pending security scan
-            </span>
-          </>
-        )}
       </div>
     </div>
   );

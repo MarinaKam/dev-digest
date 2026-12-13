@@ -1,147 +1,118 @@
-# DevDigest MCP Server
+# @devdigest/mcp-server
 
-A local stdio MCP server that exposes 5 code-review tools to Claude Code.
-The server is a thin HTTP client over the DevDigest API at `http://localhost:3001` — it holds no business logic of its own.
-
-## Architecture
+A local **stdio MCP server** that lets Claude Code and the MCP Inspector use DevDigest through five tools.
+It is a thin, deterministic wrapper over the DevDigest API on `http://localhost:3001`: no LLM inside, no
+business logic copied. Agent selection, the review run, grounding, scoring and verdicts stay in `server/`
+and `reviewer-core/`.
 
 ```mermaid
 flowchart LR
-  CC[Claude Code] -- JSON-RPC over stdio --> IDX[index.ts McpServer]
-  IDX --> T1[list-agents]
-  IDX --> T2[run-agent-on-pr]
-  IDX --> T3[get-findings]
-  IDX --> T4[get-conventions]
-  IDX --> T5[get-blast-radius STUB]
-  T2 --> RR[core/run-review.ts]
-  T2 & T3 --> CF[core/findings.ts]
-  T2 & T3 & T4 --> RES[core/resolve.ts]
-  RR & CF & RES --> HC[http/client.ts]
-  T1 --> HC
-  HC -- fetch --> API[(DevDigest API :3001)]
-  T5 -. no I/O .-> IDX
+  CC[Claude Code / MCP Inspector] -- JSON-RPC over stdio --> IDX[index.ts: McpServer devdigest 0.1.0]
+  IDX --> T[tools/*.ts: Zod in, compact out]
+  T --> CORE[core/: resolve, run-review, findings, run-registry]
+  CORE -- DevDigestApi port --> HTTP[http/client.ts: the only fetch]
+  HTTP -- GET + one write --> API[(DevDigest API :3001)]
+  IDX -. logs .-> ERR[stderr / notifications/message]
 ```
 
-## Prerequisites
+## Set it up from zero (and start it separately)
 
-The DevDigest API **must be running on port 3001** before any tool call will succeed.
-
-```bash
-# From the repo root — starts Postgres + API (seeded) + web
-./scripts/dev.sh
-
-# API only (no web client)
-./scripts/dev.sh --no-seed   # skip demo data
-```
-
-## Install
+Prerequisites: Node >= 22, pnpm >= 10, the DevDigest API on `:3001` (`./scripts/dev.sh`). LLM and GitHub
+secrets belong to the API; this server reads none.
 
 ```bash
 cd mcp-server
 pnpm install
+pnpm typecheck
 ```
 
-Dependencies are already declared in `package.json`; no separate build step is required.
-`tsx` runs TypeScript directly at runtime.
+Optional: copy `.env.example` to `.env` to change `DEVDIGEST_API_URL` (default `http://localhost:3001`).
+`MCP_TOOL_TIMEOUT` is read by the MCP client, not by this server (`.mcp.json` sets it to `150000`, above the
+120 s run limit).
 
-## Tools reference
+A stdio server listens on no port and is not a daemon. A **client spawns it** over stdin/stdout:
 
-| Tool | Args | Returns | Annotations |
-|---|---|---|---|
-| `devdigest_list_agents` | _(none)_ | `{ agents: [{ id, name, enabled, model }] }` | readOnly, idempotent, openWorld |
-| `devdigest_run_agent_on_pr` | `repo: string`, `pr: number`, `agent: string` | completed: `{ verdict, score, counts, findings[] }`; timeout: `{ status:"running", run_id, message }` | NOT readOnly, NOT idempotent, openWorld |
-| `devdigest_get_findings` | `repo: string`, `pr: number`, `run_id?: string`, `response_format?: "concise"\|"detailed"`, `offset?: number`, `limit?: number` | `{ verdict, score, total, returned, offset, counts, findings[] }` | readOnly, idempotent, openWorld |
-| `devdigest_get_conventions` | `repo: string` | `{ repo, conventions: [{ rule, file, confidence, accepted }] }` | readOnly, idempotent, openWorld |
-| `devdigest_get_blast_radius` | `repo?: string`, `pr?: number` | `{ status: "not_implemented", message }` | readOnly, idempotent, openWorld |
+- **A. MCP Inspector:** `cd mcp-server && pnpm inspect`, open `localhost:6274`, transport STDIO, command `tsx`,
+  args `src/index.ts`, Connect, Tools, List Tools. `devdigest_list_agents` must return your agents before you
+  move on to Claude Code.
+- **B. Claude Code:** the root `.mcp.json` is picked up at session start. Open a new session, approve the
+  project server, run `/mcp`: `devdigest` with 5 tools.
+- **C.** `pnpm start` alone only waits for JSON-RPC on stdin. A client must spawn `tsx` directly, never
+  `pnpm start` (pnpm prints a banner to stdout).
 
-### Recommended call order
+Does it start with the app?
 
-1. `devdigest_list_agents` — get a valid `agent` id.
-2. `devdigest_run_agent_on_pr` — trigger a review; blocks until done (up to ~2 min).
-3. `devdigest_get_findings` — retrieve or paginate findings for a completed run.
-4. `devdigest_get_conventions` — check findings against the repo's house rules.
+| What | Starts the MCP server? |
+|---|---|
+| `./scripts/dev.sh` | Never |
+| Claude Code with the committed `.mcp.json` | At the start of each session in this repo (disable in `/mcp`) |
+
+## Tools
+
+| Tool | Purpose | Inputs | Endpoints | Annotations |
+|---|---|---|---|---|
+| `devdigest_list_agents` | List reviewer agents (id, name, enabled, model) | none | `GET /agents` | read-only |
+| `devdigest_run_agent_on_pr` | Run one agent on one PR, wait, return verdict and findings; after ~2 min returns `{status:"running", run_id}` | `repo`, `pr`, `agent` | `GET /repos`, `/repos/:id/pulls`, `/agents`, `POST /pulls/:id/review`, `GET /pulls/:id/runs`, `/pulls/:id/reviews` | write, not idempotent |
+| `devdigest_get_findings` | Verdict and findings of a finished run | `run_id` or `repo` + `pr`; `agent?`, `response_format?`, `offset?`, `limit?` | as above, no POST | read-only |
+| `devdigest_get_conventions` | Extracted repo conventions (rule, file, confidence, accepted) | `repo` | `GET /repos`, `/repos/:id/conventions` | read-only |
+| `devdigest_get_blast_radius` | Blast radius of a PR from the code index: changed symbols, callers (file:line), endpoints, crons, prior PRs | `repo`, `pr` | `GET /repos`, `/repos/:id/pulls`, `/pulls/:id/blast` | read-only |
+
+All inputs are trimmed. The API has no lookup by repo name, PR number or agent name, so the server resolves
+ids itself by list + match: `repo` is `owner/name` or a bare name (ambiguous bare name asks for
+`owner/name`), `pr` is the PR number, `agent` is an id or a case-insensitive name.
+`run_id` in `devdigest_get_findings` works for runs this server process started; otherwise pass `repo` + `pr`.
 
 ## Design principles
 
-1. **HTTP-wrap, not in-process.** The MCP server talks to `localhost:3001` over HTTP — it never imports the server's `Container` or touches the database.
-2. **stdio transport; stderr only for logs.** stdout is the JSON-RPC channel — any stray write to stdout corrupts the protocol. All logging routes through `src/log.ts` (`console.error`).
-3. **Errors lead forward.** Business failures are returned as tool results with `isError: true` and actionable messages (e.g. "Available repos: …", "Call `devdigest_list_agents` first"). Empty results are never errors.
-4. **One composition root.** `src/index.ts` is the only place that constructs/wires concrete dependencies. Tools and core modules receive them by injection; nothing instantiates adapters on its own.
+- **Outcome, not operation:** one blocking `devdigest_run_agent_on_pr` (polls every 2 s, up to 120 s) instead of create / poll / fetch.
+- **Flat, human-level arguments:** repo name, PR number, agent; never internal uuids.
+- **Compact output:** concise findings carry severity, title, file:line and rationale; `detailed` adds the suggested fix, confidence, ids and line range. Sorted CRITICAL, WARNING, SUGGESTION, paged.
+- **Errors name the next step:** business failures are tool results with `isError: true`; empty lists are data, not errors.
+- **Annotations on every tool** and real limits in code: the HTTP client has only GET methods and one POST.
+- **Deterministic:** no model SDK, every value comes from the API.
 
-## Id-resolution strategy
+## Security
 
-Tool args use human-readable identifiers (`repo` as `owner/name` or bare name; `pr` as a PR number). Internally the API requires UUIDs.
+The server runs with your rights over stdio. Network goes only to `DEVDIGEST_API_URL`; there are no file writes,
+no child processes and no secrets read. Dependencies are the SDK and `zod`, versions fixed by `pnpm-lock.yaml`.
+Allow-list the five tools in Claude Code permissions: `mcp__devdigest__devdigest_list_agents`,
+`mcp__devdigest__devdigest_run_agent_on_pr`, `mcp__devdigest__devdigest_get_findings`,
+`mcp__devdigest__devdigest_get_conventions`, `mcp__devdigest__devdigest_get_blast_radius`.
 
-Resolution is performed in `src/core/resolve.ts` via list-then-match:
+## Troubleshooting
 
-- **repo → repoId**: `GET /repos` returns `Repo[]`; match `repo` case-insensitively against `full_name`, then `name`. Exactly one match → use its `id`. Ambiguous bare name → error asking for `owner/name`. No match → error listing available `full_name`s.
-- **(repo, pr#) → pullId**: with the resolved `repoId`, `GET /repos/:repoId/pulls` returns `PrMeta[]`; match on `number === pr`. Not found → error with a few open PR numbers.
+- `Proxy Server PORT IS IN USE at port 6277`: an old Inspector is still running. Stop it and rerun `pnpm inspect`.
+- `Repo not found` for a value with spaces around it: inputs are trimmed, so this no longer happens.
+- `DevDigest API unreachable at <url>`: start the API with `./scripts/dev.sh` or fix `DEVDIGEST_API_URL`.
+- `GitHub refuses this repository`: fix the GitHub token in DevDigest Settings.
 
-No direct lookup-by-name or lookup-by-number endpoint exists in the API; list-then-match is the only path.
+## Token cost
 
-## Verification
+Target: about 1.3k tokens for the 5 tool schemas plus instructions in `/context` (the instructor measured 1,300).
+Trimming schemas and descriptions is the first lever; Tool Search (`ENABLE_TOOL_SEARCH`) defers tools and
+finds them by description, and can miss a tool, in which case `alwaysLoad` keeps it in context. The read-only
+annotations are the permission barrier. A facade or Code Mode does not fit five unrelated tools. The lab's
+settings: `GITHUB_TOOLSETS="pull_requests,repos"` (about 15 GitHub tools after the trim) and
+`ENABLE_TOOL_SEARCH=auto`. Measurements: [token-audit](../docs/plans/devdigest-mcp/token-audit.md).
 
-### MCP Inspector (interactive)
+## Blast radius
 
-```bash
-cd mcp-server
+`devdigest_get_blast_radius` reads the precomputed repo-intel index through `GET /pulls/:id/blast`. It calls no
+model and returns the route body unchanged (also as `structuredContent`, validated by the tool's `outputSchema`).
 
-# Using the package script
-pnpm inspect
+Inputs: `repo` (`owner/name` or a bare name), `pr` (PR number).
 
-# Or directly
-npx @modelcontextprotocol/inspector tsx src/index.ts
-```
+Output fields:
+- `changed_symbols[]`: `name`, `file`, `kind` of each symbol the PR changes.
+- `downstream[]`: per symbol, `callers[]` (`name`, `file`, `line`, `endpoints[]`, `crons[]`), plus
+  `endpoints_affected[]` and `crons_affected[]`.
+- `summary`: one-line text of the above.
+- `history[]`: prior PRs touching the same files (`pr_number`, `title`, `merged_at`, `author`, `files_overlap`, `notes`).
+- `degraded` and `reason`: `degraded: true` means the index is incomplete or unavailable; `reason` is one of
+  `flag_off`, `index_failed`, `index_partial`, `repo_too_large`, `no_data`, `read_error` (`null` when not degraded).
+  Treat a degraded answer as partial: note the limitation and continue.
+- `index_status` (`full`, `partial`, `degraded`, `failed`), `indexed_sha`, and `limits`
+  (`max_callers_per_symbol`, `bfs_depth`) describe how far the index and the walk reached.
 
-Open the Inspector UI, confirm all 5 `devdigest_*` tools appear with their input schemas and annotations, then invoke each:
-
-- `devdigest_list_agents` → array of `{id, name, enabled, model}`.
-- `devdigest_get_conventions { repo: "owner/repo" }` → conventions list (or `isError` for an unknown repo).
-- `devdigest_run_agent_on_pr { repo, pr, agent }` → blocks, then `{ verdict, score, findings[] }`; unknown agent → `isError` with valid ids.
-- `devdigest_get_findings { repo, pr }` → concise findings; `response_format: "detailed"` for full fields.
-- `devdigest_get_blast_radius {}` → `{ status: "not_implemented" }` — no error.
-
-### CLI (no UI)
-
-For a quick one-shot tool call without the Inspector — useful in scripts or smoke checks:
-
-```bash
-cd mcp-server
-pnpm call devdigest_list_agents
-pnpm call devdigest_get_conventions '{"repo":"owner/repo"}'
-pnpm call devdigest_run_agent_on_pr '{"repo":"owner/repo","pr":42,"agent":"<agent-id>"}'
-```
-
-It spawns the server over stdio, performs the handshake, calls the one tool, prints the
-result, and exits. Honors `DEVDIGEST_API_URL`; set `MAX_WAIT_MS` to extend the wait for
-long reviews. See `scripts/call.mjs`.
-
-### Inside Claude Code
-
-The root `.mcp.json` registers the server automatically when Claude Code is opened from this repository.
-
-```bash
-# From the repo root
-claude mcp list          # should show "devdigest" connected
-```
-
-Or type `/mcp` inside a Claude Code session — you should see `devdigest` listed with the 5 `devdigest_*` tools.
-
-Then run a natural-language request:
-
-```
-List the available DevDigest agents, then run a review on PR #1 in my repo, 
-and finally show me the findings.
-```
-
-Claude Code will invoke `devdigest_list_agents` → `devdigest_run_agent_on_pr` → `devdigest_get_findings` in sequence.
-
-### Stdout-cleanliness check
-
-```bash
-# Must produce no stdout output (only stderr is allowed)
-cd mcp-server && pnpm start </dev/null 2>/dev/null | head -c 200
-
-# Check for accidental console.log usage
-! grep -rn "console.log(" mcp-server/src && echo "clean"
-```
+Example call: `devdigest_get_blast_radius {"repo": "octocat/hello", "pr": 42}`. An unknown PR returns an
+`isError` result: "DevDigest has no pull request #42 in octocat/hello. ...".

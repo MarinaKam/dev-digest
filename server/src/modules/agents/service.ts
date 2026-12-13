@@ -1,7 +1,18 @@
 import type { Container } from '../../platform/container.js';
-import type { Agent, AgentSkillLink, CiFailOn, ModelInfo, Provider, ReviewStrategy } from '@devdigest/shared';
+import type {
+  Agent,
+  AgentContextAttachments,
+  AgentSkillLink,
+  AgentVersion,
+  CiFailOn,
+  ModelInfo,
+  Provider,
+  ReviewStrategy,
+} from '@devdigest/shared';
+import { BadRequestError, NotFoundError } from '../../platform/errors.js';
+import { compileContextGlobs, validateAttachmentPaths } from '../_shared/context-paths.js';
 import { AgentsRepository } from './repository.js';
-import { toAgentDto } from './helpers.js';
+import { toAgentDto, toAgentVersionDto, toContextAttachments } from './helpers.js';
 
 /**
  * A2 — agents service. Business logic for the Agents tab + Agent Editor.
@@ -49,16 +60,12 @@ export class AgentsService {
 
   async list(workspaceId: string): Promise<Agent[]> {
     const rows = await this.repo.list(workspaceId);
-    // Attach skill_count to each agent (one extra query for all agents).
-    const skillCounts = await this.repo.skillCountsForWorkspace(workspaceId);
-    return rows.map((row) => ({ ...toAgentDto(row), skill_count: skillCounts.get(row.id) ?? 0 }));
+    return rows.map(toAgentDto);
   }
 
   async get(workspaceId: string, id: string): Promise<Agent | undefined> {
     const row = await this.repo.getById(workspaceId, id);
-    if (!row) return undefined;
-    const skillCount = await this.repo.skillCount(id);
-    return { ...toAgentDto(row), skill_count: skillCount };
+    return row ? toAgentDto(row) : undefined;
   }
 
   /** Delete an agent (and its versions/skill-links, via cascade). */
@@ -105,20 +112,30 @@ export class AgentsService {
   }
 
   /**
-   * Persist an ordered list of repo-relative markdown paths as the agent's
-   * attached context documents. Does NOT bump version (AC-14). Array order IS
-   * the attach order (AC-10). Returns the updated Agent DTO, or undefined if
-   * the agent is not found in the workspace.
+   * Config history for an agent, newest version first. Workspace-scoped: returns
+   * undefined when the agent isn't in this workspace (the route maps that to 404)
+   * so version snapshots can't be read across tenants.
    */
-  async setAttachedDocs(
+  async listVersions(workspaceId: string, agentId: string): Promise<AgentVersion[] | undefined> {
+    const agent = await this.repo.getById(workspaceId, agentId);
+    if (!agent) return undefined;
+    const rows = await this.repo.listVersions(agentId);
+    return rows.map(toAgentVersionDto);
+  }
+
+  /**
+   * A single config snapshot for an agent. Returns undefined when the agent isn't
+   * in this workspace OR that version was never recorded (route → 404).
+   */
+  async getVersion(
     workspaceId: string,
-    id: string,
-    paths: string[],
-  ): Promise<Agent | undefined> {
-    const row = await this.repo.setAttachedDocs(workspaceId, id, paths);
-    if (!row) return undefined;
-    const skillCount = await this.repo.skillCount(id);
-    return { ...toAgentDto(row), skill_count: skillCount };
+    agentId: string,
+    version: number,
+  ): Promise<AgentVersion | undefined> {
+    const agent = await this.repo.getById(workspaceId, agentId);
+    if (!agent) return undefined;
+    const row = await this.repo.getVersion(agentId, version);
+    return row ? toAgentVersionDto(row) : undefined;
   }
 
   /** Linked skills for an agent as AgentSkillLink[] (ordered). */
@@ -138,7 +155,9 @@ export class AgentsService {
   ): Promise<AgentSkillLink[] | undefined> {
     const agent = await this.repo.getById(workspaceId, agentId);
     if (!agent) return undefined;
-    await this.repo.setSkills(agentId, skillIds);
+    await this.assertSkillsInWorkspace(workspaceId, skillIds);
+    const replaced = await this.repo.setSkills(workspaceId, agentId, skillIds);
+    if (!replaced) return undefined;
     return this.skillLinks(agentId);
   }
 
@@ -151,10 +170,49 @@ export class AgentsService {
   ): Promise<AgentSkillLink[] | undefined> {
     const agent = await this.repo.getById(workspaceId, agentId);
     if (!agent) return undefined;
+    await this.assertSkillsInWorkspace(workspaceId, [skillId]);
     const existing = await this.repo.linkedSkills(agentId);
     const resolvedOrder = order ?? existing.length;
     await this.repo.linkSkill(agentId, skillId, resolvedOrder);
     return this.skillLinks(agentId);
+  }
+
+  /** The agent's attached document paths plus those inherited from enabled linked skills. */
+  async getContext(workspaceId: string, agentId: string): Promise<AgentContextAttachments> {
+    if ((await this.repo.contextPaths(workspaceId, agentId)) === undefined) {
+      throw new NotFoundError('Agent not found');
+    }
+    return toContextAttachments(await this.repo.promptContextPaths(workspaceId, agentId));
+  }
+
+  /**
+   * Replace the agent's attached document paths. 404 first (another workspace's
+   * agent is absent), then every path rule; a bad list stores nothing.
+   */
+  async setContext(
+    workspaceId: string,
+    agentId: string,
+    paths: string[],
+  ): Promise<AgentContextAttachments> {
+    if ((await this.repo.contextPaths(workspaceId, agentId)) === undefined) {
+      throw new NotFoundError('Agent not found');
+    }
+    const problems = validateAttachmentPaths(
+      paths,
+      compileContextGlobs(this.container.config.projectContextGlobs),
+    );
+    if (problems.length > 0) throw new BadRequestError('Invalid context paths', { problems });
+    if (!(await this.repo.setContextPaths(workspaceId, agentId, paths))) {
+      throw new NotFoundError('Agent not found');
+    }
+    return toContextAttachments(await this.repo.promptContextPaths(workspaceId, agentId));
+  }
+
+  /** Throws NotFound unless every skill id is a skill of the workspace. */
+  private async assertSkillsInWorkspace(workspaceId: string, skillIds: string[]): Promise<void> {
+    const unique = [...new Set(skillIds)];
+    const found = await this.repo.countSkillsInWorkspace(workspaceId, unique);
+    if (found !== unique.length) throw new NotFoundError('Skill not found');
   }
 
   /**

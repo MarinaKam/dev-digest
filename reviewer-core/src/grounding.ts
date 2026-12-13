@@ -41,7 +41,9 @@ export function buildLineIndex(diff: UnifiedDiff): Map<string, Set<number>> {
 function rangeIntersects(lines: Set<number>, start: number, end: number): boolean {
   const lo = Math.min(start, end);
   const hi = Math.max(start, end);
-  for (let n = lo; n <= hi; n++) if (lines.has(n)) return true;
+  // Walk the hunk line set, not lo..hi: the bounds are model output and a huge
+  // end_line would otherwise spin the process.
+  for (const n of lines) if (n >= lo && n <= hi) return true;
   return false;
 }
 

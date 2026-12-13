@@ -2,13 +2,16 @@
    actions; fullscreen opens PromptModalBody in a Modal. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Icon, Modal } from "@devdigest/ui";
+import { PROMPT_COPIED_MS } from "../../constants";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { s } from "../../styles";
 import { PromptModalBody } from "../PromptModalBody";
 
-const miniBtnStyle: React.CSSProperties = {
+const miniBtnStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -20,22 +23,25 @@ const miniBtnStyle: React.CSSProperties = {
   cursor: "pointer",
 };
 
-export function PromptBlock({ label, text, color }: { label: string; text: string; color: string }) {
+interface PromptBlockProps {
+  label: string;
+  text: string;
+  color: string;
+}
+
+export function PromptBlock({ label, text, color }: PromptBlockProps) {
   const t = useTranslations("runs");
-  const [open, setOpen] = React.useState(false);
-  const [full, setFull] = React.useState(false);
-  const [copied, setCopied] = React.useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(text || "");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const clip = useCopyToClipboard(PROMPT_COPIED_MS);
+  const copied = clip.copied;
+  const copy = () => clip.copy(text || "");
   return (
     <div style={s.promptRow}>
       <div onClick={() => setOpen((o) => !o)} style={s.promptHead}>
         <span style={s.promptDot(color)} />
         <span style={s.promptLabel}>{label}</span>
-        <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={s.promptActions}>
           <button
             type="button"
             title={t("trace.prompt.copy")}
@@ -60,7 +66,7 @@ export function PromptBlock({ label, text, color }: { label: string; text: strin
           >
             <Icon.ExternalLink size={12} />
           </button>
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          <span style={s.promptToggleText}>
             {open ? t("trace.collapse") : t("trace.expand")}
           </span>
         </span>

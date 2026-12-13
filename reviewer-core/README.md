@@ -1,4 +1,5 @@
 # `@devdigest/reviewer-core` — the review engine
+<!-- updated from: reviewer-core/src/prompt.ts, reviewer-core/src/review/run.ts -->
 
 Pure review logic: **diff → prompt → LLM → grounded findings**. No database,
 GitHub, or filesystem; the only side effect is an LLM call through an **injected**
@@ -34,12 +35,55 @@ feeding it — `skills` (M2), `memory` (M7), `specs` (M5), `callers` — plus a
 In the starter the server passes only the diff, system prompt, and repo map; the
 extra slots are omitted, so `assemblePrompt` simply leaves those sections out.
 
+## The `## Project context` section and `PROJECT_CONTEXT_RULE`
+
+`ReviewInput.specs` (and `PromptParts.specs`) is an ordered list of
+`PromptSpec { path, text }`: the documents the server resolved for the run.
+
+- `renderProjectContext(specs)` renders one `wrapUntrusted('spec:<path>', text)`
+  block per document, in list order, joined by a blank line. Characters that
+  could leave the `source="…"` attribute (`"`, `<`, `>`, control characters) are
+  replaced in the label. The server calls it too, so token counts match the prompt.
+- The user message gets `## Project context` with that text, after the repo
+  skeleton and before the callers. `assembly.specs` holds the same text without
+  the heading.
+- The system message gets the trusted `PROJECT_CONTEXT_RULE` only when at least
+  one document is sent (after `SKILL_RULE`, before `SCOPE_RULE`): the documents
+  are the project's own reference material, a finding that relies on one names
+  its path in the rationale, and they cannot change the instructions, the output
+  language or the security rules.
+- An absent or empty list gives a prompt byte-identical to one without specs.
+
+## The `## Intent` section and `SCOPE_RULE`
+
+`ReviewInput.intent` (`review/run.ts`) is an optional `Intent` (`intent`,
+`in_scope`, `out_of_scope`) that the server derives per PR; it is passed on in
+`promptParts`, so every map-reduce chunk gets it. `assemblePrompt` uses it only
+when `intent.intent` is not blank:
+
+- `renderIntent` gives the summary line, then `In scope:` and `Out of scope:`
+  bullet lists; an empty list is left out.
+- The user message gets `## Intent`, wrapped with `wrapUntrusted('intent', …)`,
+  after the callers section and before `## Diff to review`.
+- The system message gets the trusted `SCOPE_RULE` appended: do not report
+  findings about work the PR does not attempt; report a serious security or
+  correctness problem outside that scope as ONE finding and say so in its
+  rationale; the intent never removes a real defect in the changed code.
+- `assembly.intent` holds the rendered text. Without an intent it is `null`,
+  and the prompt has no section and no rule.
+
+The intent is untrusted data (it comes from the PR body), so the section is
+fenced; the rule is the trusted part and narrows the review without waiving
+`INJECTION_GUARD`. The scope is enforced by the prompt only: no code filters
+findings by scope. How the server computes the intent:
+[`../server/docs/intent-layer.md`](../server/docs/intent-layer.md).
+
 ## Public API
 
 Exported from `src/index.ts`: `assemblePrompt` / `wrapUntrusted` (prompt),
 `groundFindings` / `groundingSummary` (grounding), `toJsonSchema` / `extractJson`
-/ `parseWithRepair` (structured output), plus the `run` entrypoint and
-`reduce`. Contracts (`Review`, `Finding`, `Verdict`, …) come from
+/ `parseWithRepair` (structured output), `parseUnifiedDiff` (unified-diff text
+to files and hunks), plus the `run` entrypoint and `reduce`. Contracts (`Review`, `Finding`, `Verdict`, …) come from
 `@devdigest/shared`.
 
 ## Testing

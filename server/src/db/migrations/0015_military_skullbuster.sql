@@ -1,0 +1,1 @@
+CREATE INDEX "jobs_ws_kind_repo_scheduled_idx" ON "jobs" USING btree ("workspace_id","kind",("payload"->>'repoId'),"scheduled_at" DESC NULLS LAST);

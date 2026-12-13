@@ -1,31 +1,28 @@
-/**
- * Stderr-only logger.
- *
- * IMPORTANT: stdout is the JSON-RPC transport channel for the MCP protocol.
- * Writing ANYTHING to stdout (including console.log) corrupts the protocol.
- * ALL logging MUST go through this module using console.error (stderr).
- *
- * Do NOT use console.log anywhere under src/ — use log.info / log.warn / log.error.
- */
+// stdout is the JSON-RPC channel: every log line goes to stderr, and optionally
+// to the MCP client as a `notifications/message` once the server is connected.
 
-function fmt(level: string, message: string, data?: unknown): string {
-  const ts = new Date().toISOString();
-  if (data !== undefined) {
-    return `[${ts}] ${level} ${message} ${JSON.stringify(data)}`;
+export type LogLevel = 'info' | 'warning' | 'error';
+export type LogSink = (level: LogLevel, text: string) => void;
+
+let sink: LogSink | undefined;
+
+/** Forwards every later log line to the MCP client. Wired in the composition root. */
+export function attachMcpLogger(send: LogSink): void {
+  sink = send;
+}
+
+function write(level: LogLevel, msg: string, data?: Record<string, unknown>): void {
+  const text = data === undefined ? msg : `${msg} ${JSON.stringify(data)}`;
+  console.error(`[devdigest-mcp] ${level}: ${text}`);
+  try {
+    sink?.(level, text);
+  } catch {
+    // A failing log forwarder must never break a tool call.
   }
-  return `[${ts}] ${level} ${message}`;
 }
 
 export const log = {
-  info(message: string, data?: unknown): void {
-    console.error(fmt('INFO ', message, data));
-  },
-
-  warn(message: string, data?: unknown): void {
-    console.error(fmt('WARN ', message, data));
-  },
-
-  error(message: string, data?: unknown): void {
-    console.error(fmt('ERROR', message, data));
-  },
+  info: (msg: string, data?: Record<string, unknown>) => write('info', msg, data),
+  warn: (msg: string, data?: Record<string, unknown>) => write('warning', msg, data),
+  error: (msg: string, data?: Record<string, unknown>) => write('error', msg, data),
 };

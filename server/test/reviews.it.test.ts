@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { startPg, dockerAvailable, type PgFixture } from './helpers/pg.js';
-import { waitForPrRuns } from './helpers/runs.js';
+import { readRunTrace, waitForPrRuns } from './helpers/runs.js';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/platform/config.js';
 import { seed } from '../src/db/seed.js';
-import { MockLLMProvider, MockEmbedder, MockGitClient } from '../src/adapters/mocks.js';
+import { MockLLMProvider, MockEmbedder, MockGitClient, MockGitHubClient } from '../src/adapters/mocks.js';
 import * as t from '../src/db/schema.js';
 import { eq } from 'drizzle-orm';
 import type { Review } from '@devdigest/shared';
@@ -110,15 +111,21 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     await pg?.stop();
   });
 
-  function appWith(structured: unknown, provider: 'openai' | 'anthropic' = 'openai') {
+  function appWith(
+    structured: unknown,
+    provider: 'openai' | 'anthropic' = 'openai',
+    llmOpts: { costUsd?: number | null } = {},
+  ) {
     return buildApp({
       config: config(),
       db: pg.handle.db,
       overrides: {
         embedder: new MockEmbedder(),
+        // No real GitHub: the PR list of these fake repos must not depend on a local token.
+        github: new MockGitHubClient({ pulls: [] }),
         git: new MockGitClient({ diff: DIFF }),
         llm: {
-          [provider]: new MockLLMProvider(provider, { structured }),
+          [provider]: new MockLLMProvider(provider, { structured, ...llmOpts }),
         },
       },
     });
@@ -198,7 +205,7 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
 
     // a run_traces document was written (single doc)
     const runId = body.runs[0].run_id;
-    const trace = (await app.inject({ method: 'GET', url: `/runs/${runId}/trace` })).json();
+    const trace = await readRunTrace(app, runId);
     expect(trace.config.model).toBe('gpt-4.1');
     expect(trace.stats.grounding).toBe('1/2 passed');
     expect(trace.log.length).toBeGreaterThan(0);
@@ -297,6 +304,258 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     ).json();
     // seed has 2 enabled agents; we may have created more above in this PR's ws.
     expect(body.runs.length).toBeGreaterThanOrEqual(2);
+    await app.close();
+  });
+
+  // ---- Run cost (spec 001) --------------------------------------------------
+  type App = Awaited<ReturnType<typeof appWith>>;
+
+  async function makeAgent(app: App) {
+    return (
+      await app.inject({
+        method: 'POST',
+        url: '/agents',
+        payload: { name: `Cost-${repoSeq}`, provider: 'openai', model: 'gpt-4.1', system_prompt: 'sec' },
+      })
+    ).json();
+  }
+
+  async function reviewOnce(app: App, prId: string, agentId: string, expected: number) {
+    await app.inject({ method: 'POST', url: `/pulls/${prId}/review`, payload: { agentId } });
+    await waitForPrRuns(pg.handle.db, prId, { expected });
+  }
+
+  async function listedPr(app: App, repoId: string, prId: string) {
+    const list = (await app.inject({ method: 'GET', url: `/repos/${repoId}/pulls` })).json();
+    return list.find((p: { id: string }) => p.id === prId);
+  }
+
+  it('run cost: a completed run stores its cost; runs, trace and run log expose it; the PR list sums runs', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const agent = await makeAgent(app);
+
+    await reviewOnce(app, pr.id, agent.id, 1);
+    await reviewOnce(app, pr.id, agent.id, 2);
+
+    const rows = await pg.handle.db.select().from(t.agentRuns).where(eq(t.agentRuns.prId, pr.id));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.status).toBe('done');
+      expect(row.costUsd).toBeGreaterThan(0);
+    }
+
+    const runs = (await app.inject({ method: 'GET', url: `/pulls/${pr.id}/runs` })).json();
+    expect(runs).toHaveLength(2);
+    for (const run of runs) {
+      const row = rows.find((r) => r.id === run.run_id)!;
+      expect(run.cost_usd).toBe(row.costUsd);
+
+      const trace = await readRunTrace(app, run.run_id);
+      expect(trace.stats.cost_usd).toBe(row.costUsd);
+      const usageLine = trace.log.find((l: { msg: string }) => l.msg.startsWith('usage:'));
+      expect(usageLine?.msg).toContain(`in=${row.tokensIn} out=${row.tokensOut}`);
+      expect(usageLine?.msg).toContain(`cost=$${row.costUsd}`);
+    }
+
+    const listed = await listedPr(app, repo.id, pr.id);
+    expect(listed.cost_usd).toBeCloseTo(rows[0]!.costUsd! + rows[1]!.costUsd!, 10);
+    await app.close();
+  });
+
+  it('run cost: a free model stores 0 (not null) and the PR list shows 0', async () => {
+    const app = await appWith(REVIEW_FIXTURE, 'openai', { costUsd: 0 });
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const agent = await makeAgent(app);
+    await reviewOnce(app, pr.id, agent.id, 1);
+
+    const [row] = await pg.handle.db.select().from(t.agentRuns).where(eq(t.agentRuns.prId, pr.id));
+    expect(row!.status).toBe('done');
+    expect(row!.costUsd).toBe(0);
+    expect((await listedPr(app, repo.id, pr.id)).cost_usd).toBe(0);
+    await app.close();
+  });
+
+  it('run cost: an unknown price stores null and the PR list shows null (not 0)', async () => {
+    const app = await appWith(REVIEW_FIXTURE, 'openai', { costUsd: null });
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const agent = await makeAgent(app);
+    await reviewOnce(app, pr.id, agent.id, 1);
+
+    const [row] = await pg.handle.db.select().from(t.agentRuns).where(eq(t.agentRuns.prId, pr.id));
+    expect(row!.status).toBe('done');
+    expect(row!.costUsd).toBeNull();
+    const runs = (await app.inject({ method: 'GET', url: `/pulls/${pr.id}/runs` })).json();
+    expect(runs[0].cost_usd).toBeNull();
+    expect((await listedPr(app, repo.id, pr.id)).cost_usd).toBeNull();
+    await app.close();
+  });
+
+  it('run cost: a failed run stores no cost and does not count in the PR list', async () => {
+    // A fixture that fails the Review schema makes the mock model call throw.
+    const app = await appWith({ not: 'a review' });
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const agent = await makeAgent(app);
+    await reviewOnce(app, pr.id, agent.id, 1);
+
+    const [row] = await pg.handle.db.select().from(t.agentRuns).where(eq(t.agentRuns.prId, pr.id));
+    expect(row!.status).toBe('failed');
+    expect(row!.costUsd).toBeNull();
+    const trace = await readRunTrace(app, row!.id);
+    expect(trace.stats.cost_usd).toBeNull();
+    expect((await listedPr(app, repo.id, pr.id)).cost_usd).toBeNull();
+    await app.close();
+  });
+
+  it('run cost: the PR list counts completed runs only, even if another run carries a cost', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const base = { workspaceId, prId: pr.id, provider: 'openai', model: 'gpt-4.1' };
+    await pg.handle.db.insert(t.agentRuns).values([
+      { ...base, status: 'done', costUsd: 0.01 },
+      { ...base, status: 'done', costUsd: 0.02 },
+      { ...base, status: 'done', costUsd: null },
+      { ...base, status: 'running', costUsd: 0.5 },
+      { ...base, status: 'failed', costUsd: 0.5 },
+      { ...base, status: 'cancelled', costUsd: 0.5 },
+    ]);
+    expect((await listedPr(app, repo.id, pr.id)).cost_usd).toBeCloseTo(0.03, 10);
+    await app.close();
+  });
+
+  it('run cost: a PR whose only costed runs are not completed lists a null cost', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const base = { workspaceId, prId: pr.id, provider: 'openai', model: 'gpt-4.1' };
+    await pg.handle.db.insert(t.agentRuns).values([
+      { ...base, status: 'running', costUsd: 0.5 },
+      { ...base, status: 'failed', costUsd: 0.5 },
+    ]);
+    expect((await listedPr(app, repo.id, pr.id)).cost_usd).toBeNull();
+    await app.close();
+  });
+
+  it('review in progress: the PR list counts runs that are still running, and only those', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    expect((await listedPr(app, repo.id, pr.id)).active_runs).toBe(0);
+    const base = { workspaceId, prId: pr.id, provider: 'openai', model: 'gpt-4.1' };
+    await pg.handle.db.insert(t.agentRuns).values([
+      { ...base, status: 'running' },
+      { ...base, status: 'running' },
+      { ...base, status: 'done' },
+      { ...base, status: 'failed' },
+      { ...base, status: 'cancelled' },
+    ]);
+    expect((await listedPr(app, repo.id, pr.id)).active_runs).toBe(2);
+    await app.close();
+  });
+
+  it('findings on the PR list: counts per severity come from the latest review of an agent; null until reviewed', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    expect((await listedPr(app, repo.id, pr.id)).findings_by_severity).toBeNull();
+
+    const finding = (reviewId: string, severity: string) => ({
+      reviewId,
+      file: 'src/a.ts',
+      startLine: 1,
+      endLine: 1,
+      severity,
+      category: 'bug',
+      title: `${severity} finding`,
+      rationale: 'because',
+      confidence: 0.9,
+    });
+    const review = { workspaceId, prId: pr.id, kind: 'review' as const, verdict: 'comment' };
+    const [older] = await pg.handle.db
+      .insert(t.reviews)
+      .values({ ...review, createdAt: new Date('2026-01-01T00:00:00Z') })
+      .returning();
+    await pg.handle.db
+      .insert(t.findings)
+      .values([finding(older!.id, 'CRITICAL'), finding(older!.id, 'CRITICAL'), finding(older!.id, 'CRITICAL')]);
+    const [latest] = await pg.handle.db
+      .insert(t.reviews)
+      .values({ ...review, createdAt: new Date('2026-02-01T00:00:00Z') })
+      .returning();
+    await pg.handle.db
+      .insert(t.findings)
+      .values([finding(latest!.id, 'CRITICAL'), finding(latest!.id, 'WARNING'), finding(latest!.id, 'WARNING')]);
+
+    expect((await listedPr(app, repo.id, pr.id)).findings_by_severity).toEqual({
+      CRITICAL: 1,
+      WARNING: 2,
+      SUGGESTION: 0,
+    });
+    await app.close();
+  });
+
+  it('findings on the PR list: the latest reviews of different agents are added up', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    // reviews.agent_id carries no foreign key, so two ids stand in for two agents.
+    const general = { id: randomUUID() };
+    const security = { id: randomUUID() };
+    const finding = (reviewId: string, severity: string) => ({
+      reviewId,
+      file: 'src/a.ts',
+      startLine: 1,
+      endLine: 1,
+      severity,
+      category: 'bug',
+      title: `${severity} finding`,
+      rationale: 'because',
+      confidence: 0.9,
+    });
+    const review = (agentId: string, createdAt: string) => ({
+      workspaceId,
+      prId: pr.id,
+      agentId,
+      kind: 'review' as const,
+      verdict: 'comment',
+      createdAt: new Date(createdAt),
+    });
+    const [superseded, generalLatest, securityLatest] = await pg.handle.db
+      .insert(t.reviews)
+      .values([
+        review(general.id, '2026-01-01T00:00:00Z'),
+        review(general.id, '2026-02-01T00:00:00Z'),
+        review(security.id, '2026-01-15T00:00:00Z'),
+      ])
+      .returning();
+    await pg.handle.db.insert(t.findings).values([
+      finding(superseded!.id, 'SUGGESTION'),
+      finding(generalLatest!.id, 'WARNING'),
+      finding(securityLatest!.id, 'CRITICAL'),
+      finding(securityLatest!.id, 'WARNING'),
+    ]);
+    expect((await listedPr(app, repo.id, pr.id)).findings_by_severity).toEqual({
+      CRITICAL: 1,
+      WARNING: 2,
+      SUGGESTION: 0,
+    });
+    await app.close();
+  });
+
+  it('findings on the PR list: a review without findings lists zeros, not null', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    await pg.handle.db
+      .insert(t.reviews)
+      .values({ workspaceId, prId: pr.id, kind: 'review', verdict: 'approve' });
+    expect((await listedPr(app, repo.id, pr.id)).findings_by_severity).toEqual({
+      CRITICAL: 0,
+      WARNING: 0,
+      SUGGESTION: 0,
+    });
+    await app.close();
+  });
+
+  it('run cost: a PR with no runs lists a null cost', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { repo, pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    expect((await listedPr(app, repo.id, pr.id)).cost_usd).toBeNull();
     await app.close();
   });
 });

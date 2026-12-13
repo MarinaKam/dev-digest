@@ -1,182 +1,78 @@
-/**
- * runReviewAndWait — application layer.
- *
- * Triggers a review run, polls for completion, and returns a plain
- * discriminated union.  No MCP/toolOk/toolError code here — the thin tool
- * layer (T8) maps the result to MCP.
- *
- * Flow:
- *  (a) POST /pulls/:pullId/review  → capture runs[0].run_id
- *  (b) Poll /pulls/:pullId/runs every pollIntervalMs up to runTimeoutMs.
- *      Find the RunSummary with matching run_id; watch status:
- *        done            → success path
- *        failed/cancelled → failure path
- *        null/unknown/running → still running, keep polling
- *  (c) On done:  GET /pulls/:pullId/reviews → pickReview → shapeFindings(concise)
- *      On failed/cancelled: return { kind:"failed", run_id, error }
- *      On timeout:          return { kind:"running", run_id }
- *
- * Layer: application/orchestration.  Imports client (infrastructure) + core
- * findings helpers.  Never imports tools/* or the MCP SDK.
- */
+import {
+  type FindingsOutcome,
+  pickReview,
+  runFailureText,
+  toReviewView,
+} from './findings.js';
+import type { DevDigestApi } from './ports.js';
+import { rememberRun } from './run-registry.js';
 
-import type { DevDigestClient } from '../http/client.js';
-import type { pickReview as PickReviewFn, shapeFindings as ShapeFindingsFn } from './findings.js';
-import type { CompactFinding } from '../format.js';
-import type { FindingCounts } from './findings.js';
-
-// ---------------------------------------------------------------------------
-// Result type
-// ---------------------------------------------------------------------------
-
-export type RunReviewDone = {
-  kind: 'done';
-  verdict: string | null;
-  score: number | null;
-  counts: FindingCounts;
-  findings: CompactFinding[];
+export type RunReviewTarget = {
+  repoId: string;
+  fullName: string;
+  pullId: string;
+  agentId: string;
 };
 
-export type RunReviewRunning = {
-  kind: 'running';
-  run_id: string;
-};
-
-export type RunReviewFailed = {
-  kind: 'failed';
-  run_id: string;
-  error: string;
-};
-
-export type RunReviewResult = RunReviewDone | RunReviewRunning | RunReviewFailed;
-
-// ---------------------------------------------------------------------------
-// Options
-// ---------------------------------------------------------------------------
-
-export type RunReviewOpts = {
+export type RunReviewTiming = {
   pollIntervalMs: number;
   runTimeoutMs: number;
+  sleep: (ms: number) => Promise<void>;
 };
-
-export type RunReviewDeps = {
-  pickReview: typeof PickReviewFn;
-  shapeFindings: typeof ShapeFindingsFn;
-};
-
-// ---------------------------------------------------------------------------
-// Sleep helper — real async delay, no busy-loop
-// ---------------------------------------------------------------------------
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-// ---------------------------------------------------------------------------
-// Main export
-// ---------------------------------------------------------------------------
 
 /**
- * Trigger a review run for (pullId, agentId) and wait for it to finish.
- *
- * Returns a RunReviewResult discriminated union.  The caller (T8 tool) maps
- * this to MCP tool output.
- *
- * Rate-limit note: POST /pulls/:id/review is limited to 10/min — this
- * function triggers exactly once regardless of polling iterations.
+ * Starts one review (a single trigger, never retried), polls the run until it is
+ * done, and returns its review. After `runTimeoutMs` it returns the run id and
+ * leaves the run going. Only `done` is success; a null or unknown status is still running.
  */
 export async function runReviewAndWait(
-  client: DevDigestClient,
-  params: { pullId: string; agentId: string },
-  opts: RunReviewOpts,
-  deps: RunReviewDeps,
-): Promise<RunReviewResult> {
-  const { pullId, agentId } = params;
-  const { pollIntervalMs, runTimeoutMs } = opts;
-  const { pickReview, shapeFindings } = deps;
-
-  // (a) Trigger the review — fire-and-forget background job
-  const triggered = await client.triggerReview(pullId, agentId);
-  const runInfo = triggered.runs[0];
-  if (!runInfo) {
-    return {
-      kind: 'failed',
-      run_id: '',
-      error: `Trigger returned no run entries for pull ${pullId} / agent ${agentId}.`,
-    };
+  api: DevDigestApi,
+  target: RunReviewTarget,
+  timing: RunReviewTiming,
+): Promise<FindingsOutcome> {
+  const started = await api.triggerReview(target.pullId, target.agentId);
+  const runId = started.runs[0]?.run_id;
+  if (!runId) {
+    return { error: 'DevDigest did not start a run for this agent. Check the agent with devdigest_list_agents and retry.' };
   }
-  const run_id = runInfo.run_id;
+  rememberRun(runId, {
+    repoId: target.repoId,
+    pullId: target.pullId,
+    fullName: target.fullName,
+  });
 
-  // (b) Poll until done, failed, cancelled, or timeout
-  const deadline = Date.now() + runTimeoutMs;
+  // The run is started and paid for. From here a thrown error must not reach the
+  // generic "retry" message: a retry would start a second run. Hand back the run id
+  // so the caller reads the result with devdigest_get_findings instead.
+  try {
+    return await pollUntilDone(api, target, timing, runId);
+  } catch {
+    return { running: runId };
+  }
+}
 
+async function pollUntilDone(
+  api: DevDigestApi,
+  target: RunReviewTarget,
+  timing: RunReviewTiming,
+  runId: string,
+): Promise<FindingsOutcome> {
+  const deadline = Date.now() + timing.runTimeoutMs;
   while (Date.now() < deadline) {
-    await sleep(pollIntervalMs);
-
-    let runs;
-    try {
-      runs = await client.listRuns(pullId);
-    } catch {
-      // Network hiccup — keep polling until timeout
-      continue;
+    await timing.sleep(timing.pollIntervalMs);
+    const run = (await api.listRuns(target.pullId)).find((r) => r.run_id === runId);
+    if (!run) {
+      return { error: `Run ${runId} no longer exists in DevDigest. Run devdigest_run_agent_on_pr again.` };
     }
-
-    const summary = runs.find((r) => r.run_id === run_id);
-    if (!summary) {
-      // Not yet visible in the run list — keep polling
-      continue;
+    if (run.status === 'failed' || run.status === 'cancelled') {
+      return { error: runFailureText(run) };
     }
-
-    const status = summary.status;
-
-    if (status === 'done') {
-      // (c) Fetch reviews and shape the result
-      let reviews;
-      try {
-        reviews = await client.listReviews(pullId);
-      } catch (cause) {
-        return {
-          kind: 'failed',
-          run_id,
-          error: `Run completed but could not fetch reviews: ${String(cause)}`,
-        };
-      }
-
-      const review = pickReview(reviews, { runId: run_id });
-      if (!review) {
-        return {
-          kind: 'failed',
-          run_id,
-          error: `Run ${run_id} is done but no matching review record was found.`,
-        };
-      }
-
-      const shaped = shapeFindings(review, {
-        format: 'concise',
-        offset: 0,
-        limit: 20,
-      });
-
-      return {
-        kind: 'done',
-        verdict: shaped.verdict,
-        score: shaped.score,
-        counts: shaped.counts,
-        findings: shaped.findings as CompactFinding[],
-      };
+    if (run.status === 'done') {
+      const review = pickReview(await api.listReviews(target.pullId), { runId });
+      return review
+        ? { ok: toReviewView(review) }
+        : { error: `Run ${runId} is done but its review was not found. Call devdigest_get_findings with repo and pr.` };
     }
-
-    if (status === 'failed' || status === 'cancelled') {
-      return {
-        kind: 'failed',
-        run_id,
-        error: summary.error ?? `Run ${run_id} ended with status '${status}'.`,
-      };
-    }
-
-    // status is null, 'running', or any unknown string → still running, keep polling
   }
-
-  // (c) Timeout — return running fallback
-  return { kind: 'running', run_id };
+  return { running: runId };
 }

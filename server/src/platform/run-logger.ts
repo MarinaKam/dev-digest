@@ -1,4 +1,5 @@
 import type { RunEventKind, RunLogLine } from '@devdigest/shared';
+import { redactSecrets } from './redact.js';
 import type { RunBus } from './sse.js';
 
 /**
@@ -46,10 +47,18 @@ export class RunLogger {
     return new RunLogger(this.bus, [runId], this.base, { ...this.ctx, ...ctx });
   }
 
-  /** Publish one event to every target run's stream + mirror to stdout. */
+  /**
+   * Publish one event to every target run's stream + mirror to stdout. The
+   * message text is redacted here, once for every caller: error messages from
+   * providers, git and fetches can quote a token, and the Live Log, the stored
+   * trace and stdout all read this text. `data` is published as given, so a
+   * caller that puts untrusted text into it sanitises that text first (as
+   * `intent/run-log.ts` `safeSourcesForLog` does).
+   */
   event(kind: RunEventKind, msg: string, data?: unknown): void {
-    for (const runId of this.runIds) this.bus.publish(runId, kind, msg, data);
-    this.base?.[LEVEL[kind]]({ ...this.ctx, runIds: this.runIds, kind, ...(data !== undefined ? { data } : {}) }, msg);
+    const safe = redactSecrets(msg);
+    for (const runId of this.runIds) this.bus.publish(runId, kind, safe, data);
+    this.base?.[LEVEL[kind]]({ ...this.ctx, runIds: this.runIds, kind, ...(data !== undefined ? { data } : {}) }, safe);
   }
 
   info(msg: string, data?: unknown): void {

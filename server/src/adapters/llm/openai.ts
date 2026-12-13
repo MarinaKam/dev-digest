@@ -7,10 +7,10 @@ import type {
   StructuredRequest,
   StructuredResult,
 } from '@devdigest/shared';
+import { StructuredOutputError } from '@devdigest/shared';
 import { withRetry, withTimeout } from '../../platform/resilience.js';
 import { toJsonSchema, parseWithRepair } from '../../platform/structured.js';
 import { estimateCost } from './pricing.js';
-import { ExternalServiceError } from '../../platform/errors.js';
 
 const DEFAULT_TIMEOUT = 60_000;
 const EMBED_MODEL = 'text-embedding-3-small';
@@ -88,6 +88,10 @@ export class OpenAIProvider implements LLMProvider {
   async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     const jsonSchema = toJsonSchema(req.schema, req.schemaName);
     const maxRetries = req.maxRetries ?? 2;
+    // 0 = one transport attempt; unset keeps withRetry's default.
+    // The SDK's own retries would hide extra requests behind the one allowed.
+    const sdkOptions = req.transportRetries === undefined ? undefined : { maxRetries: 0 };
+    const retryOptions = req.transportRetries === undefined ? {} : { retries: req.transportRetries };
     const messages = [...req.messages];
     let tokensIn = 0;
     let tokensOut = 0;
@@ -104,9 +108,10 @@ export class OpenAIProvider implements LLMProvider {
               type: 'json_schema',
               json_schema: { name: req.schemaName, schema: jsonSchema.schema, strict: true },
             },
-          }),
+          }, sdkOptions),
           req.timeoutMs ?? DEFAULT_TIMEOUT,
         ),
+        retryOptions,
       );
       lastRaw = res.choices?.[0]?.message?.content ?? '';
       tokensIn += res.usage?.prompt_tokens ?? 0;
@@ -129,8 +134,11 @@ export class OpenAIProvider implements LLMProvider {
       messages.push({ role: 'user', content: parsed.repromptMessage });
     }
 
-    throw new ExternalServiceError('OpenAI structured output failed schema validation', {
-      raw: lastRaw,
+    throw new StructuredOutputError('OpenAI structured output failed schema validation', {
+      tokensIn,
+      tokensOut,
+      costUsd: estimateCost(req.model, tokensIn, tokensOut),
+      attempts: maxRetries + 1,
     });
   }
 

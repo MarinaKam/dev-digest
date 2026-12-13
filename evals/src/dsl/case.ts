@@ -95,15 +95,18 @@ function runQualityCases(artifact: string, cases: QualityCase[], task: Task): vo
       // (e.g. baseline: grounding gate fails, judge skipped) still leaves a record.
       let grounded: number | undefined;
       let verdict: Verdict | undefined;
+      let judgeFailed = false;
       try {
         // Cheap deterministic tier first — the grounding gate. When it fails the judge is skipped.
         if (c.grounding?.length) grounded = patternMatch(result.text, c.grounding);
         if (c.practices?.length && (grounded === undefined || grounded === 1)) {
+          judgeFailed = true; // until it answers: a throw must not leave a "passed" record
           verdict = await llmJudge(result.text, c.practices);
+          judgeFailed = false;
           logVerdict(c.name, verdict);
         }
       } finally {
-        record(c.name, { result, verdict, grounded, threshold });
+        record(c.name, { result, verdict, judgeFailed, grounded, threshold });
       }
 
       if (grounded !== undefined) {

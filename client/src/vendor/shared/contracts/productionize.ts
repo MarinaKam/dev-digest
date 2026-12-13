@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Severity } from './findings';
+import { Severity } from './findings.js';
 
 /**
  * A6 — Productionize contracts (L08).

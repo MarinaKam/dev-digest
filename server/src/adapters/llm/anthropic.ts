@@ -8,6 +8,7 @@ import type {
   StructuredResult,
   ChatMessage,
 } from '@devdigest/shared';
+import { StructuredOutputError } from '@devdigest/shared';
 import { withRetry, withTimeout } from '../../platform/resilience.js';
 import { toJsonSchema, parseWithRepair } from '../../platform/structured.js';
 import { estimateCost } from './pricing.js';
@@ -90,6 +91,10 @@ export class AnthropicProvider implements LLMProvider {
     const jsonSchema = toJsonSchema(req.schema, req.schemaName);
     const toolName = req.schemaName.replace(/[^a-zA-Z0-9_-]/g, '_');
     const maxRetries = req.maxRetries ?? 2;
+    // 0 = one transport attempt; unset keeps withRetry's default.
+    // The SDK's own retries would hide extra requests behind the one allowed.
+    const sdkOptions = req.transportRetries === undefined ? undefined : { maxRetries: 0 };
+    const retryOptions = req.transportRetries === undefined ? {} : { retries: req.transportRetries };
     const { system, rest } = splitSystem(req.messages);
     const messages: Anthropic.MessageParam[] = [...rest];
     let tokensIn = 0;
@@ -113,9 +118,10 @@ export class AnthropicProvider implements LLMProvider {
               },
             ],
             tool_choice: { type: 'tool', name: toolName },
-          }),
+          }, sdkOptions),
           req.timeoutMs ?? DEFAULT_TIMEOUT,
         ),
+        retryOptions,
       );
       tokensIn += res.usage.input_tokens;
       tokensOut += res.usage.output_tokens;
@@ -144,8 +150,11 @@ export class AnthropicProvider implements LLMProvider {
       });
     }
 
-    throw new ExternalServiceError('Anthropic structured output failed schema validation', {
-      raw: lastRaw,
+    throw new StructuredOutputError('Anthropic structured output failed schema validation', {
+      tokensIn,
+      tokensOut,
+      costUsd: estimateCost(req.model, tokensIn, tokensOut),
+      attempts: maxRetries + 1,
     });
   }
 

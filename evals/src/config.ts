@@ -29,6 +29,24 @@ export const SPAWN_TOOLS = new Set(["Task", "Agent"]);
 export const WORKFLOW_ALLOWED_TOOLS = ["Read", "Grep", "Glob", "Task", "Agent", "Skill"];
 // Never available to a model under test, whatever a case or agent definition asks for.
 export const DISALLOWED_TOOLS = ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"] as const;
+// Places with keys the session must not read: it runs as the user, so without these a prompt
+// could pull them into its output.
+// `//**` is the file system root: a plain `**` covers only the session's own folder.
+export const DENIED_READS = [
+  "//**/.env",
+  "//**/.env.*",
+  "~/.devdigest/**",
+  "~/.ssh/**",
+  "~/.aws/**",
+  "~/.config/**",
+  "~/.docker/**",
+  "~/.kube/**",
+  "~/.claude/.credentials.json",
+  "~/.claude.json",
+  "~/.git-credentials",
+  "~/.netrc",
+  "~/.npmrc",
+].map((path) => `Read(${path})`);
 
 // --- Output verbosity -------------------------------------------------------
 // Set EVAL_QUIET to suppress per-run trace/verdict spam during multi-run aggregation.

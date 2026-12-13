@@ -1,40 +1,72 @@
 /* PRRow — one clickable row in the PR list table. Ported from screen_dashboard.jsx. */
 "use client";
 
-import React from "react";
+import { useState } from "react";
+import type { CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Icon, Avatar, Badge, CircularScore } from "@devdigest/ui";
-import type { PrMeta } from "@/lib/types";
-import { RunCostBadge } from "@/components/RunCostBadge/RunCostBadge";
-import { SeverityChip } from "@/components/SeverityChip/SeverityChip";
+import type { PrMeta } from "@devdigest/shared";
+import { SIZE_COLOR, STATUS_META } from "../../constants";
 import { usePrReviews } from "@/lib/hooks/reviews";
-import { FINDINGS_FIELDS, SIZE_COLOR, STATUS_META } from "../../constants";
-import { relativeTime, sizeOf } from "../../helpers";
+import { currentFindings, relativeTime, sizeOf } from "../../helpers";
 import { s } from "../../styles";
-import { FindingsPopover } from "../FindingsPopover/FindingsPopover";
+import { FindingsPopover } from "../FindingsPopover";
+import { RunCostBadge } from "../RunCostBadge";
 
-export function PRRow({ pr, repoId }: { pr: PrMeta; repoId: string }) {
+const reviewingStyle: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  fontSize: 12,
+  fontWeight: 500,
+  color: "var(--accent-text)",
+  whiteSpace: "nowrap",
+};
+// `ddspin` is the global spin keyframe of the UI kit (src/vendor/ui/styles.css),
+// the same one the "Review in progress…" banner on the PR page uses.
+const spinnerStyle: CSSProperties = { animation: "ddspin 1s linear infinite" };
+/** Score and findings of the previous review while a new one is running. */
+const outdatedStyle: CSSProperties = { opacity: 0.4 };
+
+interface PRRowProps {
+  pr: PrMeta;
+  repoId: string;
+  /** owner/repo — lets a finding's file:line in the findings list link to GitHub. */
+  repoFullName?: string | null;
+}
+
+export function PRRow({ pr, repoId, repoFullName }: PRRowProps) {
   const t = useTranslations("prReview");
   const router = useRouter();
-  const [h, setH] = React.useState(false);
-  const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
+  const [h, setH] = useState(false);
   const st = STATUS_META[pr.status] ?? STATUS_META.needs_review!;
   const { size, lines } = sizeOf(pr);
   const reviewed = pr.score != null; // null score ⇒ PR has never been reviewed
-  const totalFindings =
-    (pr.findings_critical ?? 0) + (pr.findings_warning ?? 0) + (pr.findings_suggestion ?? 0);
-
-  const { data: reviewsData, isLoading: reviewsLoading } = usePrReviews(
-    anchorRect && totalFindings > 0 ? pr.id : undefined,
-  );
-  const latestReview = reviewsData?.find((r) => r.kind === "review");
-
+  const activeRuns = pr.active_runs ?? 0;
+  // While a review runs, the score and findings shown are the previous
+  // review's: they stay visible but step back until the new ones arrive.
+  const reviewing = activeRuns > 0;
+  const found = pr.findings_by_severity ?? null; // null ⇒ never reviewed
+  const foundTotal = found ? found.CRITICAL + found.WARNING + found.SUGGESTION : 0;
+  // The list endpoint carries counts only; the findings themselves are loaded
+  // the first time this row's findings list is opened.
+  const [findingsOpened, setFindingsOpened] = useState(false);
+  const { data: reviews } = usePrReviews(findingsOpened ? pr.id : null);
+  const listedFindings = reviews ? currentFindings(reviews) : undefined;
+  const handleFindingsOpen = (open: boolean) => {
+    if (open) setFindingsOpened(true);
+  };
   return (
     <div
       onMouseEnter={() => setH(true)}
       onMouseLeave={() => setH(false)}
-      onClick={() => router.push(`/repos/${repoId}/pulls/${pr.number}`)}
+      onClick={(e) => {
+        // A control inside the row marks itself with `data-row-action`; its
+        // clicks belong to it, not to the row.
+        if ((e.target as HTMLElement).closest("[data-row-action]")) return;
+        router.push(`/repos/${repoId}/pulls/${pr.number}`);
+      }}
       style={s.row(h)}
     >
       <div style={s.rowTitleCell}>
@@ -59,7 +91,7 @@ export function PRRow({ pr, repoId }: { pr: PrMeta; repoId: string }) {
           {size} · {lines}
         </Badge>
       </div>
-      <div style={s.scoreCell}>
+      <div data-testid="pr-score" style={reviewing ? { ...s.scoreCell, ...outdatedStyle } : s.scoreCell}>
         {reviewed ? (
           <CircularScore score={pr.score!} size={34} stroke={3} />
         ) : (
@@ -67,40 +99,42 @@ export function PRRow({ pr, repoId }: { pr: PrMeta; repoId: string }) {
         )}
       </div>
       <div
-        style={s.findingsCell}
-        onMouseEnter={(e) => {
-          e.stopPropagation();
-          setAnchorRect(e.currentTarget.getBoundingClientRect());
-        }}
-        onMouseLeave={(e) => {
-          e.stopPropagation();
-          setAnchorRect(null);
-        }}
+        data-testid="pr-findings"
+        style={reviewing ? outdatedStyle : undefined}
+        title={reviewing ? t("list.status.outdated") : undefined}
       >
-        {!reviewed || totalFindings === 0 ? (
+        {found === null ? (
           <span style={s.muted}>—</span>
+        ) : foundTotal === 0 ? (
+          <span className="tnum" style={s.muted}>
+            0
+          </span>
         ) : (
-          FINDINGS_FIELDS.map(({ sev, field }) => {
-            const n = pr[field] ?? 0;
-            if (!n) return null;
-            return <SeverityChip key={sev} sev={sev} count={n} />;
-          })
-        )}
-        {anchorRect && totalFindings > 0 && (
           <FindingsPopover
-            review={latestReview}
-            isLoading={reviewsLoading}
-            anchorRect={anchorRect}
+            counts={found}
+            findings={listedFindings}
+            heading={t("popover.findingsInPr", { count: foundTotal })}
+            repoFullName={repoFullName}
+            headSha={pr.head_sha}
+            onOpenChange={handleFindingsOpen}
+            onSelect={() => router.push(`/repos/${repoId}/pulls/${pr.number}?tab=findings`)}
           />
         )}
       </div>
       <div>
-        <Badge dot color={st.c} bg="transparent">
-          {t(`list.status.${st.labelKey}`)}
-        </Badge>
+        {reviewing ? (
+          <span role="status" style={reviewingStyle}>
+            <Icon.RefreshCw size={12} style={spinnerStyle} aria-hidden />
+            {t("list.status.reviewing", { count: activeRuns })}
+          </span>
+        ) : (
+          <Badge dot color={st.c} bg="transparent">
+            {t(`list.status.${st.labelKey}`)}
+          </Badge>
+        )}
       </div>
-      <div style={s.costCell}>
-        <RunCostBadge cost={pr.last_run_cost_usd} />
+      <div data-testid="pr-cost">
+        <RunCostBadge costUsd={pr.cost_usd} />
       </div>
       <div style={s.updatedCell}>{relativeTime(pr.updated_at)}</div>
     </div>

@@ -1,0 +1,18 @@
+{
+  "buckets": {
+    "frontend": ["client/**"],
+    "backend": ["server/**", "reviewer-core/**", "mcp-server/**", "evals/**"]
+  },
+  "skip": [
+    "**/pnpm-lock.yaml",
+    "**/package-lock.json",
+    "skills-lock.json",
+    "server/src/db/migrations/**",
+    "client/src/vendor/shared/**"
+  ],
+  "mirrors": [["server/src/vendor/shared", "client/src/vendor/shared"]],
+  "demo": {
+    "requiredFor": ["client/src/**"],
+    "exceptFor": ["**/*.test.ts", "**/*.test.tsx", "client/src/test/**", "**/test-utils.tsx"]
+  }
+}

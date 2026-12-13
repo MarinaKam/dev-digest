@@ -11,5 +11,6 @@
  */
 export const REVIEW_STRATEGY = 'single-pass' as const;
 
-/** Max findings requested per review (task line). */
-export const MAX_FINDINGS_PER_REVIEW = 5;
+/** Error of a run that the API cut off by restarting; the timeline shows it. */
+export const RESTARTED_RUN_ERROR =
+  'The API restarted while this run was in progress, so it stopped. Run the review again.';

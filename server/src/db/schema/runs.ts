@@ -18,8 +18,14 @@ export const agentRuns = pgTable('agent_runs', {
   durationMs: integer('duration_ms'),
   tokensIn: integer('tokens_in'),
   tokensOut: integer('tokens_out'),
+  /**
+   * Cost of the whole run in USD, set when the run completes. NULL = no cost
+   * data (failed/cancelled run, unknown model price, or a run made before the
+   * column existed). 0 = a free model. NULL and 0 are not interchangeable.
+   */
   costUsd: doublePrecision('cost_usd'),
-  status: text('status'),
+  /** RunStatus of the shared contract; type-only, the column stays plain text (no migration). */
+  status: text('status', { enum: ['running', 'done', 'failed', 'cancelled'] }),
   /** Failure reason when status='failed' (LLM/API error, timeout, quota, …). */
   error: text('error'),
   source: text('source', { enum: ['local', 'ci'] }).notNull().default('local'),

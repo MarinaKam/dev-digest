@@ -1,26 +1,17 @@
-/**
- * Project-context discovery configuration.
- *
- * Discovery walks the repo clone and returns EVERY `.md` file, badged by its
- * top-level folder, except files inside an excluded directory:
- *   - any dot-directory (name starting with ".") — e.g. `.claude`, `.git`,
- *     `.github`, `.vscode`: config/tooling folders, not project docs;
- *   - the vendor/build directories named in `EXCLUDED_DIR_NAMES`.
- *
- * Add a name to `EXCLUDED_DIR_NAMES` to hide another non-dot vendor tree.
- */
+/** Listing cap per repository (NFR-2). */
+export const MAX_LISTED_DOCS = 2000;
 
-// Re-export the canonical type from the shared contract so callers only need
-// one import path. `BucketName` is now a free-form string (the top-level
-// folder name) — see contracts/project-context.ts.
-export type { BucketName } from '@devdigest/shared';
+/** Largest saved document, in UTF-8 bytes (NFR-8). */
+export const MAX_SAVE_BYTES = 204_800;
 
-/**
- * Non-dot directory names pruned anywhere in the tree. Dot-directories are
- * excluded by a separate rule (name starting with "."), so they are not
- * listed here.
- */
-export const EXCLUDED_DIR_NAMES = ['node_modules'] as const;
+/** Documents whose tokens are counted at the same time on a cold cache. */
+export const TOKEN_READ_CONCURRENCY = 32;
 
-/** Bucket badge for `.md` files that sit at the repo root (no folder). */
-export const ROOT_BUCKET = 'root';
+/** Entries of the token cache before it is emptied (REC3); bounds the memory of a long-lived server. */
+export const TOKEN_CACHE_MAX_ENTRIES = 20_000;
+
+/** Longest a Reindex request waits for the sync with GitHub (fetch + reset). */
+export const REINDEX_TIMEOUT_MS = 60_000;
+
+/** Rate limit of the reindex route. */
+export const REINDEX_RATE_LIMIT = { max: 10, timeWindow: '1 minute' } as const;

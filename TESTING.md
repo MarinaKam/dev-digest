@@ -31,6 +31,7 @@ If a test wouldn't catch a class of regression we care about, we don't write it.
 | server-integration | `server/` | integration (real Postgres) | vitest | `server-integration.yml` | **yes** |
 | reviewer-core | `reviewer-core/` | unit (engine) | vitest | `reviewer-core.yml` | no |
 | e2e web | `e2e/` | browser e2e (deterministic) | agent-browser + `run.ts` | `e2e-web.yml` | yes (stack) |
+| evals engine | `evals/src/` | unit (no model calls) | vitest | `evals-unit.yml` | no |
 
 ## What each suite covers
 
@@ -56,23 +57,48 @@ and a `run` with a stubbed model → grounded findings. No DB / GitHub / FS.
 main journeys (boot → PR list → PR detail; agents) against a real seeded stack.
 No `chat`, no model key.
 
+**evals engine** — the judge, the statistics and the sandbox options with a stubbed model.
+The evals themselves start real model sessions and are run by hand: `evals/README.md`.
+
 ## Running locally
 
 ```sh
 # per package
-cd client        && pnpm test           # + pnpm typecheck
+cd client        && pnpm test           # + pnpm typecheck, pnpm lint
 cd reviewer-core && npm test
+cd evals         && pnpm exec vitest run src --reporter=default   # free; + pnpm typecheck
 
 # server — the unit/integration split (see note below)
 cd server && pnpm exec vitest run --exclude '**/*.it.test.ts'   # unit, no Docker
 cd server && pnpm exec vitest run .it.test                      # integration, needs Docker
 cd server && pnpm test                                          # both
+cd server && pnpm test:perf                                     # timing guards (*.perf.test.ts), idle machine, after touching the tokenizer
 
 # browser e2e (needs the full stack + agent-browser CLI)
 ./scripts/dev.sh
 npm i -g agent-browser && agent-browser install
 cd e2e && npm install && npm test
 ```
+
+## Linting
+
+`biome.json` at the repo root configures [Biome](https://biomejs.dev) for all
+four packages: the linter only (formatting is not Biome's job here), the
+recommended rule preset plus the React and Next rule domains. Each package has
+a `lint` script (`pnpm lint` in `client/` and `server/`, `npm run lint` in
+`reviewer-core/` and `e2e/`), and the `client`, `server-unit` and
+`reviewer-core` workflows run it after the type check.
+
+- `lint` fails on errors only. The starter code does not pass about a hundred
+  recommended rules, most of them accessibility rules in the vendored UI kit;
+  those rules are downgraded to warnings for a fixed list of starter paths in
+  the `overrides` block. Every file outside that list is checked at full
+  strength.
+- The list is a baseline: it should shrink, never grow. New code that trips a
+  rule is fixed, or one line is suppressed with
+  `// biome-ignore lint/<group>/<rule>: <reason>`.
+- Do not run `biome lint --write` across a package. It would rewrite hundreds
+  of starter files in one change.
 
 ## Conventions
 

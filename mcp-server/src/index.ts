@@ -1,75 +1,48 @@
-/**
- * DevDigest MCP Server — composition root (T10).
- *
- * This is the ONLY place where concrete dependencies are constructed and wired.
- * Responsibilities:
- *  1. Build the McpServer instance.
- *  2. Construct the HTTP client from config.
- *  3. Wire application-core functions (resolve, findings, run-review) into each
- *     tool's deps and register all 5 tools.
- *  4. Connect the StdioServerTransport — exactly once.
- *
- * IMPORTANT: stdout is the JSON-RPC channel. ALL logging uses `log` (stderr).
- * Never call console.log anywhere under src/.
- */
-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-
 import { config } from './config.js';
-import { log } from './log.js';
-import { createClient } from './http/client.js';
-
-import { registerListAgents } from './tools/list-agents.js';
+import { HttpDevDigestApi } from './http/client.js';
+import { attachMcpLogger, log } from './log.js';
+import { registerGetBlastRadius } from './tools/get-blast-radius.js';
 import { registerGetConventions } from './tools/get-conventions.js';
 import { registerGetFindings } from './tools/get-findings.js';
+import { registerListAgents } from './tools/list-agents.js';
 import { registerRunAgentOnPr } from './tools/run-agent-on-pr.js';
-import { registerGetBlastRadius } from './tools/get-blast-radius.js';
 
-import { resolveRepoId, resolvePullId } from './core/resolve.js';
-import { pickReview, shapeFindings } from './core/findings.js';
-import { runReviewAndWait } from './core/run-review.js';
+const INSTRUCTIONS =
+  "DevDigest: local AI pull-request review. Use these tools to list DevDigest reviewer agents, run an agent on a GitHub PR and read its grounded findings, read a repo's accepted coding conventions, and read a PR's blast radius (callers, endpoints, crons, prior PRs) from the code index.";
 
 async function main(): Promise<void> {
-  log.info('DevDigest MCP server starting', { apiUrl: config.apiUrl });
+  const api = new HttpDevDigestApi(config.apiUrl);
+  const server = new McpServer(
+    { name: 'devdigest', version: '0.1.0' },
+    { instructions: INSTRUCTIONS, capabilities: { logging: {} } },
+  );
 
-  // Build the MCP server
-  const server = new McpServer({
-    name: 'devdigest',
-    version: '0.1.0',
+  registerListAgents(server, api, config.apiUrl);
+  registerRunAgentOnPr(server, api, config.apiUrl, {
+    pollIntervalMs: config.pollIntervalMs,
+    runTimeoutMs: config.runTimeoutMs,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
+  registerGetFindings(server, api, config.apiUrl);
+  registerGetConventions(server, api, config.apiUrl);
+  registerGetBlastRadius(server, api, config.apiUrl);
 
-  // Construct the HTTP client (single instance shared by all tools)
-  const client = createClient();
+  // Forward logs to the client only once it has finished the handshake.
+  server.server.oninitialized = () => {
+    attachMcpLogger((level, text) => {
+      server.server
+        .sendLoggingMessage({ level, logger: 'devdigest', data: text })
+        .catch(() => undefined);
+    });
+  };
 
-  // Register all 5 tools — inject application-core deps at the composition root
-  registerListAgents(server, client);
-
-  registerGetConventions(server, client, { resolveRepoId });
-
-  registerGetFindings(server, client, {
-    resolvePullId,
-    pickReview,
-    shapeFindings,
-  });
-
-  registerRunAgentOnPr(server, client, {
-    resolvePullId,
-    runReviewAndWait,
-    pickReview,
-    shapeFindings,
-  });
-
-  registerGetBlastRadius(server, client, { resolvePullId });
-
-  // Connect the stdio transport — exactly once
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-
-  log.info('DevDigest MCP server ready — waiting on stdio');
+  await server.connect(new StdioServerTransport());
+  log.info('devdigest MCP server ready', { api: config.apiUrl });
 }
 
 main().catch((err: unknown) => {
-  log.error('Fatal error during MCP server startup', err);
+  log.error('startup failed', { message: err instanceof Error ? err.message : String(err) });
   process.exit(1);
 });

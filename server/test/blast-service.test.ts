@@ -1,154 +1,162 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { BlastRadius } from '@devdigest/shared';
 import { BlastService } from '../src/modules/blast/service.js';
-import { BlastRadiusResult } from '../src/vendor/shared/contracts/brief.js';
 import { NotFoundError } from '../src/platform/errors.js';
-import type { BlastResult } from '../src/modules/repo-intel/types.js';
 
 /**
- * Hermetic BlastService test — no Postgres, no clone, no real LLM.
- *
- * Exercises the mapping logic that the live "degraded / no_data" path skips:
- * internal BlastResult → HTTP BlastRadiusResult, prior-PR date → ISO string,
- * and the best-effort LLM summary. Each result is parsed against the Zod
- * contract so a shape regression fails the test.
+ * BlastService with no database and no app: the repository is patched and the
+ * repo-intel facade is a local fake. The container exposes `llm`, `codeIndex`
+ * and `sourceParser` as getters that throw, so any use of a model or of the
+ * clone fails the test (P2.1, P2.4, D12).
  */
 
-const SAMPLE_BLAST: BlastResult = {
-  changedSymbols: [
-    { file: 'src/middleware/ratelimit.ts', name: 'rateLimit', kind: 'function' },
-  ],
+const PULL = { id: 'pr-1', repoId: 'repo-1', number: 7 };
+const PATHS = ['src/changed.ts'];
+
+const SOURCE = {
+  changedSymbols: [{ file: 'src/changed.ts', name: 'hot', kind: 'function' }],
   callers: [
-    {
-      file: 'src/api/public/webhooks.ts',
-      symbol: 'handleWebhook',
-      viaSymbol: 'rateLimit',
-      line: 42,
-      rank: 3,
-    },
+    { file: 'src/a.ts', symbol: 'useHot', viaSymbol: 'hot', line: 4, rank: 0.9 },
+    { file: 'src/b.ts', symbol: 'alsoHot', viaSymbol: 'hot', line: 9, rank: 0.5 },
   ],
-  impactedEndpoints: ['POST /webhooks', 'GET /users'],
-  factsByFile: {
-    'src/api/public/webhooks.ts': { endpoints: ['POST /webhooks'], crons: [] },
-  },
+  impactedEndpoints: ['GET /a'],
+  factsByFile: { 'src/a.ts': { endpoints: ['GET /a'], crons: [] } },
+  limits: { maxCallersPerSymbol: 20, bfsDepth: 2 },
 };
 
-/** Build a BlastService with its repository + container deps faked. */
-function buildService(opts: {
-  changedFiles: string[];
-  blast?: BlastResult;
-  priorPrs?: Array<{
-    id: string;
-    number: number;
-    title: string;
-    openedAt: Date | null;
-    status: string;
-  }>;
-  prMissing?: boolean;
-  withLlm?: boolean;
-}): BlastService {
-  const container = {
-    // resolveFeatureModel reads settings; [] → falls back to registry default.
-    db: {
-      select: () => ({ from: () => ({ where: async () => [] }) }),
-    },
-    repoIntel: {
-      getBlastRadius: async () => opts.blast ?? SAMPLE_BLAST,
-    },
-    llm: async () => ({
-      complete: async () => ({ text: '  Impacts the public webhooks path.  ' }),
-    }),
-  } as never;
+type IndexStatus = 'full' | 'partial' | 'degraded' | 'failed';
 
-  const svc = new BlastService(container);
-
-  (svc as unknown as { repo: Record<string, unknown> }).repo = {
-    resolvePrAndRepo: async () =>
-      opts.prMissing
-        ? { pr: null, repo: null }
-        : { pr: { id: 'pr1', repoId: 'repo1' }, repo: { id: 'repo1' } },
-    getChangedFilePaths: async () => opts.changedFiles,
-    findPriorPrsTouchingSameFiles: async () => opts.priorPrs ?? [],
-  };
-
-  // When the LLM should be exercised we keep the mock above; otherwise make the
-  // summary path throw so it is swallowed and `summary` stays undefined.
-  if (!opts.withLlm) {
-    (container as unknown as { llm: unknown }).llm = async () => {
-      throw new Error('no llm in this test');
-    };
-  }
-
-  return svc;
+function indexState(status: IndexStatus, extra: Record<string, unknown> = {}) {
+  return { status, lastIndexedSha: 'abc1234', ...extra };
 }
 
-describe('BlastService.getForPr', () => {
-  it('maps internal blast result to the HTTP contract', async () => {
-    const svc = buildService({
-      changedFiles: ['src/middleware/ratelimit.ts'],
-      priorPrs: [
-        {
-          id: 'pr-old',
-          number: 471,
-          title: 'Introduce limiter scaffolding',
-          openedAt: new Date('2026-01-15T10:00:00.000Z'),
-          status: 'merged',
-        },
-      ],
-      withLlm: true,
-    });
-
-    const result = await svc.getForPr('pr1', 'ws1');
-
-    // Conforms to the Zod contract.
-    expect(() => BlastRadiusResult.parse(result)).not.toThrow();
-
-    expect(result.changedSymbols).toEqual(SAMPLE_BLAST.changedSymbols);
-    expect(result.callers).toEqual(SAMPLE_BLAST.callers);
-    expect(result.impactedEndpoints).toEqual(['POST /webhooks', 'GET /users']);
-    // Date → ISO string mapping.
-    expect(result.priorPrs).toEqual([
+function build(opts: {
+  index?: ReturnType<typeof indexState>;
+  blast?: () => Promise<unknown>;
+  state?: () => Promise<unknown>;
+  pull?: typeof PULL | undefined;
+}) {
+  const getBlastRadius = vi.fn(opts.blast ?? (async () => SOURCE));
+  const getIndexState = vi.fn(opts.state ?? (async () => opts.index ?? indexState('full')));
+  const repoIntel = { getBlastRadius, getIndexState };
+  const container = {
+    db: {},
+    repoIntel,
+    get llm(): never {
+      throw new Error('blast must not use a model');
+    },
+    get codeIndex(): never {
+      throw new Error('blast must not read the clone');
+    },
+    get sourceParser(): never {
+      throw new Error('blast must not re-parse');
+    },
+  } as never;
+  const svc = new BlastService(container);
+  const repo = {
+    findPull: vi.fn(async () => ('pull' in opts ? opts.pull : PULL)),
+    listChangedPaths: vi.fn(async () => PATHS),
+    listPriorPulls: vi.fn(async () => [
       {
-        id: 'pr-old',
-        number: 471,
-        title: 'Introduce limiter scaffolding',
-        openedAt: '2026-01-15T10:00:00.000Z',
-        status: 'merged',
+        number: 3,
+        title: 'older',
+        author: 'someone',
+        updatedAt: new Date('2020-01-02T00:00:00Z'),
+        openedAt: null,
+        overlap: PATHS,
       },
-    ]);
-    // Trimmed LLM summary.
-    expect(result.summary).toBe('Impacts the public webhooks path.');
+    ]),
+  };
+  (svc as unknown as { repo: unknown }).repo = repo;
+  return { svc, getBlastRadius, getIndexState, repo };
+}
+
+function recorder() {
+  const calls = { info: [] as unknown[][], warn: [] as unknown[][] };
+  const log = {
+    info: (...args: unknown[]) => void calls.info.push(args),
+    warn: (...args: unknown[]) => void calls.warn.push(args),
+    error: () => undefined,
+    debug: () => undefined,
+  };
+  return { log, calls };
+}
+
+describe('BlastService.get', () => {
+  it('logs once that the blast was read from the index, with the index status and sha', async () => {
+    const { svc } = build({});
+    const { log, calls } = recorder();
+
+    const res = await svc.get('ws-1', PULL.id, log);
+
+    expect(calls.warn).toEqual([]);
+    expect(calls.info).toHaveLength(1);
+    const [obj, msg] = calls.info[0] as [Record<string, unknown>, string];
+    expect(msg).toContain('read from the ready index');
+    expect(obj).toMatchObject({ index_status: 'full', indexed_sha: 'abc1234', degraded: false });
+    expect(obj).toMatchObject({ source: 'repo-intel-index', reparsed: false });
+    // The body is a valid, strict contract response with the mapped callers and history.
+    const body = BlastRadius.strict().parse(res);
+    expect(body.downstream[0]?.callers.map((c) => c.file)).toEqual(['src/a.ts', 'src/b.ts']);
+    expect(body.history.map((h) => h.pr_number)).toEqual([3]);
   });
 
-  it('returns a degraded no_data result when the PR has no changed files', async () => {
-    const svc = buildService({ changedFiles: [] });
-    const result = await svc.getForPr('pr1', 'ws1');
+  it('reads the facade once, for the changed paths, with the clone fallback off', async () => {
+    const { svc, getBlastRadius, repo } = build({});
 
-    expect(() => BlastRadiusResult.parse(result)).not.toThrow();
-    expect(result).toMatchObject({
-      changedSymbols: [],
-      callers: [],
-      impactedEndpoints: [],
+    await svc.get('ws-1', PULL.id, recorder().log);
+
+    expect(getBlastRadius).toHaveBeenCalledTimes(1);
+    expect(getBlastRadius).toHaveBeenCalledWith('repo-1', PATHS, { allowFallback: false });
+    // Workspace scoping reaches every read.
+    expect(repo.findPull).toHaveBeenCalledWith('ws-1', PULL.id);
+    expect(repo.listChangedPaths).toHaveBeenCalledWith('ws-1', PULL.id);
+  });
+
+  it.each([
+    ['partial', 'index_partial'],
+    ['failed', 'index_failed'],
+  ] as const)('marks a %s index degraded with reason %s', async (status, reason) => {
+    const { svc } = build({ index: indexState(status) });
+
+    const res = await svc.get('ws-1', PULL.id, recorder().log);
+
+    expect(res).toMatchObject({ degraded: true, reason, index_status: status });
+  });
+
+  it('marks a clean index not degraded', async () => {
+    const { svc } = build({});
+    const res = await svc.get('ws-1', PULL.id, recorder().log);
+    expect(res).toMatchObject({ degraded: false, reason: null, index_status: 'full' });
+  });
+
+  it.each([
+    ['getBlastRadius', { blast: async () => Promise.reject(new Error('db down')) }],
+    ['getIndexState', { state: async () => Promise.reject(new Error('db down')) }],
+  ] as const)('degrades to read_error and warns when %s throws', async (_name, opts) => {
+    const { svc } = build(opts);
+    const { log, calls } = recorder();
+
+    const res = await svc.get('ws-1', PULL.id, log);
+
+    expect(res).toMatchObject({
       degraded: true,
-      reason: 'no_data',
+      reason: 'read_error',
+      index_status: 'degraded',
+      indexed_sha: null,
+      changed_symbols: [],
+      downstream: [],
     });
+    BlastRadius.strict().parse(res);
+    expect(calls.warn).toHaveLength(1);
+    expect(JSON.stringify(calls.warn[0])).toContain('db down');
   });
 
-  it('still returns (summary omitted) when the LLM call fails', async () => {
-    const svc = buildService({
-      changedFiles: ['src/middleware/ratelimit.ts'],
-      withLlm: false,
-    });
-    const result = await svc.getForPr('pr1', 'ws1');
+  it('throws NotFoundError for a pull request outside the workspace, before any index read', async () => {
+    const { svc, getBlastRadius, getIndexState } = build({ pull: undefined });
 
-    expect(() => BlastRadiusResult.parse(result)).not.toThrow();
-    expect(result.summary).toBeUndefined();
-    expect(result.changedSymbols).toHaveLength(1);
-  });
-
-  it('throws NotFoundError when the PR does not exist', async () => {
-    const svc = buildService({ changedFiles: [], prMissing: true });
-    await expect(svc.getForPr('missing', 'ws1')).rejects.toBeInstanceOf(
-      NotFoundError,
-    );
+    await expect(svc.get('ws-1', 'missing', recorder().log)).rejects.toBeInstanceOf(NotFoundError);
+    expect(getBlastRadius).not.toHaveBeenCalled();
+    expect(getIndexState).not.toHaveBeenCalled();
   });
 });

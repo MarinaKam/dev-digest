@@ -1,20 +1,25 @@
 {
   "name": "@devdigest/mcp-server",
   "version": "0.1.0",
+  "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "inspect": "npx @modelcontextprotocol/inspector tsx src/index.ts",
-    "call": "node scripts/call.mjs"
+    "lint": "biome lint .",
+    "inspect": "pnpm dlx @modelcontextprotocol/inspector ./node_modules/.bin/tsx src/index.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1",
-    "zod": "^3"
+    "zod": "^3.24.1"
   },
   "devDependencies": {
-    "@types/node": "^22",
-    "tsx": "^4",
-    "typescript": "^5"
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
   }
 }

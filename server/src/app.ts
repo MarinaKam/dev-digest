@@ -14,8 +14,8 @@ import { z } from 'zod';
 import { loadConfig, type AppConfig } from './platform/config.js';
 import { createDb, type Db } from './db/client.js';
 import { Container, type ContainerOverrides } from './platform/container.js';
+import { StructuredOutputError } from '@devdigest/shared';
 import { AppError } from './platform/errors.js';
-import { isAllowedHost, isAllowedOrigin } from './platform/local-only.js';
 import { modules } from './modules/index.js';
 import { ReviewService } from './modules/reviews/service.js';
 
@@ -65,7 +65,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  const container = new Container(config, db, opts.overrides);
+  const container = new Container(config, db, opts.overrides, app.log);
   app.decorate('container', container);
 
   // Reap runs left 'running' by a previous (now-dead) process — otherwise they
@@ -87,21 +87,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   // Security headers (X-Content-Type-Options, X-Frame-Options, …). The API
   // serves JSON only, so the default CSP is fine.
-  // S2 — DNS-rebinding / cross-site guard for an unauthenticated local API.
-  // Runs first on every request (including /health and CORS preflights).
-  app.addHook('onRequest', async (req, reply) => {
-    if (!isAllowedHost(req.headers.host, config.allowedHosts)) {
-      return reply.status(403).send({
-        error: { code: 'forbidden_host', message: 'Host not allowed (see API_ALLOWED_HOSTS)' },
-      });
-    }
-    if (!isAllowedOrigin(req.headers.origin, config.allowedOrigins)) {
-      return reply.status(403).send({ error: { code: 'forbidden_origin', message: 'Origin not allowed' } });
-    }
-  });
-
   await app.register(helmet);
-  await app.register(cors, { origin: config.allowedOrigins, credentials: true });
+  await app.register(cors, { origin: [config.webOrigin], credentials: true });
   await app.register(FastifySSEPlugin);
 
   // Global rate limit. Disabled under test so integration suites can hammer
@@ -168,6 +155,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       reply.status(err.statusCode).send({
         error: { code: err.code, message: err.message, details: err.details },
       });
+      return;
+    }
+    // A provider answered, but its output never validated. The usage and the
+    // model's text stay out of the response and the log.
+    if (err instanceof StructuredOutputError) {
+      app.log.warn({ code: err.code }, 'structured output failed schema validation');
+      reply.status(502).send({ error: { code: 'external_service_error', message: err.message } });
       return;
     }
     app.log.error(err);

@@ -6,11 +6,13 @@ import type {
   CodeIndex,
   Embedder,
   LLMProvider,
-  WebFetchClient,
+  FeatureModelChoice,
+  FeatureModelId,
 } from '@devdigest/shared';
 import type { AppConfig } from './config.js';
 import type { Db } from '../db/client.js';
-import { JobRunner } from './jobs.js';
+import { JobRunner, type JobLogger } from './jobs.js';
+import { JobsRepository } from './repository/jobs.js';
 import { runBus, type RunBus } from './sse.js';
 import { LocalSecretsProvider } from '../adapters/secrets/local.js';
 import { LocalNoAuthProvider } from '../adapters/auth/local.js';
@@ -25,13 +27,24 @@ import { estimateCost } from '../adapters/llm/pricing.js';
 import { PriceBook } from './price-book.js';
 import { ConfigError } from './errors.js';
 import { AgentsRepository } from '../modules/agents/repository.js';
-import { SkillsRepository } from '../modules/skills/repository.js';
 import { ReviewRepository } from '../modules/reviews/repository.js';
+import { PullsRepository } from '../modules/pulls/repository.js';
+import { RepoRepository } from '../modules/repos/repository.js';
+import { SkillsService } from '../modules/skills/service.js';
+import { RepoService } from '../modules/repos/service.js';
+import { IntentService } from '../modules/intent/service.js';
+import { PullsService } from '../modules/pulls/service.js';
+import { BlastService } from '../modules/blast/service.js';
+import { getFeatureModelOverride } from '../modules/settings/feature-models.js';
 import type { RepoIntel } from '../modules/repo-intel/types.js';
 import { RepoIntelService } from '../modules/repo-intel/service.js';
-import { type DepGraph, DepCruiseGraph } from '../adapters/depgraph/index.js';
-import { type Tokenizer, TiktokenTokenizer } from '../adapters/tokenizer/index.js';
-import { WebFetchAdapter } from '../adapters/http/web-fetch.js';
+import type { DepGraph, SourceParser, Tokenizer } from '../modules/repo-intel/ports.js';
+import { SUPPORTED_EXT } from '../modules/repo-intel/constants.js';
+import { DepCruiseGraph } from '../adapters/depgraph/index.js';
+import { TiktokenTokenizer } from '../adapters/tokenizer/index.js';
+import { AstGrepSourceParser } from '../adapters/astgrep/source-parser.js';
+import { SafeTextFetcher } from '../adapters/http/safe-text-fetcher.js';
+import type { TextFetcher } from '../modules/skills/ports.js';
 
 /**
  * DI container. One per app instance. Holds config, db, the JobRunner,
@@ -54,8 +67,16 @@ export interface ContainerOverrides {
   /** repo-intel T3 adapters — only the indexer pipeline reads these. */
   depgraph?: DepGraph;
   tokenizer?: Tokenizer;
-  /** Outbound HTTP adapter (SSRF-guarded). Tests inject MockWebFetchClient. */
-  webFetch?: WebFetchClient;
+  sourceParser?: SourceParser;
+  /** Downloads for the skill import from a URL — tests inject a stub. */
+  textFetcher?: TextFetcher;
+}
+
+/** The repositories one unit of work may write through (see `Container.unitOfWork`). */
+export interface UnitOfWork {
+  reviews: ReviewRepository;
+  pulls: PullsRepository;
+  repos: RepoRepository;
 }
 
 export class Container {
@@ -64,6 +85,8 @@ export class Container {
   readonly secrets: SecretsProvider;
   readonly auth: AuthProvider;
   readonly jobs: JobRunner;
+  /** The `jobs` table: what the runner writes, and the reads over it (spec 005). */
+  readonly jobsRepo: JobsRepository;
   readonly runBus: RunBus;
 
   private _git?: GitClient;
@@ -76,48 +99,118 @@ export class Container {
   // runs). Constructed here, in the composition root, so consuming modules use
   // `container.agentsRepo` instead of reaching into another module's folder.
   private _agentsRepo?: AgentsRepository;
-  private _skillsRepo?: SkillsRepository;
   private _reviewRepo?: ReviewRepository;
+  private _pullsRepo?: PullsRepository;
+  private _reposRepo?: RepoRepository;
+  private _skills?: SkillsService;
+  private _repos?: RepoService;
+  private _intent?: IntentService;
+  private _pulls?: PullsService;
+  private _blast?: BlastService;
+  private _textFetcher?: TextFetcher;
   private _repoIntel?: RepoIntel;
   private _depgraph?: DepGraph;
   private _tokenizer?: Tokenizer;
+  private _sourceParser?: SourceParser;
   private _priceBook?: PriceBook;
-  private _webFetch?: WebFetchClient;
 
-  constructor(config: AppConfig, db: Db, private overrides: ContainerOverrides = {}) {
+  constructor(
+    config: AppConfig,
+    db: Db,
+    private overrides: ContainerOverrides = {},
+    logger?: JobLogger,
+  ) {
     this.config = config;
     this.db = db;
     this.secrets = overrides.secrets ?? new LocalSecretsProvider(config.secretsPath);
     this.auth = overrides.auth ?? new LocalNoAuthProvider(db);
     this.runBus = runBus;
-    this.jobs = new JobRunner(db);
+    this.jobsRepo = new JobsRepository(db);
+    this.jobs = new JobRunner(this.jobsRepo, { logger });
   }
 
   get git(): GitClient {
     if (this.overrides.git) return this.overrides.git;
+    // The token is read per network command, so a token changed in Settings
+    // applies without a restart; it reaches git only as a transient header.
     this._git ??= new SimpleGitClient(this.config.cloneDir, {
-      getToken: () => this.secrets.get('GITHUB_TOKEN'),
+      token: () => this.secrets.get('GITHUB_TOKEN'),
     });
     return this._git;
-  }
-
-  /** SSRF-guarded outbound HTTP client. Override in tests via ContainerOverrides.webFetch. */
-  get webFetch(): WebFetchClient {
-    if (this.overrides.webFetch) return this.overrides.webFetch;
-    this._webFetch ??= new WebFetchAdapter();
-    return this._webFetch;
   }
 
   get agentsRepo(): AgentsRepository {
     return (this._agentsRepo ??= new AgentsRepository(this.db));
   }
 
-  get skillsRepo(): SkillsRepository {
-    return (this._skillsRepo ??= new SkillsRepository(this.db));
-  }
-
   get reviewRepo(): ReviewRepository {
     return (this._reviewRepo ??= new ReviewRepository(this.db));
+  }
+
+  get pullsRepo(): PullsRepository {
+    this._pullsRepo ??= new PullsRepository(this.db);
+    return this._pullsRepo;
+  }
+
+  get reposRepo(): RepoRepository {
+    this._reposRepo ??= new RepoRepository(this.db);
+    return this._reposRepo;
+  }
+
+  /** Repos use cases for other modules (pulls and polling retry a stale failed clone, spec 005). */
+  get repos(): RepoService {
+    this._repos ??= new RepoService(this);
+    return this._repos;
+  }
+
+  /** Skills use cases for other modules (the conventions extractor saves its skill here). */
+  get skills(): SkillsService {
+    this._skills ??= new SkillsService(this);
+    return this._skills;
+  }
+
+  /** Intent use cases (one instance per container: it holds the in-flight de-dup map). */
+  get intent(): IntentService {
+    this._intent ??= new IntentService(this);
+    return this._intent;
+  }
+
+  /** Pulls use cases for other modules (the brief refreshes a PR's detail through it). */
+  get pulls(): PullsService {
+    this._pulls ??= new PullsService(this);
+    return this._pulls;
+  }
+
+  /** Blast-radius use cases for other modules (one instance per container). */
+  get blast(): BlastService {
+    this._blast ??= new BlastService(this);
+    return this._blast;
+  }
+
+  /** Public-https text downloads with the SSRF guard (skill import from a URL). */
+  get textFetcher(): TextFetcher {
+    this._textFetcher ??= this.overrides.textFetcher ?? new SafeTextFetcher();
+    return this._textFetcher;
+  }
+
+  /** The workspace's model choice for a system feature, or `undefined` when unset. */
+  featureModelOverride(workspaceId: string, id: FeatureModelId): Promise<FeatureModelChoice | undefined> {
+    return getFeatureModelOverride(this, workspaceId, id);
+  }
+
+  /**
+   * Run `fn` as one transaction over the repositories of more than one module:
+   * everything written through `work` is committed together, or nothing is when
+   * `fn` throws. For a unit inside one module use that repository's own method.
+   */
+  unitOfWork<T>(fn: (work: UnitOfWork) => Promise<T>): Promise<T> {
+    return this.db.transaction((tx) =>
+      fn({
+        reviews: new ReviewRepository(tx),
+        pulls: new PullsRepository(tx),
+        repos: new RepoRepository(tx),
+      }),
+    );
   }
 
   get codeIndex(): CodeIndex {
@@ -140,7 +233,7 @@ export class Container {
   /** Import-graph builder (dependency-cruiser). T3 indexer pipeline only. */
   get depgraph(): DepGraph {
     if (this.overrides.depgraph) return this.overrides.depgraph;
-    this._depgraph ??= new DepCruiseGraph();
+    this._depgraph ??= new DepCruiseGraph(SUPPORTED_EXT);
     return this._depgraph;
   }
 
@@ -149,6 +242,13 @@ export class Container {
     if (this.overrides.tokenizer) return this.overrides.tokenizer;
     this._tokenizer ??= new TiktokenTokenizer();
     return this._tokenizer;
+  }
+
+  /** Source parser (ast-grep + regex extractor) for the indexer and the facade. */
+  get sourceParser(): SourceParser {
+    if (this.overrides.sourceParser) return this.overrides.sourceParser;
+    this._sourceParser ??= new AstGrepSourceParser();
+    return this._sourceParser;
   }
 
   /**
@@ -190,29 +290,9 @@ export class Container {
     return provider;
   }
 
-  /**
-   * S11 (security hardening) — a provider built from a CANDIDATE key,
-   * neither read from nor written to the secrets store and not cached. Used
-   * by "Test connection" so a typo is verified before it can overwrite a
-   * working key.
-   */
-  async llmWithKey(id: 'openai' | 'anthropic' | 'openrouter', key: string): Promise<LLMProvider> {
-    const injected = this.overrides.llm?.[id];
-    if (injected) return injected;
-    return this.buildLlm(id, key);
-  }
-
-  /** S11 — a GitHub client for a candidate token, not persisted or cached. */
-  githubWithToken(token: string): GitHubClient {
-    return this.overrides.github ?? new OctokitGitHubClient(token);
-  }
-
-  private async buildLlm(
-    id: 'openai' | 'anthropic' | 'openrouter',
-    keyOverride?: string,
-  ): Promise<LLMProvider> {
+  private async buildLlm(id: 'openai' | 'anthropic' | 'openrouter'): Promise<LLMProvider> {
     if (id === 'openai') {
-      const key = keyOverride ?? (await this.secrets.get('OPENAI_API_KEY'));
+      const key = await this.secrets.get('OPENAI_API_KEY');
       if (!key) throw new ConfigError('OPENAI_API_KEY is not configured');
       return new OpenAIProvider(key);
     }
@@ -220,14 +300,14 @@ export class Container {
       // Single OpenRouter provider lives in reviewer-core (shared with the CI
       // runner); inject the PriceBook so cost attribution uses LIVE OpenRouter
       // prices (with the static table as a fallback) rather than a hardcoded one.
-      const key = keyOverride ?? (await this.secrets.get('OPENROUTER_API_KEY'));
+      const key = await this.secrets.get('OPENROUTER_API_KEY');
       if (!key) throw new ConfigError('OPENROUTER_API_KEY is not configured');
       return new OpenRouterProvider(key, {
         estimateCost: (model, tokensIn, tokensOut) =>
           this.priceBook.estimate(model, tokensIn, tokensOut),
       });
     }
-    const key = keyOverride ?? (await this.secrets.get('ANTHROPIC_API_KEY'));
+    const key = await this.secrets.get('ANTHROPIC_API_KEY');
     if (!key) throw new ConfigError('ANTHROPIC_API_KEY is not configured');
     return new AnthropicProvider(key);
   }

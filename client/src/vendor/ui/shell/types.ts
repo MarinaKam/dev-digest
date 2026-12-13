@@ -14,6 +14,8 @@ export interface RepoSummary {
   full_name: string;
   default_branch?: string;
   syncedLabel?: string;
+  /** Short warning shown instead of `syncedLabel` when the repo cannot be reached (e.g. "no access"). */
+  warning?: string;
 }
 
 export interface ShellContext {

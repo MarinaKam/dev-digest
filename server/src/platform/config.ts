@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { z } from 'zod';
 import { homedir } from 'node:os';
 import { join, isAbsolute, resolve } from 'node:path';
+import { DEFAULT_CONTEXT_GLOBS, compileContextGlobs } from '../modules/_shared/context-paths.js';
 
 /**
  * Central, zod-validated environment config. Loaded once at startup.
@@ -26,26 +27,21 @@ const EnvSchema = z.object({
   // Note: even when on, sections only populate once the repo is indexed; an
   // unindexed repo degrades gracefully. Per-agent override: agents.repo_intel.
   REPO_INTEL_ENABLED: z.string().optional(),
-  // Outbound HTTP fetch for external URL references (e.g. Google Docs, Notion).
-  // Default ON — SSRF-guarded via WebFetchAdapter. Set EXTERNAL_FETCH_ENABLED=false
-  // to disable all external-URL fetching org-wide (repo-file and github references
-  // are unaffected by this flag).
-  EXTERNAL_FETCH_ENABLED: z.string().optional(),
   API_PORT: z.coerce.number().int().default(3001),
-  // S2 (security hardening) — the API has no authentication, so it
-  // binds to loopback by default. Binding anything wider (e.g. 0.0.0.0 inside
-  // a container) exposes every route to the network: only do it behind your
-  // own access control, and list the hostnames clients will use in
-  // API_ALLOWED_HOSTS or the Host check rejects them.
-  API_HOST: z.string().min(1).default('127.0.0.1'),
-  API_ALLOWED_HOSTS: z.string().optional(),
   WEB_PORT: z.coerce.number().int().default(3000),
   DEVDIGEST_CLONE_DIR: z.string().optional(),
+  // Local debugging aid: add a per-file diff breakdown and a hash per prompt
+  // section to the `prompt: assembled` log record. Only honoured when
+  // NODE_ENV=development (see loadConfig). Never adds section text.
+  PROMPT_LOG_VERBOSE: z.string().optional(),
+  // Project context: comma-separated repo-relative globs bounding which `.md`
+  // files are listed, read and saved. Empty → default. Checked at boot.
+  PROJECT_CONTEXT_GLOBS: z.string().optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  // dotenv loads a blank `LOG_LEVEL=` line as '' (not undefined), which would
-  // fail the enum. Treat empty/whitespace as unset so the default below applies.
+  // `.env` (and .env.example) ship `LOG_LEVEL=` empty; an empty string is not a
+  // valid enum member, so coerce '' → undefined to fall through to the default.
   LOG_LEVEL: z.preprocess(
-    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    (v) => (v === '' ? undefined : v),
     z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   ),
 });
@@ -53,15 +49,6 @@ const EnvSchema = z.object({
 export type AppConfig = {
   databaseUrl: string;
   apiPort: number;
-  /** Interface the API listens on. Loopback unless API_HOST says otherwise. */
-  apiHost: string;
-  /**
-   * Hostnames (no port, lowercase) accepted in the `Host` header — the
-   * DNS-rebinding guard in `platform/local-only.ts`.
-   */
-  allowedHosts: string[];
-  /** Browser origins allowed to call the API (CORS + Origin check). */
-  allowedOrigins: string[];
   webPort: number;
   /** Absolute path where repos are cloned (~/.devdigest/workspace by default). */
   cloneDir: string;
@@ -81,32 +68,60 @@ export type AppConfig = {
    */
   repoIntelEnabled: boolean;
   /**
-   * Whether outbound HTTP fetch for external URL references is enabled.
-   * Default true — SSRF-guarded. Set EXTERNAL_FETCH_ENABLED=false to disable
-   * org-wide (repo-file and github references are unaffected).
+   * Verbose `prompt: assembled` records (per-file diff sizes, section hashes).
+   * True only when PROMPT_LOG_VERBOSE=1 AND NODE_ENV=development; ignored in
+   * every other environment.
    */
-  externalFetchEnabled: boolean;
+  promptLogVerbose: boolean;
+  /** Repo-relative globs of the project-context documents (PROJECT_CONTEXT_GLOBS). */
+  projectContextGlobs: string[];
 };
+
+/**
+ * Host ports of the development Postgres: 5432 in `docker-compose.yml`, 5433
+ * where a local Compose override moves it (`e2e/docs/flow-conventions.md`).
+ * Testcontainers publishes on a random high port, so it never matches.
+ */
+const DEV_DATABASE_PORTS = new Set(['5432', '5433']);
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** True when the URL points at the development database on this machine. */
+function isDevDatabase(databaseUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    return false;
+  }
+  return LOOPBACK_HOSTS.has(url.hostname) && DEV_DATABASE_PORTS.has(url.port || '5432');
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = EnvSchema.parse(env);
+  // Booting the app reaps every `running` review in its database. A test run
+  // pointed at the development database would fail the developer's reviews.
+  if (parsed.NODE_ENV === 'test' && isDevDatabase(parsed.DATABASE_URL)) {
+    throw new Error(
+      'NODE_ENV=test refuses the development database (localhost:5432/5433). ' +
+        'Tests get DATABASE_URL from test/setup/test-database-url.ts or a Testcontainers handle.',
+    );
+  }
+  const projectContextGlobs = (parsed.PROJECT_CONTEXT_GLOBS ?? '')
+    .split(',')
+    .map((g) => g.trim())
+    .filter((g) => g.length > 0);
+  if (projectContextGlobs.length === 0) projectContextGlobs.push(...DEFAULT_CONTEXT_GLOBS);
+  try {
+    compileContextGlobs(projectContextGlobs);
+  } catch (err) {
+    throw new Error(`PROJECT_CONTEXT_GLOBS: ${err instanceof Error ? err.message : String(err)}`);
+  }
   const cloneDirRaw =
     parsed.DEVDIGEST_CLONE_DIR ?? join(homedir(), '.devdigest', 'workspace');
   const cloneDir = isAbsolute(cloneDirRaw) ? cloneDirRaw : resolve(process.cwd(), cloneDirRaw);
   return {
     databaseUrl: parsed.DATABASE_URL,
     apiPort: parsed.API_PORT,
-    apiHost: parsed.API_HOST,
-    allowedHosts: [
-      'localhost',
-      '127.0.0.1',
-      '::1',
-      ...(parsed.API_ALLOWED_HOSTS ?? '')
-        .split(',')
-        .map((h) => h.trim().toLowerCase())
-        .filter((h) => h.length > 0),
-    ],
-    allowedOrigins: [`http://localhost:${parsed.WEB_PORT}`, `http://127.0.0.1:${parsed.WEB_PORT}`],
     webPort: parsed.WEB_PORT,
     cloneDir,
     secretsPath: join(homedir(), '.devdigest', 'secrets.json'),
@@ -115,6 +130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webOrigin: `http://localhost:${parsed.WEB_PORT}`,
     embeddingsEnabled: parsed.EMBEDDINGS_ENABLED === 'true',
     repoIntelEnabled: parsed.REPO_INTEL_ENABLED !== 'false',
-    externalFetchEnabled: parsed.EXTERNAL_FETCH_ENABLED !== 'false',
+    promptLogVerbose: parsed.PROMPT_LOG_VERBOSE === '1' && parsed.NODE_ENV === 'development',
+    projectContextGlobs,
   };
 }

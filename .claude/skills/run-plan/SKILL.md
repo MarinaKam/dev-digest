@@ -1,146 +1,259 @@
 ---
 name: run-plan
-description: >
-  Runs an already-approved DevDigest Implementation Plan end-to-end: dispatches implementer agents
-  per the plan's DAG (multi-agent by non-overlapping owned paths, or single-agent), then gates with
-  architecture-reviewer + plan-verifier in parallel, then resolves their comments in a bounded fix
-  loop. Starts FROM a plan — spec authoring (spec-creator) and planning (implementation-planner) are
-  run separately/manually beforehand. Never pushes or merges.
-  TRIGGER when: "run the plan", "/run-plan", "execute the plan", "implement this plan",
-  "implement docs/plans/<x>.md", "run-plan plan:<path>".
-  Does NOT cover: writing specs, writing the plan, authoring tests (test-writer is not invoked here),
-  pushing/merging (run pr-self-review before push).
+description: "Implements an approved Implementation Plan (docs/plans/<feature>.md, written by the implementation-planner agent) without stopping for the user, in a session started inside a sibling worktree: locked installs, implementers along the plan's Depends-on DAG (in parallel by Owned paths in multi-agent mode), then architecture-reviewer and plan-verifier in parallel, then a bounded fix loop, then commits, pr-self-review and the pull request. Does not write specs or plans: spec-creator and implementation-planner are run separately by the user. Use when the user types /run-plan plan:<path>."
+argument-hint: "plan:<docs/plans/<feature>.md> [mode:multi|single] [max-fix:<n>]"
+disable-model-invocation: true
+metadata:
+  version: "3.1.0"
 ---
 
-# Run Plan — Implementation Plan executor
+# Run plan
 
-> **Take an approved Implementation Plan and drive it to reviewed code: implement per the DAG, gate
-> with architecture-reviewer + plan-verifier, and resolve their comments in a bounded fix loop.**
+Implements one approved plan, from the first install to the open pull request,
+without stopping for the user. The user approved the spec and the plan before
+the run, reviews the diff in the pull request and merges it. The main session
+orchestrates every step; no agent starts another writer.
 
-You are the **orchestrator**, running in the main session. The spec and the plan already exist and
-were approved by a human beforehand (you run `spec-creator` and `implementation-planner` separately —
-they are **not** part of this command). You do **not** implement or review yourself — you dispatch the
-specialized agents and keep only their short final reports in context, so your context stays lean and
-cheap. Spawn agents with the `Agent` tool; run independent agents **concurrently** (multiple tool
-calls in one message).
+Not part of this command: `spec-creator` and `implementation-planner` (the
+user runs them separately, before), and `test-writer` (switched off for now
+to save tokens: tests come from the implementers, see Step 4).
 
-## Inputs (args)
+Project conventions win: check commands come from the root `AGENTS.md`
+"Verify a change" and the package `AGENTS.md`, never from memory.
+
+## Arguments
 
 | Token | Meaning | Default |
-|-------|---------|---------|
-| `plan:<path>` | Path to the approved Implementation Plan. **Required.** | — |
-| free-text prose | Optional notes / constraints for this run (e.g. "skip phase 3 for now"). | — |
-| `mode:multi` / `mode:single` | Override the plan's Execution mode. | read from the plan |
-| `max-fix:<n>` | Cap on the architecture-review fix loop (Step 3). | `3` |
+|---|---|---|
+| `plan:<path>` | the approved plan, required | — |
+| `mode:multi\|single` | overrides the plan's `Execution mode` | the plan's |
+| `max-fix:<n>` | fix-loop rounds after review | `3` |
 
-If no `plan:` is given, ask for the plan path and stop — do not guess. State your interpretation of
-the args in one line before starting.
+Without `plan:`, ask for it and stop.
 
-## Guardrails (always)
+## Rules for the whole run
 
-- **Starts from a plan.** Do not author a spec or a plan here. If the plan is missing or unreadable,
-  stop and say so.
-- **No test-writer.** A dedicated test-authoring pass is intentionally disabled for this command.
-  Coverage comes only from each implementer's self-verification (the module's existing tests +
-  typecheck). Do not spawn `test-writer`.
-- **Never `git push`, merge, or open a PR.** The run ends at a review-clean working tree plus a
-  recommendation to run `pr-self-review`.
-- **Bound the fix loop** to `max-fix` iterations. Never loop forever; if findings remain, stop and
-  report them for a human.
-- **Respect owned-path non-overlap** whenever you run implementers concurrently.
-- **Keep context lean.** Hold the plan path and each agent's short report — never paste an agent's
-  full working transcript back into your own reasoning.
+- **No live app, no dev database.** Never open `localhost:3000` /
+  `localhost:3001`, never start the server or `scripts/dev.sh`, never run SQL,
+  seeds or migrations against the development database. Every agent brief
+  repeats this rule.
+- **No e2e runs.** `npm run e2e:hermetic` is not part of this command; e2e ACs
+  go to the user in the report.
+- **Git writes by the main session only.** It commits, pushes the run's own
+  branch and opens the pull request. Subagents make no git writes. Nobody
+  merges into `main`, force-pushes or pushes another branch.
+- **No worktree of its own for a subagent**, no `isolation: "worktree"`.
+  Implementers share the run's worktree and branch; Owned paths keep them apart.
+- **Only the locked install**, in the forms of the root `AGENTS.md` "Sibling
+  worktrees". An install that changes a lock file, `pnpm db:generate` and
+  `pnpm db:migrate` are the user's.
+- **Env files stay closed.** Only when the plan names a tool that needs an API
+  key, make the `cp -n` copy of "Sibling worktrees". Nobody opens, prints, greps
+  or edits an env file, and only that tool loads it.
+- **Decisions and spending limits come from the approved plan.** Do not ask
+  again for what it decides, and leave to the user each step it gives to the user.
+  A command that costs money (a model call included) runs only when the plan names
+  it with a limit, and stays under that limit. A plan without such a limit, older
+  plans included, runs as usual and makes no paid call.
+- **The plan is not patched here.** A wrong plan goes back to the
+  `implementation-planner`.
+- **Filter command output** to the summary line and the failures before it
+  enters this context.
 
-## Execution algorithm
+## What stops a run
 
-### Step 0 — Read the plan
+Only the cases below. Let the tasks that do not depend on the problem finish,
+commit what passes its checks, do not push, and report (Step 8) with the exact
+question or command for the user.
 
-Read the plan file. Extract for every task: `T-id`, `Action`, `Module`, `Type`, `Skills to use`,
-`Owned paths`, `Depends-on`, `Known gotchas`, `Acceptance`. Read the plan's `## Execution mode`
-field; a `mode:` arg overrides it. Build the dependency DAG from `Depends-on`. Print a one-line
-summary of what will run (e.g. "6 tasks, multi-agent, 3 phases; fix loop max 3").
+- The place or the plan fails Step 1; then nothing is started.
+- The plan is wrong: a named file does not exist, a dependency is missing, or an
+  agent changed a file outside its Owned paths.
+- A spending limit of the plan is reached.
+- A task is still `NEEDS_CONTEXT` or `BLOCKED` after one retry, or needs a
+  command that is the user's (a migration).
+- A dependency has to change, or a lock file changed.
+- The fix loop ends with open findings (Step 6).
+- The `pr-self-review` gate does not pass, or the branch needs a demo video
+  (Step 7).
 
-### Step 1 — Implement
+A guard that refuses a command is not worked around; it is reported.
 
-**Multi-agent mode** (default when the plan says so):
-1. Find the **ready set** — tasks whose `Depends-on` are all complete and whose `Owned paths` do not
-   overlap any task already running this batch.
-2. Spawn one **`implementer`** per ready task, **concurrently** (one message, multiple `Agent` calls).
-   Give each implementer its full task block **plus the list of the other tasks' `Owned paths`** so it
-   stays in its lane.
-3. Wait for the batch, collect reports, mark tasks done.
-4. Repeat from (1) until all tasks are complete.
+## Step 1 — check the place and the plan
 
-**Single-agent mode:** run the tasks sequentially in plan order, one `implementer` at a time.
-
-Each implementer self-verifies (the module's existing tests + typecheck) before returning. If one
-reports **blocked / failing** and cannot fix it in scope: record it, and either dispatch a targeted
-retry or surface it to the user — do not silently continue past a red task that others depend on.
-
-### Step 2 — Review gate (parallel, read-only)
-
-Compute the **changed-file set** (`git diff` against `origin/main`, or accumulate from the implementer
-reports). Then spawn, **concurrently**:
-
-- **`architecture-reviewer`** on the changed-file set → structural findings (severity + rule) and a
-  PASS/FAIL gate.
-- **`plan-verifier`** with the plan + changed set → a traceability matrix and a PASS/FAIL/REVIEW gate.
-
-Both run on Sonnet (read-only, structured prompts). Collect both verdicts.
-
-### Step 3 — Fix loop (bounded — this is where review comments get resolved)
-
-Build the **fix backlog**:
-- `architecture-reviewer` findings with severity **critical** or **high** (medium/low → report only).
-- `plan-verifier` rows with status **missing** or **partial** (a requirement is not actually met).
-
-If the backlog is empty → go to Step 4. Otherwise loop, for iteration `i = 1 … max-fix`:
-
-1. **Group** findings by file / owned-path into non-overlapping fix tasks.
-2. **Dispatch `implementer`(s)** — one per group, concurrent where owned paths are disjoint — each
-   instructed: *"Fix exactly these findings in these files, stay in scope, self-verify."* Pass each
-   finding's text, `file:line`, and the reviewer's recommendation.
-3. Each fix implementer self-verifies (existing tests + typecheck).
-4. **Re-review only the changed files**: re-run `architecture-reviewer` scoped to the touched files;
-   re-run `plan-verifier` only for the requirements that were `missing`/`partial`.
-5. Recompute the backlog:
-   - empty → **break (gate PASS)**.
-   - non-empty but **no progress** since last iteration (same findings unresolved) → break and flag as
-     stuck for the user.
-   - otherwise → continue to the next iteration.
-
-If `max-fix` is reached with a non-empty backlog → stop and list the remaining findings for a human
-decision. Never exceed the cap.
-
-### Step 4 — Final report
-
-Output the summary below and recommend running **`pr-self-review`** before push. Do **not** push,
-merge, or open a PR. Offer to invoke `pr-self-review` as the next step.
-
-## Output format (final report)
+**The place.** The hooks take the project from the folder the session was started
+in, so the session is started inside the sibling worktree; a later `cd` is not
+enough. `git worktree list` names the main checkout first; the session's start
+folder must be another entry, `../<repo>-<track>` next to it, on its own
+`<type>/<slug>` branch, with the plan and its spec committed. In the main
+checkout start nothing and give the user these commands, filled in (the plan must
+be in `main` first; when the main checkout is on `main`, the first line is
+`git pull --ff-only`):
 
 ```
-## Run Plan — <feature>
-
-- **Plan:** `docs/plans/<feature>.md` — mode: multi-agent | single-agent
-- **Implemented:** <N> tasks (T1…Tn) — <one line>
-- **Self-verify:** module suites + typecheck green | failing (<detail>)
-
-### Review gate
-- architecture-reviewer (sonnet): PASS | FAIL — <crit/high counts>
-- plan-verifier (sonnet): PASS | FAIL | REVIEW — <verified N/M; missing/partial ids>
-
-### Fix loop
-- iterations run: <i> / <max-fix>
-- resolved: <findings fixed>
-- **remaining (needs human):** <list, or "none">
-
-### Next step
-Run `pr-self-review` before pushing. (Not pushed — by design.)
+git fetch origin main:main
+git worktree add ../<repo>-<track> -b <type>/<slug> main
+cd ../<repo>-<track>
+claude
+/run-plan plan:<path>
 ```
 
-## When you cannot proceed
+**The plan.** Read the plan and the spec its `Spec:` line links. Before the first
+task, say it when the run cannot reach the pull request: the plan changes
+`client/src/**` beyond tests (Step 7), or a task needs a command of the user.
+Stop with a list of problems, and start nothing, when:
 
-If `plan:` is missing or the plan is unreadable, or an implementer is blocked on something only a
-human can decide — stop and say plainly what you need. A clear "blocked here, need X" is a valid
-result; a half-run pretending to be complete is not.
+- the spec or the plan says it is a draft, or has an open question the tasks
+  depend on;
+- a step of the user, or an earlier plan, that the tasks depend on is not done;
+- the execution mode is neither in the plan nor in `mode:`;
+- a task lacks `Owned paths`, `Depends-on`, `Covers` or `Acceptance`;
+- `Depends-on` points to a later or unknown task, or forms a cycle;
+- two tasks that can run at once list the same path, or one hotspot file
+  (`server/src/platform/container.ts`, `server/src/modules/index.ts`,
+  `server/src/adapters/mocks.ts`, `vendor/shared` and its mirror, the i18n
+  message files) is owned by two such tasks.
+
+## Step 2 — install
+
+Install each package whose checks the run needs and whose `node_modules` is
+missing, one command per package, in the forms of the root `AGENTS.md` "Sibling
+worktrees". `server` and `reviewer-core` compile each other's source and
+`mcp-server` compiles the server's shared contracts, so for any of the three
+install `server` and `reviewer-core` too. Do it before the first agent starts, so
+two agents never install one package at the same time. After it,
+`git status --short` must show no changed lock file.
+
+The guard refuses the install once the package's `package.json`, lock file or
+npm/pnpm config differs from `origin/main`. Any such change, in a plan too, is a
+dependency change: the run stops and the install goes to the user.
+
+## Step 3 — baseline
+
+Note `git status --short`: files already changed before the run are not the
+run's. Run the checks of every package the tasks' `Module` lines touch (unit
+tests; integration tests when a task changes a route or a query and Docker is
+available). Record what fails. Every agent receives it, and nothing in it is
+"fixed" by this run.
+
+## Step 4 — implement
+
+A **wave** is the set of tasks whose `Depends-on` are all done.
+
+- **multi-agent:** one `implementer` per task of the wave, all in one message;
+- **single-agent:** one `implementer` runs one phase's tasks in DAG order; a
+  fresh one per phase.
+
+Each brief holds only: the task block as written; the plan `Decisions` it
+cites and the contract shapes it consumes; the Owned paths of the tasks
+running at the same time ("do not edit"); the baseline of its package; the
+rules above. Never the whole plan.
+
+**Tests are part of the task.** While `test-writer` is off, the brief also
+carries the rows of the plan's `AC coverage` table that the task covers, with
+the line "write the tests these rows name, inside your Owned paths". For a
+`Type: ui` task that means React Testing Library tests next to the component
+(`Name.test.tsx`) for the states and interactions its `Acceptance` lists;
+`react-testing-library` goes into its skills. A UI task without such a test is
+not done.
+
+After each wave: compare `git status --short` with the wave's Owned paths (a
+file outside them stops the run). `DONE` → done; `DONE_WITH_CONCERNS` → done,
+concern recorded; `NEEDS_CONTEXT` / `BLOCKED` → its dependents wait, retry
+once with the missing fact, then the run stops.
+
+When all tasks are done, run the baseline checks once and compare. A new
+failure goes to the `implementer` of the task that owns the failing file
+before the review starts.
+
+## Step 5 — review, in parallel
+
+The **review set** = `git diff --name-only <base>` plus untracked files, minus
+the files changed before the run. In one message:
+
+- `architecture-reviewer` with the review set and one line of intent from the
+  plan's `Overview`;
+- `plan-verifier` with the plan path, the spec path, the base ref, the
+  baseline, and "run the integration tests" when a task changed a route or a
+  query.
+
+## Step 6 — fix loop (at most `max-fix` rounds)
+
+**Findings to fix:**
+
+- architecture: every `CRITICAL` and `WARNING`;
+- verification: every `missing` and `partial` row (a missing test included),
+  every integrity finding;
+- checks: every failure that is not in the baseline.
+
+`info` / `cannot-verify` items and spec ambiguities are not fixed by an agent:
+they go to the user in the report.
+
+**One round:**
+
+1. Group the findings by the task whose Owned paths hold the file. A finding
+   outside every task's Owned paths goes to the user, not to an agent.
+2. One `implementer` per group, in parallel (groups never share a file). The
+   brief: the findings verbatim (rule, `file:line`, evidence), the task's
+   Owned paths, "fix only these findings".
+3. Run the baseline checks.
+4. Re-run only the reviewers that reported findings, on the files this round
+   changed, with the previous findings as "check these are fixed and nothing
+   new broke".
+
+**End the loop** when no finding is left, when a round did not lower the
+number of open findings (no progress), or after `max-fix` rounds. When findings
+are still open the run stops: show them and ask the user **one more round /
+accept / abort**.
+
+## Step 7 — commit, gate, pull request
+
+The main session does this itself.
+
+1. Run the `engineering-insights` skill over what the run showed (agents' concerns, retries,
+   review findings) and include its entries.
+2. Commit the run's files, staged by path, as `<type>: <description>` commits,
+   without an AI attribution line.
+3. Run `pr-self-review`. Send what it finds to the owning `implementer`, commit
+   and run it again, at most `max-fix` rounds. Its override is the user's
+   decision: never add it to a command.
+4. A branch that changes `client/src/**` beyond tests needs the UI check and a
+   recorded demo video, and the project has no isolated app for them. Stop here,
+   committed and not pushed, and hand both to the user.
+5. Otherwise `git push -u origin <branch>` and open the pull request as in the
+   root `AGENTS.md` "Homework pull requests", every section of the template filled
+   in. "Not done / known limits" lists every open item of the report, with the UI
+   check when the change reaches a route the UI calls.
+
+## Step 8 — report
+
+```
+## Run-plan result — <plan path>
+Pull request: <link | not opened: reason>
+Mode: <multi | single> · Tasks: <done>/<total> · Fix rounds: <n>/<max-fix>
+Agents started: <agent × count, model>
+Checks: <command → pass/fail vs baseline>
+Verification: done N · partial N · missing N · cannot-verify N
+Architecture: <verdict, open findings>
+Self-review: <verdict>
+Paid calls: <none | amount of the plan's limit>
+Open for the user: <findings outside Owned paths, cannot-verify, e2e ACs, UI check, concerns>
+Commands for the user: <migrations, installs beyond the locked one>
+Next: your review and merge of the pull request → cleanup → the next phase
+```
+
+## After the merge
+
+A session cannot remove the folder it runs in. A session in the main checkout
+cleans up, each line as a command of its own:
+
+```
+git fetch origin
+git worktree remove ../<repo>-<track>
+git branch -d <type>/<slug>
+```
+
+The guard refuses the removal while the branch is not merged or an ignored file
+would be lost; name that file to the user. The next phase does not reuse the
+folder: it gets a new worktree from the updated `main`, with the commands of
+Step 1.

@@ -5,148 +5,120 @@
    and collapsible so older runs don't bury the latest. */
 "use client";
 
-import React from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Icon, Badge } from "@devdigest/ui";
-import { Severity, type ReviewRecord, type Verdict } from "@devdigest/shared";
-import { SeverityChip } from "@/components/SeverityChip/SeverityChip";
+import type { ReviewRecord, RunSummary, Verdict } from "@devdigest/shared";
+import { formatDateTime } from "@/utils/format-date";
+import { useDeleteReview } from "@/lib/hooks/reviews";
+import { completedRunCost } from "../../../helpers";
 import { FindingsPanel } from "../FindingsPanel";
 import { VerdictBanner } from "../VerdictBanner";
-import { useDeleteReview } from "../../../../../../../lib/hooks/reviews";
+import { NO_VERDICT_COLOR, VERDICT_COLOR } from "./constants";
+import { chevronFor, deleteButtonFor, s } from "./styles";
 
-const VERDICT_COLOR: Record<string, string> = {
-  request_changes: "var(--crit)",
-  comment: "var(--warn)",
-  approve: "var(--ok)",
-};
-
-function formatWhen(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+/** A request to open one run's accordion and scroll to it. `n` changes on every
+    request, so asking for the same run twice scrolls twice. */
+export interface ScrollTarget {
+  runId: string;
+  n: number;
 }
 
-export function ReviewRunAccordion({
-  review,
-  prId,
-  defaultOpen = false,
-  repoFullName,
-  headSha,
-  targetRunId = null,
-  targetNonce = 0,
-}: {
+interface ReviewRunAccordionProps {
   review: ReviewRecord;
+  /** The agent run that produced this review (its cost + tokens), if loaded. */
+  run?: RunSummary | null;
   prId: string;
   defaultOpen?: boolean;
   repoFullName?: string | null;
   headSha?: string | null;
-  /** When this matches review.run_id, the accordion opens and scrolls into view
-   *  (driven from the Timeline: clicking an agent name navigates here). */
-  targetRunId?: string | null;
-  targetNonce?: number;
-}) {
-  const [open, setOpen] = React.useState(defaultOpen);
-  const rootRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (review.run_id && review.run_id === targetRunId) {
-      setOpen(true);
-      rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetRunId, targetNonce, review.run_id]);
+  /** When it names this review's run, the accordion opens and scrolls into view
+      (driven from the Timeline: clicking an agent name navigates here). */
+  scrollTarget?: ScrollTarget | null;
+}
+
+export function ReviewRunAccordion({
+  review,
+  run = null,
+  prId,
+  defaultOpen = false,
+  repoFullName,
+  headSha,
+  scrollTarget = null,
+}: ReviewRunAccordionProps) {
+  const t = useTranslations("prReview");
+  const [open, setOpen] = useState(defaultOpen);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const panelId = useId();
   const del = useDeleteReview(prId);
+
+  useEffect(() => {
+    if (!scrollTarget || !review.run_id || scrollTarget.runId !== review.run_id) return;
+    setOpen(true);
+    rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [scrollTarget, review.run_id]);
+
   const findings = review.findings;
-  const blockers = findings.filter((f) => f.severity === Severity.enum.CRITICAL && !f.dismissed_at).length;
-  const criticalCount = findings.filter((f) => f.severity === Severity.enum.CRITICAL).length;
-  const warningCount = findings.filter((f) => f.severity === Severity.enum.WARNING).length;
-  const suggestionCount = findings.filter((f) => f.severity === Severity.enum.SUGGESTION).length;
-  const verdictColor = review.verdict ? VERDICT_COLOR[review.verdict] ?? "var(--text-muted)" : "var(--text-muted)";
+  const blockers = findings.filter((f) => f.severity === "CRITICAL" && !f.dismissed_at).length;
+  const agentName = review.agent_name ?? t("timeline.agentFallback");
+  const verdictColor = (review.verdict && VERDICT_COLOR[review.verdict]) || NO_VERDICT_COLOR;
+
+  const handleDelete = () => {
+    if (window.confirm(t("accordion.deleteConfirm", { agent: agentName }))) del.mutate(review.id);
+  };
 
   return (
     <div
       ref={rootRef}
       id={review.run_id ? `review-run-${review.run_id}` : undefined}
-      style={{
-        border: "1px solid var(--border)",
-        borderRadius: 10,
-        background: "var(--bg-surface)",
-        marginBottom: 14,
-        overflow: "hidden",
-        scrollMarginTop: 16,
-      }}
+      style={s.root}
     >
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") setOpen((o) => !o);
-        }}
-        style={{
-          width: "100%",
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "13px 16px",
-          cursor: "pointer",
-          color: "var(--text-primary)",
-        }}
-      >
-        <Icon.Cpu size={15} style={{ color: "var(--text-muted)" }} />
-        <span style={{ fontWeight: 600, fontSize: 14 }}>{review.agent_name ?? "Agent"}</span>
-        {review.verdict && (
-          <Badge color={verdictColor} bg="transparent">
-            {review.verdict.replace("_", " ")}
-          </Badge>
-        )}
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 12 }}>
-          {criticalCount > 0 && <SeverityChip sev={Severity.enum.CRITICAL} count={criticalCount} />}
-          {warningCount > 0 && <SeverityChip sev={Severity.enum.WARNING} count={warningCount} />}
-          {suggestionCount > 0 && <SeverityChip sev={Severity.enum.SUGGESTION} count={suggestionCount} />}
-          {blockers > 0 && (
-            <span style={{ fontSize: 12, color: "var(--text-muted)", paddingBottom: 2 }}>
-              · {blockers} blocker{blockers !== 1 ? "s" : ""}
-            </span>
-          )}
-        </div>
-        <span style={{ flex: 1 }} />
-        {review.score != null && (
-          <Badge mono color="var(--text-secondary)">
-            {review.score}
-          </Badge>
-        )}
-        <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
-          {formatWhen(review.created_at)}
-        </span>
+      <div style={s.header}>
         <button
-          onClick={(e) => {
-            e.stopPropagation();
-            if (window.confirm(`Delete this "${review.agent_name ?? "agent"}" review run and its findings?`)) {
-              del.mutate(review.id);
-            }
-          }}
-          disabled={del.isPending}
-          title="Delete this review run"
-          aria-label="Delete this review run"
-          style={{
-            background: "none",
-            border: "none",
-            cursor: del.isPending ? "not-allowed" : "pointer",
-            color: "var(--text-muted)",
-            display: "inline-flex",
-            padding: 4,
-          }}
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((o) => !o)}
+          style={s.toggle}
         >
-          <Icon.Trash size={14} style={del.isPending ? { animation: "ddspin 1s linear infinite" } : undefined} />
+          <Icon.Cpu size={15} style={s.agentIcon} />
+          <span style={s.agentName}>{agentName}</span>
+          {review.verdict && (
+            <Badge color={verdictColor} bg="transparent">
+              {review.verdict.replace("_", " ")}
+            </Badge>
+          )}
+          <span style={s.counts}>
+            {t("accordion.findings", { count: findings.length })}
+            {blockers > 0 ? t("accordion.blockers", { count: blockers }) : ""}
+          </span>
+          <span style={s.spacer} />
+          {review.score != null && (
+            <Badge mono color="var(--text-secondary)">
+              {review.score}
+            </Badge>
+          )}
+          <span className="mono" style={s.when}>
+            {formatDateTime(review.created_at)}
+          </span>
+          <Icon.ChevronDown size={16} style={chevronFor(open)} />
         </button>
-        <Icon.ChevronDown
-          size={16}
-          style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform .15s", color: "var(--text-muted)" }}
-        />
+        <button
+          type="button"
+          onClick={handleDelete}
+          disabled={del.isPending}
+          title={t("accordion.deleteTitle")}
+          aria-label={t("accordion.deleteTitle")}
+          style={deleteButtonFor(del.isPending)}
+        >
+          <Icon.Trash size={14} style={del.isPending ? s.spinning : undefined} />
+        </button>
       </div>
 
       {open && (
-        <div style={{ padding: "0 16px 16px" }}>
+        <div id={panelId} style={s.body}>
           {review.verdict && (
-            <div style={{ marginBottom: 16 }}>
+            <div style={s.verdict}>
               <VerdictBanner
                 verdict={review.verdict as Verdict}
                 summary={review.summary}
@@ -154,6 +126,9 @@ export function ReviewRunAccordion({
                 findingsCount={findings.length}
                 blockers={blockers}
                 agentName={review.agent_name}
+                costUsd={completedRunCost(run)}
+                tokensIn={run?.tokens_in}
+                tokensOut={run?.tokens_out}
               />
             </div>
           )}
@@ -168,5 +143,3 @@ export function ReviewRunAccordion({
     </div>
   );
 }
-
-export default ReviewRunAccordion;

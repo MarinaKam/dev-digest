@@ -3,45 +3,34 @@
    Tab state still lives in ?tab= for forward-compatibility. */
 "use client";
 
-import React from "react";
 import { useTranslations } from "next-intl";
 import { Tabs } from "@devdigest/ui";
 import type { Agent } from "@devdigest/shared";
 import { ConfigTab } from "./_components/ConfigTab";
-import { SkillsTab } from "./_components/SkillsTab/SkillsTab";
-import { ContextTab } from "./_components/ContextTab/ContextTab";
-import { TABS } from "./constants";
+import { SkillsTab } from "./_components/SkillsTab";
+import { ContextTab } from "./_components/ContextTab";
+import { TABS } from "../constants";
 import { s } from "./styles";
 
-export function AgentEditor({
-  agent,
-  tab,
-  onTab,
-}: {
+interface AgentEditorProps {
   agent: Agent;
   tab: string;
-  onTab: (t: string) => void;
-}) {
+  onTab: (tab: string) => void;
+}
+
+export function AgentEditor({ agent, tab, onTab }: AgentEditorProps) {
   const t = useTranslations("agents");
-  const tabs = TABS.map((tb) => ({
-    key: tb.key,
-    label: t(tb.labelKey),
-    icon: tb.icon,
-  }));
+  const tabs = TABS.map((tb) => ({ key: tb.key, label: t(tb.labelKey), icon: tb.icon }));
   return (
     <div style={s.wrap}>
       <div style={s.tabsBar}>
         <Tabs tabs={tabs} value={tab} onChange={onTab} pad="0 24px" />
       </div>
       <div style={s.body}>
-        {tab === "config" && <ConfigTab agent={agent} />}
-        {tab === "skills" && <SkillsTab agentId={agent.id} />}
-        {tab === "context" && (
-          <ContextTab
-            agentId={agent.id}
-            attachedDocPaths={agent.attached_doc_paths}
-          />
-        )}
+        {/* Keyed by agent: opening another agent starts a fresh form. */}
+        {tab === "skills" && <SkillsTab key={agent.id} agentId={agent.id} />}
+        {tab === "context" && <ContextTab key={agent.id} agentId={agent.id} />}
+        {tab !== "skills" && tab !== "context" && <ConfigTab key={agent.id} agent={agent} />}
       </div>
     </div>
   );

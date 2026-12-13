@@ -1,13 +1,12 @@
 import type { Container } from '../../platform/container.js';
 import { type Repo } from '@devdigest/shared';
-import { AppError, NotFoundError } from '../../platform/errors.js';
-import { RepoRepository } from './repository.js';
-import { parseRepoUrl, canonicalCloneUrl, isValidRepoRef, toRepoDto } from './helpers.js';
-import { CLONE_JOB_KIND, CLONE_DEPTH } from './constants.js';
-import {
-  INDEX_JOB_KIND,
-  REFRESH_JOB_KIND,
-} from '../repo-intel/constants.js';
+import { NotFoundError } from '../../platform/errors.js';
+import type { RepoRepository } from './repository.js';
+import type { RepoRecord } from './types.js';
+import { stripUrlCredentials } from '../_shared/repo-url.js';
+import { parseRepoUrl, shouldRetryCloneOnAccess, toRepoDto } from './helpers.js';
+import { ACCESS_RESTORED_TRIGGER, CLONE_JOB_KIND, CLONE_DEPTH } from './constants.js';
+import { INDEX_JOB_KIND, REFRESH_JOB_KIND } from '../_shared/job-kinds.js';
 
 /**
  * F1 — repos service. Business logic for the Repositories feature:
@@ -24,19 +23,29 @@ export interface CloneJobPayload {
   owner: string;
   name: string;
   url: string;
+  /** Set when the system, not the user, enqueued the clone (spec 005, rule 12). */
+  trigger?: typeof ACCESS_RESTORED_TRIGGER;
 }
 
 export class RepoService {
   private repo: RepoRepository;
+  /**
+   * Repos whose automatic clone retry is being decided right now. The check
+   * and the enqueue are two statements; this keeps concurrent PR-list reads
+   * of one repo from both enqueuing. One API instance is assumed (server
+   * CLAUDE.md), and `container.repos` is the one instance that runs it.
+   */
+  private retryingClone = new Set<string>();
 
   constructor(private container: Container) {
-    this.repo = new RepoRepository(container.db);
+    this.repo = container.reposRepo;
   }
 
   /**
-   * Register the `clone` job handler once. Authenticates the clone with the
-   * stored GitHub PAT (so private repos work), clones via the GitClient adapter,
-   * then persists the resulting path + last_polled_at.
+   * Register the `clone` job handler once. Clones via the GitClient adapter,
+   * which authenticates with the stored GitHub PAT itself (so private repos
+   * work) without putting it into the URL, then persists the resulting path +
+   * last_polled_at.
    */
   registerCloneJobHandler(): void {
     this.container.jobs.register(CLONE_JOB_KIND, async (payload) => {
@@ -45,15 +54,8 @@ export class RepoService {
   }
 
   async runCloneJob(payload: CloneJobPayload): Promise<void> {
-    const { repoId, owner, name } = payload;
-    // Never clone `payload.url`: jobs persist in the DB, and rows enqueued
-    // earlier may carry an arbitrary user-supplied URL. Rebuild it from the
-    // validated owner/name instead. Auth is the GitClient adapter's concern —
-    // the token is never embedded in the URL (it would land in .git/config).
-    if (!isValidRepoRef(owner, name)) {
-      throw new AppError('invalid_repo_url', `Refusing to clone invalid repo '${owner}/${name}'`, 400);
-    }
-    const { path } = await this.container.git.clone({ owner, name }, canonicalCloneUrl(owner, name), {
+    const { repoId, owner, name, url } = payload;
+    const { path } = await this.container.git.clone({ owner, name }, url, {
       depth: CLONE_DEPTH,
     });
     await this.repo.updateClonePath(repoId, path);
@@ -89,38 +91,48 @@ export class RepoService {
     userId: string,
     url: string,
   ): Promise<{ repo: Repo; created: boolean }> {
-    const { owner, name, cloneUrl } = parseRepoUrl(url);
+    const { owner, name } = parseRepoUrl(url);
     const fullName = `${owner}/${name}`;
 
     const existing = await this.repo.findByFullName(workspaceId, fullName);
-    if (existing) return { repo: toRepoDto(existing), created: false };
+    if (existing) return { repo: await this.withAccessState(workspaceId, existing), created: false };
 
     const row = await this.repo.insert({ workspaceId, owner, name, fullName, createdBy: userId });
     await this.container.jobs.enqueue(workspaceId, CLONE_JOB_KIND, {
       repoId: row.id,
       owner,
       name,
-      url: cloneUrl,
+      // The payload is stored in `jobs`: a pasted URL keeps no credentials.
+      url: stripUrlCredentials(url),
     } satisfies CloneJobPayload);
 
-    return { repo: toRepoDto(row), created: true };
+    return { repo: await this.withAccessState(workspaceId, row), created: true };
   }
 
   async list(workspaceId: string): Promise<Repo[]> {
-    const rows = await this.repo.list(workspaceId);
-    return rows.map(toRepoDto);
+    const [rows, cloneJobs] = await Promise.all([
+      this.repo.list(workspaceId),
+      this.latestCloneJobs(workspaceId),
+    ]);
+    return rows.map((row) => toRepoDto(row, cloneJobs.get(row.id)));
+  }
+
+  /** Spec 005: the DTO of one repo with its clone state and access problem. */
+  private async withAccessState(workspaceId: string, row: RepoRecord): Promise<Repo> {
+    const cloneJobs = await this.latestCloneJobs(workspaceId);
+    return toRepoDto(row, cloneJobs.get(row.id));
+  }
+
+  private async latestCloneJobs(workspaceId: string) {
+    const jobs = await this.container.jobsRepo.latestByRepo(workspaceId, CLONE_JOB_KIND);
+    return new Map(jobs.map(({ repoId, ...job }) => [repoId, job]));
   }
 
   /** Re-fetch the clone for an existing repo (enqueues a fresh `clone` job). */
   async refresh(workspaceId: string, id: string): Promise<{ status: 'refreshing' }> {
     const repo = await this.repo.getById(workspaceId, id);
     if (!repo) throw new NotFoundError('Repo not found');
-    await this.container.jobs.enqueue(workspaceId, CLONE_JOB_KIND, {
-      repoId: repo.id,
-      owner: repo.owner,
-      name: repo.name,
-      url: canonicalCloneUrl(repo.owner, repo.name),
-    } satisfies CloneJobPayload);
+    await this.enqueueClone(workspaceId, repo);
     // T2.2 — also enqueue an incremental refresh. The two queue positions are
     // independent (p-queue doesn't FIFO across kinds), but `runIncremental` is
     // a no-op when `currentHead === lastIndexedSha`, so ordering is safe: if
@@ -136,6 +148,43 @@ export class RepoService {
       // No handler / transient enqueue failure — refresh button is best-effort.
     }
     return { status: 'refreshing' };
+  }
+
+  /**
+   * Spec 005, rule 12: a GitHub call for the repo has just worked. When its
+   * latest clone job (a first clone or a re-fetch) failed for an access reason,
+   * that failure is stale: enqueue the clone once, the way Retry does. Returns whether it
+   * enqueued. At most one automatic retry per failure (the retry carries
+   * `trigger`, and a failed retry is not retried again); none while a clone is
+   * queued or running.
+   */
+  async retryCloneIfAccessRestored(workspaceId: string, repoId: string): Promise<boolean> {
+    if (this.retryingClone.has(repoId)) return false;
+    this.retryingClone.add(repoId);
+    try {
+      const repo = await this.repo.getById(workspaceId, repoId);
+      if (!repo) return false;
+      const job = (await this.latestCloneJobs(workspaceId)).get(repoId);
+      if (!shouldRetryCloneOnAccess(job)) return false;
+      await this.enqueueClone(workspaceId, repo, ACCESS_RESTORED_TRIGGER);
+      return true;
+    } finally {
+      this.retryingClone.delete(repoId);
+    }
+  }
+
+  private async enqueueClone(
+    workspaceId: string,
+    repo: RepoRecord,
+    trigger?: CloneJobPayload['trigger'],
+  ): Promise<void> {
+    await this.container.jobs.enqueue(workspaceId, CLONE_JOB_KIND, {
+      repoId: repo.id,
+      owner: repo.owner,
+      name: repo.name,
+      url: `https://github.com/${repo.fullName}.git`,
+      ...(trigger ? { trigger } : {}),
+    } satisfies CloneJobPayload);
   }
 
   async remove(workspaceId: string, id: string): Promise<void> {

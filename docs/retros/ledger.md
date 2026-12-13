@@ -1,9 +1,9 @@
-# Workflow Retro Ledger
+# Workflow retro ledger
 
-One row per `/workflow-retro` run, so multi-agent runs can be compared over time.
-Cost uses per-model rates verified via the `claude-api` skill at retro time (rates drift).
+One line per `/workflow-retro` run, appended by `.claude/skills/workflow-retro/scripts/retro.mjs --ledger`.
+Compare runs of the same workflow to see whether a change to an agent paid off.
 
-| date | label | agents | in→out tok | cache hit | wall | parallelism | cost | top recommendation |
-|------|-------|--------|-----------|-----------|------|-------------|------|--------------------|
-| 2026-06-30 | spec-project-context | 5 (1+4 nested) | 33k→79k (8.1M cache-read) | 85% | 22.9m | 1.4× | $11.89 | Give spec-creator `Edit` so it revises in place instead of rewriting the whole spec each turn (already fixed) |
-| 2026-06-30 | run-plan-project-context | 21 (all depth-1) | 20k→197k (86.5M cache-read) | 95% | ~46m | ~1.4× | ≈$50 (est) | Decide e2e inclusion *before* dispatch — T17 ran ~484s / 20k out / 82 tools, then was fully reverted |
+| Date | Workflow | Agents | Total tokens | Cost | Cache % | Resumes | Top recommendation |
+|---|---|---:|---:|---:|---:|---:|---|
+| 2026-12-07 | plan-project-context | 1 | 16,320,247 | $7.96 | 97.0% | 1 | State the agent-bash-guard rules \(no $, backticks, redirection such as 2>/dev/null, parentheses or newlines\) in the implementation-planner prompt: 24 Bash refusals, 21 of them for these characters |
+| 2026-12-07 | L05 PR Brief: run-plan + review fixes + design rounds + demo | 52 | 202,893,708 | n/a | 97.3% | 13 | Lock the UI design \(course screenshot + design bundle\) into the spec before run-plan: 9 post-review UI rounds and 8 resumes of one client agent came from design found late |

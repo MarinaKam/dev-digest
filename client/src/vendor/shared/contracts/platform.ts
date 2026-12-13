@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Provider } from './knowledge';
+import { Provider } from './knowledge.js';
 
 /**
  * Platform / scaffolding DTOs owned by F1:
@@ -52,8 +52,8 @@ export const FEATURE_MODELS: FeatureModelDef[] = [
     id: 'review_intent',
     label: 'PR Review · Intent',
     description: 'Derives a PR’s intent and scope before review.',
-    defaultProvider: 'openai',
-    defaultModel: 'gpt-4.1',
+    defaultProvider: 'openrouter',
+    defaultModel: 'deepseek/deepseek-v4-flash',
   },
   {
     id: 'risk_brief',
@@ -73,8 +73,8 @@ export const FEATURE_MODELS: FeatureModelDef[] = [
     id: 'conventions',
     label: 'Conventions',
     description: 'Extracts coding conventions from the repo.',
-    defaultProvider: 'openai',
-    defaultModel: 'gpt-5.4',
+    defaultProvider: 'openrouter',
+    defaultModel: 'deepseek/deepseek-v4-flash',
   },
 ];
 
@@ -133,11 +133,32 @@ export type SecretsStatus = z.infer<typeof SecretsStatus>;
 
 // ---- Repos ----
 export const RepoInput = z.object({
-  // Length cap only — which URLs are accepted (github.com only) is decided by
-  // the server's parseRepoUrl, not by this schema.
-  url: z.string().url().max(300),
+  url: z.string().url(),
 });
 export type RepoInput = z.infer<typeof RepoInput>;
+
+/**
+ * State of the repo's latest clone job (spec 005). `none`: no clone was ever
+ * attempted and there is no clone (a seeded repo), so nothing is in flight.
+ */
+export const RepoCloneStatus = z.enum(['none', 'pending', 'cloning', 'ready', 'failed']);
+export type RepoCloneStatus = z.infer<typeof RepoCloneStatus>;
+
+/** Why GitHub cannot be reached for a repo. Only the code leaves the server, never the cause text. */
+export const RepoAccessCode = z.enum(['no_access', 'not_found', 'auth_failed', 'network', 'unknown']);
+export type RepoAccessCode = z.infer<typeof RepoAccessCode>;
+
+/** Where the problem was seen: the clone job, or the PR-list sync from GitHub. */
+export const RepoAccessSource = z.enum(['clone', 'pr_sync']);
+export type RepoAccessSource = z.infer<typeof RepoAccessSource>;
+
+export const RepoAccessProblem = z.object({
+  code: RepoAccessCode,
+  source: RepoAccessSource,
+  /** ISO 8601: when it was seen. */
+  at: z.string(),
+});
+export type RepoAccessProblem = z.infer<typeof RepoAccessProblem>;
 
 export const Repo = z.object({
   id: z.string(),
@@ -149,8 +170,27 @@ export const Repo = z.object({
   clone_path: z.string().nullable(),
   last_polled_at: z.string().nullable(),
   created_by: z.string().nullable(),
+  clone_status: RepoCloneStatus,
+  access_problem: RepoAccessProblem.nullable(),
 });
 export type Repo = z.infer<typeof Repo>;
+
+// ---- Workspace ----
+/** GET /workspace: where clones live and a summary of the workspace's repos. */
+export const WorkspaceSummary = z.object({
+  workspace_id: z.string(),
+  clone_dir: z.string(),
+  repos: z.array(
+    z.object({
+      id: z.string(),
+      full_name: z.string(),
+      clone_path: z.string().nullable(),
+      last_polled_at: z.string().nullable(),
+      cloned: z.boolean(),
+    }),
+  ),
+});
+export type WorkspaceSummary = z.infer<typeof WorkspaceSummary>;
 
 // ---- Pull requests ----
 export const PrStatus = z.enum(['needs_review', 'reviewed', 'stale', 'open', 'closed', 'merged']);
@@ -170,13 +210,22 @@ export const PrMeta = z.object({
   status: PrStatus,
   opened_at: z.string().nullish(),
   updated_at: z.string().nullish(),
-  // Latest-review rollup (list endpoint only; null/absent until reviewed).
+  // Latest-review score (list endpoint only; null/absent until reviewed).
   score: z.number().int().nullish(),
-  findings_critical: z.number().int().nullish(),
-  findings_warning: z.number().int().nullish(),
-  findings_suggestion: z.number().int().nullish(),
-  // Total accumulated cost of all agent runs for this PR (null if no runs or cost unknown).
-  last_run_cost_usd: z.number().nullish(),
+  // Sum of cost_usd over the PR's completed runs (list endpoint only).
+  // null/absent = no completed run with cost data; 0 = only free runs.
+  cost_usd: z.number().nullish(),
+  // Review runs still running for the PR (list endpoint only). 0/absent = none.
+  active_runs: z.number().int().nullish(),
+  // Findings of the PR's latest review per severity (list endpoint only).
+  // null/absent = never reviewed; all zeros = reviewed, nothing found.
+  findings_by_severity: z
+    .object({
+      CRITICAL: z.number().int(),
+      WARNING: z.number().int(),
+      SUGGESTION: z.number().int(),
+    })
+    .nullish(),
 });
 export type PrMeta = z.infer<typeof PrMeta>;
 
@@ -246,14 +295,6 @@ export const PrCommentInput = z.object({
 export type PrCommentInput = z.infer<typeof PrCommentInput>;
 
 // ---- Project Context ----
-export const SpecFile = z.object({
-  path: z.string(),
-  content: z.string().nullish(),
-  size: z.number().int().nullish(),
-  updated_at: z.string().nullish(),
-});
-export type SpecFile = z.infer<typeof SpecFile>;
-
 export const IndexStatus = z.object({
   status: z.enum(['idle', 'cloning', 'parsing', 'embedding', 'done', 'error']),
   pct: z.number().min(0).max(100),

@@ -1,91 +1,75 @@
-import type { Container } from "../../platform/container.js";
-import type { BlastRadiusResult, Provider } from "@devdigest/shared";
-import { NotFoundError } from "../../platform/errors.js";
-import { BlastRepository } from "./repository.js";
-import { resolveFeatureModel } from "../settings/feature-models.js";
+import type { BlastRadius } from '@devdigest/shared';
+import type { Container } from '../../platform/container.js';
+import { NotFoundError } from '../../platform/errors.js';
+import type { Logger } from '../_shared/logger.js';
+import { UNKNOWN_LIMITS } from './constants.js';
+import { indexVerdict, toBlastRadius, toHistoryItems } from './helpers.js';
+import { BlastRepository } from './repository.js';
+import type { BlastIndexInfo, BlastSource, IndexVerdict } from './types.js';
 
+const EMPTY_SOURCE: BlastSource = {
+  changedSymbols: [],
+  callers: [],
+  limits: UNKNOWN_LIMITS,
+};
+
+/**
+ * Blast radius of a pull request: reads the ready index through the repo-intel
+ * facade once (no clone fallback, no re-parse) and maps it. Code only, no model.
+ */
 export class BlastService {
-  private readonly repo: BlastRepository;
+  private repo: BlastRepository;
 
-  constructor(private readonly container: Container) {
+  constructor(private container: Container) {
     this.repo = new BlastRepository(container.db);
   }
 
-  async getForPr(
-    prId: string,
-    workspaceId: string,
-  ): Promise<BlastRadiusResult> {
-    const { pr, repo } = await this.repo.resolvePrAndRepo(prId, workspaceId);
-    if (!pr) throw new NotFoundError("Pull request not found");
-    if (!repo) throw new NotFoundError("Repo not found");
+  async get(workspaceId: string, prId: string, log?: Logger): Promise<BlastRadius> {
+    const started = Date.now();
+    const pull = await this.repo.findPull(workspaceId, prId);
+    if (!pull) throw new NotFoundError('Pull request not found');
 
-    const changedFiles = await this.repo.getChangedFilePaths(pr.id);
+    const paths = await this.repo.listChangedPaths(workspaceId, pull.id);
+    const history = toHistoryItems(await this.repo.listPriorPulls(workspaceId, pull, paths));
 
-    if (changedFiles.length === 0) {
-      return {
-        changedSymbols: [],
-        callers: [],
-        impactedEndpoints: [],
-        degraded: true,
-        reason: "no_data",
-      };
-    }
-
-    const blastResult = await this.container.repoIntel.getBlastRadius(
-      repo.id,
-      changedFiles,
-    );
-
-    const priorPrsRaw = await this.repo.findPriorPrsTouchingSameFiles(
-      repo.id,
-      pr.id,
-      changedFiles,
-    );
-
-    const priorPrs = priorPrsRaw.map(
-      (p: {
-        id: string;
-        number: number;
-        title: string;
-        openedAt: Date | null;
-        status: string;
-      }) => ({
-        id: p.id,
-        number: p.number,
-        title: p.title,
-        openedAt: p.openedAt ? p.openedAt.toISOString() : null,
-        status: p.status,
-      }),
-    );
-
-    let summary: string | undefined;
+    let source: BlastSource = EMPTY_SOURCE;
+    let info: BlastIndexInfo = { status: 'degraded', lastIndexedSha: '' };
+    let verdict: IndexVerdict;
     try {
-      const { provider, model } = await resolveFeatureModel(
-        this.container,
-        workspaceId,
-        "review_intent",
-      );
-      const llm = await this.container.llm(provider as Provider);
-      const result = await llm.complete({
-        model,
-        messages: [
-          {
-            role: "system",
-            content: "You summarize code impact maps in one concise sentence.",
-          },
-          {
-            role: "user",
-            content: `Blast radius: ${blastResult.changedSymbols.map((s) => s.name).join(", ")} changed. ${blastResult.callers.length} callers, ${blastResult.impactedEndpoints.length} endpoints affected. Summarize in one sentence.`,
-          },
-        ],
-        maxTokens: 150,
-        temperature: 0.2,
+      // The facade reads the Postgres index; `allowFallback: false` keeps it from re-parsing the clone.
+      source = await this.container.repoIntel.getBlastRadius(pull.repoId, paths, {
+        allowFallback: false,
       });
-      summary = result.text.trim();
-    } catch {
-      // LLM failure must not block the response
+      info = await this.container.repoIntel.getIndexState(pull.repoId);
+      verdict = indexVerdict(info);
+    } catch (err) {
+      // A DB error inside the facade must degrade the answer, not fail the request.
+      source = EMPTY_SOURCE;
+      verdict = { degraded: true, reason: 'read_error' };
+      log?.warn(
+        { pr_id: pull.id, repo_id: pull.repoId, err: err instanceof Error ? err.message : String(err) },
+        'blast radius: index read failed',
+      );
     }
 
-    return { ...blastResult, priorPrs, summary };
+    const result = toBlastRadius({ source, verdict, info, history });
+    log?.info(
+      {
+        pr_id: pull.id,
+        repo_id: pull.repoId,
+        source: 'repo-intel-index',
+        reparsed: false,
+        files: paths.length,
+        index_status: result.index_status,
+        indexed_sha: result.indexed_sha,
+        degraded: result.degraded,
+        reason: result.reason,
+        symbols: result.changed_symbols.length,
+        callers: source.callers.length,
+        duration_ms: Date.now() - started,
+      },
+      'blast radius read from the ready index (no re-parse)',
+    );
+    return result;
   }
 }

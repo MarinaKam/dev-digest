@@ -1,7 +1,9 @@
 {
   "card": {
     "noDescription": "No description",
-    "skillCount": "{count} skills"
+    "skillCount": "{count} skills",
+    "deleteTitle": "Delete agent",
+    "deleteConfirm": "Delete agent \"{name}\"? This cannot be undone."
   },
   "list": {
     "breadcrumbLab": "Skills Lab",
@@ -63,7 +65,7 @@
     "modelEmptyHint": "No models loaded — set the {provider} API key in Settings → API Keys.",
     "modelSearch": "Search models…",
     "systemPrompt": "System prompt",
-    "systemPromptHint": "Loaded as the static system message. Enabled skills are appended below it.",
+    "systemPromptHint": "Loaded as the static system message. Skills are added to the review request, after it.",
     "outputSchema": "Output schema",
     "outputSchemaOption": "Standard findings JSON",
     "strategy": "Review strategy",
@@ -92,26 +94,16 @@
     "title": "Skills",
     "enabledCount": "{linked} of {total} enabled",
     "filterPlaceholder": "Filter skills…",
-    "orderHint": "Order matters — earlier skills appear earlier in the assembled prompt. Toggle to attach."
-  },
-  "context": {
-    "title": "Project Context",
-    "attachedCount": "{attached} of {total} attached",
-    "filterPlaceholder": "Filter by filename or path…",
-    "tokenEstimate": "~{tokens} tokens attached.",
-    "untrustedNote": "Injected as an untrusted block (## Project context) into every run.",
-    "attach": "Attach",
-    "preview": "Preview {name}",
-    "previewBtn": "Preview",
-    "moveUp": "Move {name} up",
-    "moveDown": "Move {name} down",
-    "noMatch": "No documents match.",
-    "empty": "No project-context documents found for this repo.",
-    "loadError": "Could not load project context.",
-    "noRepo": "No repositories found. Add a repository to browse project-context documents.",
-    "tokens": "tokens",
-    "usedByAgents": "Used by {count} agents",
-    "noContent": "No content available."
+    "orderHint": "Order matters — earlier skills appear earlier in the assembled prompt. Drag to reorder.",
+    "offGlobally": "off globally",
+    "dragHandle": "Drag to reorder {name}",
+    "toggleSkill": "Use {name} in this agent",
+    "noMatches": "No skills match “{q}”.",
+    "loadError": "The skills could not be loaded.",
+    "saveError": "Your change was not saved, so the list is unchanged. Try again.",
+    "emptyTitle": "No skills yet",
+    "emptyBody": "Create a skill in the Skills Lab, then attach it to this agent.",
+    "emptyCta": "Open Skills Lab"
   },
   "mount": {
     "body": "Mount point for {owner}. The Agent Editor shell + tab routing are wired by A2 — {owner} renders this tab."

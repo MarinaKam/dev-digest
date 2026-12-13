@@ -1,4 +1,6 @@
 # `@devdigest/api` — the engine (Fastify + Postgres)
+<!-- updated from: server/src/modules/brief/{routes,service,helpers,constants}.ts, server/src/vendor/shared/contracts/{brief,platform}.ts, server/src/modules/onboarding/{routes,service,helpers,constants}.ts, server/src/vendor/shared/contracts/knowledge.ts -->
+<!-- updated from: server/src/modules/intent/routes.ts, server/src/modules/intent/service.ts, server/src/modules/index.ts, server/src/modules/smart-diff/routes.ts, server/src/modules/smart-diff/service.ts, server/src/modules/smart-diff/helpers.ts, server/src/modules/smart-diff/constants.ts, server/src/modules/smart-diff/repository.ts, server/src/modules/blast/routes.ts, server/src/modules/blast/service.ts, server/src/modules/blast/helpers.ts, server/src/modules/blast/repository.ts, server/src/modules/blast/constants.ts, server/src/modules/repo-intel/service.ts, server/src/vendor/shared/contracts/brief.ts -->
 
 The DevDigest backend: imports repos and pull requests, indexes a repo with
 `repo-intel`, stores agents, and runs the reviewer (diff → `reviewer-core` →
@@ -52,8 +54,8 @@ flowchart LR
   (`fastify-type-provider-zod`); invalid input is rejected with a `422` **before**
   the handler runs — handlers no longer hand-roll `Schema.parse(req.body)`.
 - **Rate limiting:** a global 120/min limit (disabled under `NODE_ENV=test`), with
-  tighter per-route caps on expensive endpoints (e.g. `POST /pulls/:id/review`);
-  SSE and `/health*` are exempt.
+  tighter per-route caps on expensive endpoints (e.g. `POST /pulls/:id/review`,
+  `POST /pulls/:id/intent/recompute`: 10 per minute); SSE and `/health*` are exempt.
 - Modules are registered statically in `src/modules/index.ts` (one import + one
   `app.register` each); the engine reaps orphaned `running` runs on boot.
 
@@ -65,17 +67,25 @@ Each module owns its routes (`modules/<name>/routes.ts`). Grouped by domain:
 flowchart TB
   subgraph Repos_PRs["Repos & PRs"]
     repos["repos<br/>/repos"]
-    pulls["pulls<br/>/pulls/:id · /pulls/:id/comments"]
+    pulls["pulls<br/>/repos/:id/pulls · /pulls/:id · /pulls/:id/comments"]
     polling["polling<br/>/repos/:id/poll"]
   end
   subgraph Review["Review & runs"]
     reviews["reviews<br/>/pulls/:id/review · /reviews · /findings/:id/(accept|dismiss)<br/>/runs/:id/(events|trace)"]
+    intent["intent<br/>/pulls/:id/intent · /pulls/:id/intent/recompute"]
+    smartDiff["smart-diff<br/>/pulls/:id/smart-diff"]
+    blast["blast<br/>/pulls/:id/blast"]
+    brief["brief<br/>/pulls/:id/brief (GET, POST)"]
   end
-  subgraph Agents["Agents"]
-    agents["agents<br/>/agents · /agents/:id"]
+  subgraph Agents["Agents & skills"]
+    agents["agents<br/>/agents · /agents/:id · /agents/:id/skills<br/>/agents/:id/context (GET, PUT)"]
+    skills["skills<br/>/skills · /skills/:id · /skills/:id/versions<br/>/skills/import/preview (1.5 MiB body limit)<br/>/skills/import/url/preview<br/>/skills/:id/context (GET, PUT)"]
+    projectContext["project-context<br/>/repos/:id/context · /repos/:id/context/file (GET, PUT)<br/>/repos/:id/context/reindex (POST)"]
+    conventions["conventions<br/>/repos/:id/conventions · /extract<br/>/repos/:id/conventions/:conventionId · /skill"]
   end
   subgraph Intel["Repo intelligence"]
     repoIntel["repo-intel<br/>/repos/:id/index-state · /resync"]
+    onboarding["onboarding<br/>/repos/:id/onboarding · /onboarding/generate"]
   end
   subgraph Platform["Platform"]
     settings["settings<br/>/settings · /providers"]
@@ -83,6 +93,231 @@ flowchart TB
   end
   HEALTH["/health (liveness) · /health/ready (DB ping → 200/503)"]
 ```
+
+Route notes:
+
+- Project Context (eight routes: `GET /repos/:id/context`, `POST /repos/:id/context/reindex`,
+  `GET` and `PUT /repos/:id/context/file`, `GET` and `PUT /agents/:id/context`,
+  `GET` and `PUT /skills/:id/context`). The list answers `{ state, globs, docs,
+  limited, total_tokens }`; `state: "clone_missing"` (empty list) while the
+  latest clone job is not `done`. At most 2,000 documents per list; tokens are
+  cached by clone path, path, size and mtime. A `context/file` path must be a
+  listed document: unsafe or non-matching path `400`, not listed `404`. `PUT`
+  rewrites the file in the clone's working tree only (no git, no job, no
+  model): text with a NUL `400`, over 204,800 bytes `413`. No route creates,
+  renames or deletes a document. `POST /repos/:id/context/reindex` runs
+  `git.sync` (fetch + `reset --hard origin/<default branch>`, so local edits
+  are replaced) inside the request, under a 60 s timeout, queues one
+  `repo-intel-refresh` job (best effort) and answers the new list; no clone
+  `409`, failed or timed-out sync `502` (message redacted), a second request
+  for the same repo joins the running sync; rate limit 10 per minute. A save logs `repo_id`, `path`, `size_bytes`,
+  never the text.
+
+- `GET /repos/:id/pulls` syncs the list from GitHub, then answers the stored
+  PRs (`PrMeta[]`). When GitHub refuses the repository to the token (sync
+  failure classified `no_access`, `not_found` or `auth_failed`) it answers
+  `424` instead, lists nothing, and records the problem on the repo:
+  `{ "error": { "code": "repo_access_problem", "message": "...", "details":
+  { "code": "no_access", "source": "pr_sync", "at": "<ISO 8601>" } } }`. A
+  network or unknown sync failure, and no token at all, still answer `200`
+  with the stored PRs. Stored PRs are never deleted. Spec:
+  `specs/005-repo-access-problems.md`, rule 8.
+
+- `GET /pulls/:id/intent` answers a `PrIntentReport` (`pr_id`, `intent`,
+  `in_scope`, `out_of_scope`, `confidence`, `sources`). It returns the stored
+  intent, or classifies once with the `review_intent` feature model when none is
+  stored; a missing provider key surfaces as `config_error`.
+  `POST /pulls/:id/intent/recompute` always classifies again and overwrites the
+  stored one. An id from another workspace is a `404`. How it works:
+  [`docs/intent-layer.md`](docs/intent-layer.md).
+
+- `GET /pulls/:id/smart-diff` answers a `SmartDiffResponse`: the PR's files
+  grouped by role, plus a `split_suggestion`. There is no model call; the role
+  comes from path patterns in code (`modules/smart-diff/constants.ts`). All
+  five groups are always present, in display order `core`, `tests`, `wiring`,
+  `docs`, `boilerplate`. A path takes the first matching role in the order
+  `boilerplate` → `tests` → `wiring` → `docs`; a path no rule matches is
+  `core`. Inside a group the files keep the order of `pr_files` (sorted by
+  path). `finding_lines` of a file are the distinct start lines of the current
+  findings: those of the latest review of each agent (`kind = 'review'`), not
+  dismissed. `split_suggestion.too_big` is always `false` and
+  `proposed_splits` is empty for now. A PR id from another workspace is a `404`.
+
+- `GET /pulls/:id/blast` answers a `BlastRadiusResponse` (the `BlastRadius`
+  contract in `src/vendor/shared/contracts/brief.ts`; the route validates the
+  response with it). It is the blast radius of a PR: what else in the repo the
+  diff can affect. Module: `modules/blast/`.
+  - **What it reads.** The PR's changed paths (`pr_files`), then
+    `container.repoIntel.getBlastRadius(repoId, paths, { allowFallback: false })`
+    once, then `container.repoIntel.getIndexState(repoId)`. Both read the ready
+    Postgres index. There is no model call and no re-parse of the clone:
+    `allowFallback: false` stops the facade from using its clone-reading
+    ripgrep path, so with no usable index the answer is `degraded`, not a
+    re-parse. Blast writes no table. A PR id from another workspace is a `404`.
+  - **Fields.** `changed_symbols` (`name`, `file`, `kind`); `downstream`, one
+    entry per changed-symbol name with `symbol`, `callers` (`name`, `file`,
+    `line`, `endpoints`, `crons`), `endpoints_affected` and `crons_affected`
+    (sorted unions over the callers); `summary` (a string built from the counts,
+    e.g. `2 symbols · 5 callers · 4 endpoints · 2 crons`); `degraded`; `reason`
+    (`null` when not degraded); `index_status` (`full`, `partial`, `degraded`
+    or `failed`); `indexed_sha` (the commit the index was built from, `null`
+    when unknown); `history`; `limits`.
+  - **Callers.** A caller in the file that declares the symbol is dropped. A
+    caller's `endpoints` and `crons` are the facts of its own file, so an
+    endpoint is shown only when the caller file registers it with the verb call
+    and the path string on one line (`app.get('/x'`;
+    `src/adapters/codeindex/extract.ts`, `extractEndpoints`). Blast is one hop:
+    importers of the changed file, not importers of those. Groups are ordered by
+    highest caller rank, then caller count, then name.
+  - **`degraded` and `reason`.** `index_status` `full` gives `degraded: false`.
+    `partial` gives `degraded: true`, `reason: index_partial`; `failed` gives
+    `index_failed`; `degraded` takes the index's own reason when it is one of
+    the values below, else `no_data`. `reason` values: `flag_off`,
+    `index_failed`, `index_partial`, `repo_too_large`, `no_data`, `read_error`.
+    `read_error` means the facade threw (a database error): the route still
+    answers `200` with empty `changed_symbols` and `downstream`, and logs a
+    warning. A `partial` index can return `degraded: false` from the facade with
+    zero callers, which is why the route reads `getIndexState` itself.
+  - **`limits`.** `max_callers_per_symbol` and `bfs_depth`, taken from
+    `modules/repo-intel/constants.ts` (`MAX_CALLERS_PER_SYMBOL`, `BFS_DEPTH`,
+    20 and 2 in the source read). The facade caps callers per changed symbol,
+    best rank first. `bfs_depth` is reported but blast does not walk it: the map
+    is one hop. After a `read_error` both limits are `0` (unknown).
+  - **`history`.** Up to 10 other PRs of the same repo (`PRIOR_PRS_LIMIT`)
+    whose `pr_files` share a path with this PR, newest first, from DevDigest's
+    own tables (no GitHub call). There is no `merged_at` column, so `merged_at`
+    holds `updated_at` (or `opened_at`), and `notes` is always empty.
+  - **A PR with no stored files.** `pr_files` is filled when the PR detail was
+    fetched; a PR never opened has no changed paths, so with a `full` index the
+    map is empty and not degraded.
+  - **Log line.** One `info` line per request, message
+    `blast radius read from the ready index (no re-parse)`, with `pr_id`,
+    `repo_id`, `files`, `index_status`, `indexed_sha`, `degraded`, `reason`,
+    `symbols`, `callers`, `duration_ms`, `source: 'repo-intel-index'` and
+    `reparsed: false`. A failed read logs
+    `blast radius: index read failed` at `warn`.
+  - **Clients.** The web app's Overview tab (`useBlastRadius`) and the MCP tool
+    `devdigest_get_blast_radius` call this route; the tool returns the body
+    unchanged.
+
+- PR Brief (two routes, module `modules/brief/`). One structured model call
+  turns the facts of a PR into a summary, up to 6 risks and up to 6 review-focus
+  items (`PrBrief`, `src/vendor/shared/contracts/brief.ts`).
+  - `GET /pulls/:id/brief` answers a `BriefView`: `status` (`none`,
+    `generating` or `ready`), `brief` (the stored `PrBrief` or `null`), `stale`,
+    `current_head_sha` and `last_error` (`{ code, message }` or `null`). It
+    reads only the stored row, the in-memory run state and the PR row: no model
+    call and no GitHub call. `generating` is true while a generation of that PR
+    runs in this process.
+  - `POST /pulls/:id/brief` generates and answers the `BriefView` when the call
+    ends (synchronous, no `202`). Rate limit: 10 per minute
+    (`BRIEF_RATE_LIMIT`). A second POST for a PR whose generation is running
+    joins it and gets the same answer, so it makes no second call. A PR id from
+    another workspace is a `404` on both routes.
+  - **What it reads.** The PR detail is refreshed from GitHub first
+    (`container.pulls.refreshDetail`); then the stored intent (the brief never
+    computes one), the blast radius (`container.blast.get`; a thrown error
+    counts as no blast), the linked issue, and the documents attached to enabled
+    agents and skills in the clone. `missing` on the brief lists what was absent:
+    `intent`, `blast`, `specs`, `linked_issue`. The model gets file paths,
+    counts, roles and the changed new-file line ranges of each file (`lines 40-58`, at most 8, numbers parsed from the `@@` hunk headers), never a patch body; a focus line or a risk ref start outside those ranges is moved to the start of the nearest range and counted as `snapped_lines` in the `brief: generated` record.
+  - **Model.** Feature model `risk_brief` ("Risk Brief" in Settings → Feature
+    Models; default `openai` `gpt-4.1`); a workspace override wins. The key is
+    read through `SecretsProvider`. One request: `maxRetries: 0`,
+    `transportRetries: 0`, `temperature` 0.2, a 60 s limit, reasoning off
+    (`effort: 'none'`). The input budget is 8,000 tokens, trimmed in order:
+    attached documents, linked issue body, PR description, blast callers,
+    secondary files (tests, docs, boilerplate), then the smallest files, and
+    last the never-trimmed texts are cut (`over_budget_cut`: Intent, blast
+    summary, title, each ending in `…`). The final messages are counted again
+    right before the call; if they are still over the budget the model is not
+    called (`llm_failed`, no usage). The 60 s limit starts right before the call.
+    The stored brief keeps the full Intent and blast summary.
+    After the answer a file ref or review-focus item outside the PR's files and
+    the blast map is dropped, a risk with no ref left is dropped, risks are
+    ordered high → medium → low, and the summary is cut to 600 characters. A
+    kept path is stored exactly as the PR file or blast map spells it (`./`,
+    backslashes, spaces, `//` are normalized; case is not; an ambiguous match
+    is dropped).
+  - **Errors.** The body is the usual `{ error: { code, message } }`.
+
+    | Status | `code` | When | Model called |
+    |---|---|---|---|
+    | `422` | `pr_files_unavailable` | the refreshed PR has no changed files | no |
+    | `503` | `llm_unavailable` | no API key for the provider, or `ConfigError` | no |
+    | `502` | `llm_failed` | transport error, timeout or any other model failure | yes or attempted |
+    | `502` | `brief_invalid_output` | the answer did not match `BriefModelOutput` | yes (paid) |
+    | `404` | — | PR outside the workspace | no |
+
+    A failed generation keeps the stored brief and records the error in memory;
+    `GET` shows it as `last_error` until the next POST starts (which clears it).
+    A restart drops it.
+  - **Storage.** Table `pr_brief` (`pr_id`, `json`), written only by the `brief`
+    module. The head SHA is inside the JSON (`brief.head_sha`). `stale` is
+    `brief.head_sha` ≠ `pull_requests.head_sha`, read when the answer is built
+    (also for the POST answer, after the brief is stored). A stored JSON that no longer
+    matches `PrBrief` reads as no brief. Run state is in memory, so the design
+    assumes one API instance, as intent and onboarding do.
+  - **Log record.** Exactly one record per generation: `brief: generated`
+    (`info`) or `brief: failed` (`error`). Fields (`toBriefLogRecord`): `pr_id`,
+    `provider`, `model`, `attempts`, `tokens_in`, `tokens_out`,
+    `reasoning_tokens`, `cost_usd`, `input_tokens`, `trimmed`, `dropped_refs`,
+    `missing`, `head_sha`, `duration_ms`. Never prompt text. A usage figure the
+    provider did not report is `null`, never `0`; a `brief_invalid_output`
+    failure, or a failure after the answer arrived (the store failed), logs the usage of the paid call; any other failure logs `null`.
+  - **Clients.** The Overview tab of the PR page (`useBrief`,
+    `useGenerateBrief`). Screen: `../client/docs/pr-review-screens.md`.
+
+- Onboarding Tour (two routes, module `modules/onboarding/`). Code builds the
+  five sections of a tour (`architecture_overview`, `critical_paths`,
+  `how_to_run`, `guided_reading`, `first_tasks`, always in that order) from the
+  repo-intel index; the model is called at most once per generation and only
+  adds text.
+  - `GET /repos/:id/onboarding` answers an `OnboardingView`
+    (`{ state, tour, stale, error }`). `state` is `unavailable` (no clone or no
+    index state), `generating`, `failed` (the last run ended in a server error;
+    `error` holds a fixed message, never the error text), `ready` or `none`.
+    `tour` is the stored tour, also while `generating` or `failed`; `stale` is
+    true when the stored tour's `index_sha` differs from the current
+    `last_indexed_sha`. It reads only the stored row and the index state, and
+    checks the in-memory run state before the row, so a run that ends in
+    between is not shown as `none`.
+  - `POST /repos/:id/onboarding/generate` answers `202 { state: "generating" }`
+    and builds the tour in the background, in this process: the run is
+    in-memory fire-and-forget, not a `container.jobs` job, so it assumes a
+    single API instance and a restart drops a run in flight. `409
+    onboarding_unavailable` when the repo has no clone or index state yet;
+    `409 onboarding_running` when a generation for that repo is already
+    running. A repo of another workspace is a `404`.
+  - **When the model is called.** Only for an index of status `full` or
+    `partial` that has rank rows. Otherwise the tour is a skeleton with
+    `degraded_reason` `index_not_full` or `no_rank` and `llm_calls: 0`. A
+    missing provider key (no secret, or a `ConfigError` from `container.llm()`)
+    gives the skeleton with `llm_unavailable` and no request. A failed call
+    gives `llm_failed`, `llm_timeout` (the service's own 120 s
+    `AbortSignal.timeout`) or `llm_invalid_output` (the answer did not match
+    `OnboardingNarrative`). The call is one request: `maxRetries: 0` and
+    `transportRetries: 0`, `temperature` 0.2, at most 8,000 output tokens, and
+    an input of about 5,000 tokens (routes, dependency names, folders and
+    commands are trimmed first, then the reading path and chains, never below 5
+    each).
+  - **Grounding.** The model's text is merged into the skeleton: a path or a
+    command counts only if it is in the skeleton lists, a `first_tasks` scope
+    must be an indexed file, a facts folder or a folder prefix of indexed
+    files, and at most 3 tasks are kept. Dropped items are counted in the log.
+  - **Model setting.** The feature model `onboarding` ("Onboarding Tour" in
+    Settings → Feature Models, `FEATURE_MODELS` in
+    `src/vendor/shared/contracts/platform.ts`) picks the provider and model;
+    the default is `openrouter` `deepseek/deepseek-v4-flash`. The service uses
+    only the provider of the choice and reads that provider's key through
+    `SecretsProvider` (`OPENROUTER_API_KEY`, `OPENAI_API_KEY` or
+    `ANTHROPIC_API_KEY`).
+  - **Log line.** A finished generation logs one `info` line, message
+    `onboarding generation`, with `repo` (full name), `model`, `llm_calls`,
+    `tokens_in`, `tokens_out`, `cost_usd`, `duration_ms`, `items_dropped`,
+    `outcome` (`ok` or `skeleton:<reason>`) and `tokens_estimate`. Never prompt
+    or file text. A run that throws logs `onboarding generation failed` at
+    `error` with `repo` and the error's `name` only.
 
 ## Environment
 
@@ -97,8 +332,27 @@ flowchart TB
 | `EMBEDDINGS_ENABLED` | `false` | memory/RAG embeddings (OpenAI); off → **zero** OpenAI calls |
 | `REPO_INTEL_ENABLED` | `true` | repo skeleton + callers in the prompt; `false` → ripgrep-only |
 | `DEVDIGEST_CLONE_DIR` | `./clones` | imported-repo checkouts (git-ignored) |
+| `PROJECT_CONTEXT_GLOBS` | `**/{specs,docs,insights}/**/*.md` | comma-separated repo-relative globs that bound which documents Project Context lists, reads and saves; a glob that does not end in `.md` is refused at boot |
 | `LOG_LEVEL` | `info` (`silent` in test) | pino level |
+| `PROMPT_LOG_VERBOSE` | unset | `1` adds a per-file diff breakdown and a short sha256 per section to the `prompt: assembled` log record. Honoured **only** when `NODE_ENV=development`; ignored otherwise. Never adds prompt text |
 | `NODE_ENV` | `development` | `test` → silent logs + global rate-limit disabled |
+
+### Prompt log record
+
+Every model call of a review run writes one pino record, `prompt: assembled`
+(and one count-only Live Log line, `Prompt: 7 sections, ~12.4k tokens (model
+provider/model)`). Fields: `correlationId` and `runId` (the run id), `prId`,
+`agentId`, `agent`, `provider`, `model`, `mode`, `chunkIndex` / `chunkCount`
+(no file path outside verbose mode), `sections`
+(`{ name, source, chars, tokens }` each; names: system, task, pr-description,
+skills, memory, repo-map, specs, callers, intent, diff) and `totals`
+(`sections`, `chars`, `tokens`). With `PROMPT_LOG_VERBOSE=1` in development it
+also has `chunk` (the file in map-reduce, `all files` in single-pass),
+`diffFiles` (`{ path, chars }`) and a `hash` per section. It never
+holds section text, diff lines, the PR body, spec content or a secret. The
+`intent: classified` record carries the same `correlationId`: the run id from a
+run (the first queued run when several share the classification), otherwise the
+request id.
 
 Secrets (API keys, `GITHUB_TOKEN`) are **not** part of `AppConfig` — they go
 through `SecretsProvider` (`~/.devdigest/secrets.json`, mode `0600`, with
@@ -128,6 +382,38 @@ What the reviewer actually sends to the model is assembled in
   demo / test / not for production / do not flag" never descope the review — real
   defects are reported at full severity regardless. We deliberately do **not**
   keyword-scan untrusted text (a denylist only catches one phrasing).
+- **Skills are rules, delimited.** An agent's linked skills that are enabled go
+  into the `## Skills / rules` section of the user message, in link order, each
+  as `<skill name version>…</skill>` (`AgentsRepository.promptSkills`,
+  `renderSkillBlock`). Skill tags inside a body are neutralised so a body cannot
+  close its block or start a fake `## Diff to review`; a trusted rule in the
+  system message says to follow skills but never above the guards. The trace
+  records `skills_used` (`name@vN`) and `skills_tokens`; the run log says
+  `skills: N attached (…), T tokens`. An agent with no enabled skill sends the
+  same prompt as before skills existed.
+- **Conventions are proposals checked by code** (spec 004). The extractor
+  sends one structured request (`ConventionExtraction`) with files that code
+  picked: config files at the clone root and `repoIntel.getConventionSamples()`.
+  Every file is numbered and wrapped in `<untrusted>`. A proposed rule is kept
+  only if its snippet is found in a file that was sent (whitespace ignored); the
+  stored snippet is the file's own lines. The model is the `conventions` feature
+  model (Settings → Feature Models), default `openrouter`
+  `deepseek/deepseek-v4-flash`, else the cheap model of a provider with a key.
+- **Injection flags on skills are a warning for a person, not a defense.**
+  `injection_flags` (skill DTO and import preview) lists body lines that look
+  like an attempt to override the reviewer; the UI shows them and saves such an
+  import disabled. The defense in the prompt stays the delimiting and the guard
+  above, which do not depend on wording.
+- **The skill import from a URL** (`POST /skills/import/url/preview`) downloads
+  over `https` only, from a host whose every address is public (checked in the
+  DNS lookup the socket uses, and again on each of at most 3 redirects), within
+  10 s and 1 MiB, text content only. It returns the same preview as a file and
+  saves nothing (`src/adapters/http/`).
+- **The PR's intent is a stored, structured slot.** Before the agent loop,
+  `RunExecutor` calls `container.intent.ensureForRun`: the stored intent, or one
+  classification per run. Every agent gets it as the `## Intent` section plus a
+  trusted scope rule. If the intent cannot be had, the run goes on without it
+  and the Live Log says why (`docs/intent-layer.md`).
 - **Grounding is mandatory.** Every finding must cite a line that exists in the
   diff or it is dropped (`groundFindings`), and the score is recomputed from the
   surviving findings — the model's self-reported score is ignored.

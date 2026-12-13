@@ -1,14 +1,22 @@
-import type { Agent, CiFailOn, Provider, ReviewStrategy } from '@devdigest/shared';
-import type { AgentRow } from './repository.js';
+import type {
+  Agent,
+  AgentContextAttachments,
+  AgentVersion,
+  CiFailOn,
+  Provider,
+  ReviewStrategy,
+} from '@devdigest/shared';
+import { AgentVersionConfig } from '@devdigest/shared';
+import type { AgentContextPaths, AgentRecord, AgentVersionRecord } from './types.js';
 
 /**
- * Pure helpers for the agents module — DB row ⇄ DTO mapping and the
+ * Pure helpers for the agents module — domain value ⇄ DTO mapping and the
  * config-version-bump rule. No I/O; behaviour-identical to the previous inline
  * implementations.
  */
 
-/** Map a persisted agent row to the public `Agent` DTO. */
-export function toAgentDto(row: AgentRow): Agent {
+/** Map a stored agent to the public `Agent` DTO. */
+export function toAgentDto(row: AgentRecord): Agent {
   return {
     id: row.id,
     name: row.name,
@@ -22,7 +30,21 @@ export function toAgentDto(row: AgentRow): Agent {
     strategy: row.strategy as ReviewStrategy,
     ci_fail_on: row.ciFailOn as CiFailOn,
     repo_intel: row.repoIntel,
-    attached_doc_paths: row.attachedDocPaths ?? [],
+  };
+}
+
+/**
+ * Map a persisted `agent_versions` row to the public `AgentVersion` DTO. The
+ * stored `config_json` is untyped jsonb (a snapshot from an older config shape
+ * could drift), so it is parsed through `AgentVersionConfig` — a malformed
+ * snapshot throws here rather than leaking an unvalidated blob to the client.
+ */
+export function toAgentVersionDto(row: AgentVersionRecord): AgentVersion {
+  return {
+    agent_id: row.agentId,
+    version: row.version,
+    config: AgentVersionConfig.parse(row.configJson),
+    created_at: row.createdAt.toISOString(),
   };
 }
 
@@ -45,7 +67,7 @@ export interface ConfigChangePatch {
  */
 export function isConfigChange(
   existing: Pick<
-    AgentRow,
+    AgentRecord,
     | 'name'
     | 'description'
     | 'provider'
@@ -68,4 +90,12 @@ export function isConfigChange(
     (patch.repoIntel !== undefined && patch.repoIntel !== existing.repoIntel) ||
     patch.outputSchema !== undefined
   );
+}
+
+/** Map the stored lists to the API shape; `inherited` is each skill's paths in link order. */
+export function toContextAttachments(c: AgentContextPaths): AgentContextAttachments {
+  return {
+    paths: c.agent,
+    inherited: c.skills.flatMap((s) => s.paths.map((path) => ({ path, skill: s.skillName }))),
+  };
 }

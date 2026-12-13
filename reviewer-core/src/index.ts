@@ -14,10 +14,20 @@
 // Prompt assembly + prompt-injection hardening.
 export {
   assemblePrompt,
+  renderSkillBlock,
+  renderProjectContext,
   wrapUntrusted,
   type PromptParts,
+  type PromptSkill,
+  type PromptSpec,
   type AssembledPrompt,
+  type PromptSectionInfo,
+  type PromptSectionSource,
+  type PromptMeasure,
 } from './prompt.js';
+
+// Unified-diff text → files, hunks and the new-side lines each hunk covers.
+export { parseUnifiedDiff } from './diff.js';
 
 // Citation grounding — the mandatory mechanical gate for diff findings.
 export { groundFindings, groundingSummary, type GroundingResult } from './grounding.js';
@@ -39,11 +49,13 @@ export {
   reviewPullRequest,
   DEFAULT_MAP_THRESHOLD_LINES,
   DEFAULT_REVIEW_MAX_RETRIES,
+  DEFAULT_CALL_BUDGET_MS,
   type ReviewInput,
   type ReviewOutcome,
   type ReviewEvent,
   type ReviewStrategy,
   type ReviewMode,
+  type PromptAssembledEvent,
 } from './review/run.js';
 
 // Output: grounded Review → GitHubReviewPayload (body + inline comments + event).
