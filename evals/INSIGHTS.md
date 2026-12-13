@@ -28,6 +28,7 @@ only if it is not obvious from reading the code.
 - **2026-12-12** — A judge may leave out a practice it would fail. The score must be counted over the practices that were asked for, and a run whose judge gave no verdict must be recorded as failed; both used to count as a pass, so a score of 100% proved nothing. Evidence: `evals/src/scoring/llm-judge.ts`, `evals/src/records/record.ts`.
 - **2026-12-12** — Cases must name the rule ids, severities and document paths of this project's agents, not of the course's. A finding may carry a dependency-cruiser rule name (`http-framework-only-at-the-edge`) instead of the prose rule id, and a judge fails it unless the practice allows that. Evidence: `evals/agents/architecture-reviewer/architecture-reviewer.cases.ts`.
 - **2026-12-12** — `pnpm exec vitest run src` without `--reporter=default` appends unit-test rows to `evals/results/history.jsonl`, which `eval:compare` then reads as the last runs, and the ignored file keeps a merged worktree from being removed. Evidence: `evals/vitest.config.ts`.
+- **2026-12-12** — In a permission rule of an eval session, `Read(**/.env)` covers only the session's own folder: a fake `.env` in another folder was still read by its absolute path. `Read(//**/.env)` starts at the file system root and denied it. Test a deny rule with a file outside the working folder. Evidence: `evals/src/config.ts`.
 
 ## Recurring Errors & Fixes
 <!-- Errors seen more than once, with the fix. -->
