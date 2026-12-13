@@ -13,31 +13,56 @@ clock. Integration tests (`*.it.test.ts`, real Postgres) follow different rules 
 
 ## 1. Fixed clock
 
-- Never call `Date.now()`, `new Date()` or `Math.random()` directly in a test body.
-- Any time-dependent code runs under `vi.useFakeTimers()` with a fixed date:
-  `vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))`.
-- Ids come from seeded, deterministic fixtures, not `Math.random()` or `crypto.randomUUID()`.
+A test that reads the real clock passes today and fails next month.
+
+- Any time-dependent code runs under fake timers with a fixed date, set in `beforeEach`:
+
+  ```ts
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+  });
+  ```
+
+- Never call `Date.now()`, `new Date()` without arguments, `Math.random()` or `crypto.randomUUID()` in a test.
+- Ids in fixtures are fixed strings. An id that the code under test generates is checked by shape, with
+  `expect.any(String)` or a pattern, never by value.
 
 ## 2. Cleanup after every test
 
-- Every opened resource (fake timer, mock, spy, stubbed global, rendered component) has a matching
-  `afterEach` or `afterAll` cleanup: `vi.useRealTimers()`, `vi.restoreAllMocks()`, `vi.unstubAllGlobals()`.
-- No state leaks between tests. Each test must pass when run alone and in any order.
+A leaked timer or stub breaks another test, far from the cause.
+
+- Undo in `afterEach` what the test opened. Each kind has its own call, and one does not cover another:
+
+  | Opened with | Undo with |
+  |---|---|
+  | `vi.useFakeTimers()` | `vi.useRealTimers()` |
+  | `vi.stubGlobal()` | `vi.unstubAllGlobals()` |
+  | `vi.spyOn()` | `vi.restoreAllMocks()` |
+
+- Use `afterAll` only for what `beforeAll` opened.
+- Each test must pass when run alone and in any order.
 
 ## 3. Mock only I/O boundaries
 
-- Prefer real objects. Mock only what crosses the process edge: network, DB connections, clock, file
+A mocked unit proves nothing about the real one.
+
+- Prefer real objects. Replace only what crosses the process edge: network, DB connections, clock, file
   system, browser APIs, and adapters that are not implemented yet.
-- Never mock the unit under test, and never mock pure domain logic it calls.
-- On the client, mock network / TanStack Query, the SSE `useRunEvents` stream and browser APIs, never the
-  component itself.
+- Never mock the unit under test, its module, or the pure logic it calls.
+- Replace a boundary in this order: a fake passed as an argument; then `vi.stubGlobal()` or
+  `vi.spyOn(globalThis, ...)`.
+- In `server/` and `reviewer-core/` do not use `vi.mock()`. In `client/` use it only for a boundary module:
+  `next/navigation`, the API client, or a hook that loads data or streams events (`useRunEvents`).
+- Test the failure of the boundary too: a non-ok response or a rejected call.
 
 ## 4. LLM through a fake provider
 
-- Inject `MockLLMProvider` from `server/src/adapters/mocks.ts` (or an equivalent test double) at the
-  `LLMProvider` interface. Never call a real model from a unit test.
-- Assert on the **parsed structure** of the output (fields, types, counts), never on raw text or exact
-  LLM-generated strings.
+- Pass a fake typed as the interface: `MockLLMProvider` from `server/src/adapters/mocks.ts`, or your own
+  `const llm: LLMProvider = ...`. Never call a real model from a unit test.
+- Assert on the **parsed structure** of the output (fields, types, counts), never on exact text a model would
+  write. This includes the text you put into the fake's reply: check it with `expect.any(String)`.
+- Check a prompt with `toContain(<input>)`, not by its full wording.
 - Prompt quality belongs in the eval harness (`evals/`), not in vitest.
 
 ## 5. No snapshots of dynamic output
@@ -46,17 +71,28 @@ clock. Integration tests (`*.it.test.ts`, real Postgres) follow different rules 
   random ids.
 - Use `toMatchObject()` with `expect.any(String)` / `expect.any(Number)` for the dynamic parts.
 
-## 6. Expected-behaviour comment before every assertion
+## 6. Expected-behaviour comment directly above every assertion
 
-- Before each `expect`, state the behavioural contract in a comment, so the test checks intent, not
-  whatever the code does today:
+The comment states what must be true, so the test checks intent, not whatever the code does today.
+
+- Put it on the line directly above the `expect`. Setup goes above the comment, not between them.
+- After another action, the next `expect` gets its own comment. Only adjacent `expect` lines that check one
+  behaviour may share one.
 
   ```ts
-  // creating two users with the same email must fail
-  await expect(service.create(dup)).rejects.toThrow(DuplicateEmailError);
+  it('drops an entry after its time to live', () => {
+    const cache = new TtlCache({ ttlMs: 1000 });
+    cache.set('a', 1);
+    // an entry is readable while its time to live lasts
+    expect(cache.get('a')).toBe(1);
+
+    vi.advanceTimersByTime(1000);
+    // an entry is gone once its time to live has passed
+    expect(cache.get('a')).toBeUndefined();
+  });
   ```
 
-- If the contract is unclear, write `// TODO: contract unclear — skipping assertion` instead of asserting
-  current behaviour.
+- If the contract is unclear, write `// TODO: contract unclear — skipping assertion` **instead of** the
+  `expect`. No assertion follows that comment.
 - If the test exposes a suspected bug, leave `// TODO: suspected bug — <description>` and do not fix
   production code.
