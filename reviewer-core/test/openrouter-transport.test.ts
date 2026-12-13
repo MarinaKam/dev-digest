@@ -155,6 +155,8 @@ function provider(
   return new OpenRouterProvider('test-key', {
     baseURL,
     attemptTimeoutMs,
+    // A review streams, so its stalls here are cut by the first-text limit.
+    firstTextTimeoutMs: attemptTimeoutMs,
     retryBackoffMs: 0,
     ...extra,
   });
@@ -191,6 +193,8 @@ function attemptLines(events: ReviewEvent[]): string[] {
   return events.map((e) => e.msg).filter((m) => m.startsWith('model attempt'));
 }
 
+// A review asks for a stream; this server answers with one JSON body, so these tests also
+// cover a provider that ignores `stream: true`. Streamed answers are in `stream.test.ts`.
 describe('OpenRouterProvider transport: stalled and broken responses', () => {
   it('headers arrive and the body never does: the next attempt is made and the run completes', async () => {
     await start([{ kind: 'stall' }, { kind: 'ok' }]);
@@ -203,7 +207,7 @@ describe('OpenRouterProvider transport: stalled and broken responses', () => {
     expect(fake.requests).toHaveLength(2);
     const attempts = events.map((e) => e.msg).filter((m) => m.startsWith('model attempt'));
     expect(attempts).toHaveLength(2);
-    expect(attempts[0]).toMatch(/^model attempt 1\/3: stalled after \d+(\.\d)? s, retrying$/);
+    expect(attempts[0]).toMatch(/^model attempt 1\/3: no first text after \d+(\.\d)? s, retrying$/);
     expect(attempts[1]).toMatch(/^model attempt 2\/3: answered in \d+(\.\d)? s$/);
   });
 
@@ -212,7 +216,7 @@ describe('OpenRouterProvider transport: stalled and broken responses', () => {
     const events: ReviewEvent[] = [];
 
     await expect(review(provider(), events)).rejects.toThrow(
-      /^The model did not answer: 3 attempts: #1 stalled after [\d.]+ s, #2 stalled after [\d.]+ s, #3 stalled after [\d.]+ s$/,
+      /^The model did not answer: 3 attempts: #1 no first text after [\d.]+ s, #2 no first text after [\d.]+ s, #3 no first text after [\d.]+ s$/,
     );
     expect(fake.requests).toHaveLength(3);
   });
@@ -253,7 +257,7 @@ describe('OpenRouterProvider transport: stalled and broken responses', () => {
     // is cut by the budget at 900 ms (300 ms before its own limit), attempt 3
     // is never made. Each boundary has 300 ms of slack.
     await expect(review(provider(600), events, { budgetMs: 900 })).rejects.toThrow(
-      /^Time budget of 0\.9 s for one model call used up \(all files\): 2 attempts: #1 stalled after [\d.]+ s, #2 cut by the budget after [\d.]+ s$/,
+      /^Time budget of 0\.9 s for one model call used up \(all files\): 2 attempts: #1 no first text after [\d.]+ s, #2 cut by the budget after [\d.]+ s$/,
     );
     expect(fake.requests).toHaveLength(2);
   });
@@ -323,7 +327,7 @@ describe('OpenRouterProvider transport: budget, final errors and no retries', ()
     // the 700 ms budget fires inside it. The run must end then, not after it.
     const started = Date.now();
     await expect(review(provider(300, { retryBackoffMs: 2_000 }), events, { budgetMs: 700 })).rejects.toThrow(
-      /^Time budget of 0\.7 s for one model call used up \(all files\): 1 attempt: #1 stalled after [\d.]+ s$/,
+      /^Time budget of 0\.7 s for one model call used up \(all files\): 1 attempt: #1 no first text after [\d.]+ s$/,
     );
     expect(Date.now() - started).toBeLessThan(1_500);
     expect(fake.requests).toHaveLength(1);
@@ -334,10 +338,10 @@ describe('OpenRouterProvider transport: budget, final errors and no retries', ()
     const events: ReviewEvent[] = [];
 
     await expect(review(provider(ATTEMPT_MS, { maxRetries: 0 }), events)).rejects.toThrow(
-      /^The model did not answer: 1 attempt: #1 stalled after [\d.]+ s$/,
+      /^The model did not answer: 1 attempt: #1 no first text after [\d.]+ s$/,
     );
     expect(fake.requests).toHaveLength(1);
-    expect(attemptLines(events)).toEqual([expect.stringMatching(/^model attempt 1\/1: stalled after [\d.]+ s$/)]);
+    expect(attemptLines(events)).toEqual([expect.stringMatching(/^model attempt 1\/1: no first text after [\d.]+ s$/)]);
   });
 });
 
@@ -495,10 +499,22 @@ describe('OpenRouterProvider reasoning control and measurement', () => {
     expect(fake.bodies[0]?.reasoning).toEqual({ effort: 'none' });
   });
 
-  it('sends no reasoning field when the request does not set it', async () => {
+  it('names the default effort of deepseek-v4-flash: some hosts skip reasoning when it is left out', async () => {
     await start([{ kind: 'ok' }]);
     await provider().completeStructured(probe());
+    expect(fake.bodies[0]?.reasoning).toEqual({ effort: 'high' });
+  });
+
+  it('sends no reasoning field for another model when the request does not set it', async () => {
+    await start([{ kind: 'ok' }]);
+    await provider().completeStructured({ ...probe(), model: 'openai/gpt-4.1' });
     expect(fake.bodies[0]).not.toHaveProperty('reasoning');
+  });
+
+  it('a review on deepseek-v4-flash asks for reasoning', async () => {
+    await start([{ kind: 'ok' }]);
+    await review(provider(), []);
+    expect(fake.bodies[0]?.reasoning).toEqual({ effort: 'high' });
   });
 
   it('does not send reasoning to a plain OpenAI-compatible endpoint', async () => {

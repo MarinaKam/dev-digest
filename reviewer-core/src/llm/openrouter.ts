@@ -4,7 +4,7 @@ import type {
   ModelInfo,
   CompletionRequest,
   CompletionResult,
-  StructuredRequest,
+  ReasoningEffort,
   StructuredResult,
 } from '@devdigest/shared';
 import { StructuredOutputError } from '@devdigest/shared';
@@ -15,6 +15,12 @@ import {
   DEFAULT_RETRY_BACKOFF_MS,
   withAttempts,
 } from './attempts.js';
+import {
+  DEFAULT_FIRST_TEXT_TIMEOUT_MS,
+  DEFAULT_SILENCE_TIMEOUT_MS,
+  readCompletionStream,
+  type StreamableRequest,
+} from './stream.js';
 
 /**
  * The single OpenAI-compatible structured provider, owned by the engine because
@@ -30,6 +36,15 @@ import {
  */
 
 const NOT_SUPPORTED = 'OpenRouterProvider only implements completeStructured';
+
+/**
+ * Reasoning models whose published default effort is sent explicitly. OpenRouter
+ * spreads one model over several hosts, and a host may skip reasoning when the
+ * request does not mention it: the same review then comes back in 2 s, nearly
+ * empty, and reads as "no findings". The value is the model's `default_effort`
+ * from OpenRouter's `/models`, so it states the default and does not raise it.
+ */
+const DEFAULT_EFFORT = new Map<string, ReasoningEffort>([['deepseek/deepseek-v4-flash', 'high']]);
 
 /**
  * An option that would break the attempt loop is rejected, not clamped: a NaN
@@ -54,8 +69,12 @@ export interface OpenRouterProviderOptions {
    * this provider's loop (`attempts.ts`) is the only one that retries.
    */
   maxRetries?: number;
-  /** Time limit of one attempt, headers and body together (default 180 s). */
+  /** Time limit of one non-streaming attempt, headers and body together (default 180 s). */
   attemptTimeoutMs?: number;
+  /** Streaming: the first answer or reasoning text must arrive within this (default 180 s). */
+  firstTextTimeoutMs?: number;
+  /** Streaming: the longest pause without new text once text has started (default 60 s). */
+  silenceTimeoutMs?: number;
   /** Pause before retry n is n × this (default 2 s). */
   retryBackoffMs?: number;
   /** Injected cost estimator; returns USD or null when the model is unknown. */
@@ -70,6 +89,8 @@ export class OpenRouterProvider implements LLMProvider {
   private estimateCost?: OpenRouterProviderOptions['estimateCost'];
   private maxAttempts: number;
   private attemptTimeoutMs: number;
+  private firstTextTimeoutMs: number;
+  private silenceTimeoutMs: number;
   private retryBackoffMs: number;
 
   constructor(apiKey: string, opts: OpenRouterProviderOptions = {}) {
@@ -80,13 +101,14 @@ export class OpenRouterProvider implements LLMProvider {
     const maxRetries = opts.maxRetries ?? DEFAULT_MAX_ATTEMPTS - 1;
     this.maxAttempts =
       checkedOption('maxRetries', maxRetries, Number.isInteger(maxRetries) && maxRetries >= 0, 'an integer >= 0') + 1;
-    const attemptTimeoutMs = opts.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
-    this.attemptTimeoutMs = checkedOption(
-      'attemptTimeoutMs',
-      attemptTimeoutMs,
-      Number.isFinite(attemptTimeoutMs) && attemptTimeoutMs > 0,
-      'a finite number > 0',
+    const checkedLimit = (name: string, value: number) =>
+      checkedOption(name, value, Number.isFinite(value) && value > 0, 'a finite number > 0');
+    this.attemptTimeoutMs = checkedLimit('attemptTimeoutMs', opts.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS);
+    this.firstTextTimeoutMs = checkedLimit(
+      'firstTextTimeoutMs',
+      opts.firstTextTimeoutMs ?? DEFAULT_FIRST_TEXT_TIMEOUT_MS,
     );
+    this.silenceTimeoutMs = checkedLimit('silenceTimeoutMs', opts.silenceTimeoutMs ?? DEFAULT_SILENCE_TIMEOUT_MS);
     const retryBackoffMs = opts.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS;
     this.retryBackoffMs = checkedOption(
       'retryBackoffMs',
@@ -104,7 +126,7 @@ export class OpenRouterProvider implements LLMProvider {
     });
   }
 
-  async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
+  async completeStructured<T>(req: StreamableRequest<T>): Promise<StructuredResult<T>> {
     const jsonSchema = toJsonSchema(req.schema, req.schemaName);
     const maxRetries = req.maxRetries ?? 2;
     // A per-call transport override; unset keeps the constructor default.
@@ -117,6 +139,8 @@ export class OpenRouterProvider implements LLMProvider {
             Number.isInteger(req.transportRetries) && req.transportRetries >= 0,
             'an integer >= 0',
           ) + 1;
+    const defaultEffort = DEFAULT_EFFORT.get(req.model);
+    const reasoning = req.reasoning ?? (defaultEffort ? { effort: defaultEffort } : undefined);
     const messages = [...req.messages];
     let tokensIn = 0;
     let tokensOut = 0;
@@ -141,14 +165,15 @@ export class OpenRouterProvider implements LLMProvider {
         // cost (USD) in `usage.cost`, instead of estimating from a price book.
         ...(this.id === 'openrouter' ? { usage: { include: true } } : {}),
         // OpenRouter reasoning control (e.g. effort 'none'); other providers never get it.
-        ...(this.id === 'openrouter' && req.reasoning ? { reasoning: req.reasoning } : {}),
+        ...(this.id === 'openrouter' && reasoning ? { reasoning } : {}),
       };
       // Transport retries (stall, network, 5xx) resend this same request; an
       // answer that fails the schema is the reprompt below, not a retry here.
       const res = await withAttempts(
-        (signal) => this.client.chat.completions.create(body, { signal }),
+        (signal) =>
+          req.stream ? this.createStreamed(body, signal) : this.client.chat.completions.create(body, { signal }),
         {
-          attemptTimeoutMs: this.attemptTimeoutMs,
+          attemptTimeoutMs: req.stream ? null : this.attemptTimeoutMs,
           maxAttempts,
           backoffMs: this.retryBackoffMs,
           ...(req.signal ? { budget: req.signal } : {}),
@@ -197,6 +222,29 @@ export class OpenRouterProvider implements LLMProvider {
         costUsd: costFromApi ?? this.estimateCost?.(req.model, tokensIn, tokensOut) ?? null,
         attempts: maxRetries + 1,
       },
+    );
+  }
+
+  /** One streaming attempt of `body`, read to its end into the non-streaming response shape. */
+  private createStreamed(
+    body: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
+    signal: AbortSignal,
+  ): Promise<OpenAI.Chat.ChatCompletion> {
+    const limits = { firstTextMs: this.firstTextTimeoutMs, silenceMs: this.silenceTimeoutMs };
+    return readCompletionStream(
+      async (streamSignal) => {
+        const { data, response } = await this.client.chat.completions
+          .create(
+            // Without `include_usage` an OpenAI-compatible stream carries no usage at all.
+            { ...body, stream: true, stream_options: { include_usage: true } },
+            // The header wait is part of the first-text limit, so the SDK's shorter one must not cut it.
+            { signal: streamSignal, timeout: limits.firstTextMs + 1_000 },
+          )
+          .withResponse();
+        return { chunks: data, response };
+      },
+      signal,
+      limits,
     );
   }
 

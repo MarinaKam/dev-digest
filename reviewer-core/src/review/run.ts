@@ -17,6 +17,7 @@ import {
   type PromptSpec,
 } from '../prompt.js';
 import { groundFindings, groundingSummary } from '../grounding.js';
+import type { StreamableRequest } from '../llm/stream.js';
 import { reduceReviews, scoreFromFindings, sliceDiff } from './reduce.js';
 
 /**
@@ -295,19 +296,22 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
         mode,
         sections: a.sections,
       });
-      const res = await withCallBudget(budgetMs, chunk.label, (signal) =>
-        input.llm.completeStructured<Review>({
+      const res = await withCallBudget(budgetMs, chunk.label, (signal) => {
+        const request: StreamableRequest<Review> = {
           model: input.model,
           schema: ReviewSchema,
           schemaName: 'Review',
           messages: a.messages,
           maxRetries,
           ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+          // A long review may think for minutes: end it on silence, not on its length.
+          stream: true,
           signal,
           onAttempt: (attempt) =>
             emit(attempt.outcome === 'answered' ? 'info' : 'error', attemptLine(attempt), attempt),
-        }),
-      );
+        };
+        return input.llm.completeStructured<Review>(request);
+      });
       tokensIn += res.tokensIn;
       tokensOut += res.tokensOut;
       costUsd = costUsd == null || res.costUsd == null ? null : costUsd + res.costUsd;
