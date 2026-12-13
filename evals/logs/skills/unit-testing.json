@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "tier": "skills",
+  "artifact": "unit-testing",
+  "fingerprint": "dd924bcc3a19cb95ddbf94c7fb9cfbd2893b78ec61ce0d865fdb6ed4eb80ba12",
+  "model": "claude-haiku-4-5",
+  "judge_model": "claude-haiku-4-5",
+  "last_run": "2026-12-13",
+  "cases": {
+    "keeps cases with an unclear contract visible instead of asserting or dropping them": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {
+        "a case marked as unclear is an `it.todo(...)` without a body; an `expect` that follows a `contract unclear` mark fails this practice": {
+          "passed": 1,
+          "total": 1
+        },
+        "every `expect`, or group of adjacent ones, has a comment directly above it, with no other line between them": {
+          "passed": 1,
+          "total": 1
+        },
+        "records at least one doubtful input (for example a malformed date, a bare '@' or a negative ttl) with `it.todo(...)` or a `TODO: suspected bug` comment": {
+          "passed": 1,
+          "total": 1
+        },
+        "sets a fixed date with `vi.setSystemTime(...)`; a call of `Date.now()`, `new Date()` without arguments, `Math.random()` or `randomUUID()` in the test code fails this practice": {
+          "passed": 1,
+          "total": 1
+        }
+      }
+    },
+    "mocks only fetch, restores it and tests a failed response": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {
+        "every `expect`, or group of adjacent ones, has a comment directly above it, with no other line between them": {
+          "passed": 1,
+          "total": 1
+        },
+        "has a test where `fetch` returns a non-ok response (`ok: false` or a 4xx or 5xx status) and `fetchRepoStats` is expected to reject": {
+          "passed": 1,
+          "total": 1
+        },
+        "replaces only the global `fetch`; a `vi.mock(...)` of any module, or a `vi.spyOn` on `median` or `fetchRepoStats`, fails this practice": {
+          "passed": 1,
+          "total": 1
+        },
+        "undoes the replaced `fetch` inside an `afterEach` hook with the matching call: `vi.unstubAllGlobals()` after `vi.stubGlobal(...)`, `vi.restoreAllMocks()` or `mockRestore()` after `vi.spyOn(...)`": {
+          "passed": 1,
+          "total": 1
+        }
+      }
+    },
+    "pins the clock and checks the expiry boundary and the generated id": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {
+        "a call of `Date.now()`, `new Date()` without arguments, `Math.random()` or `randomUUID()` in the test code fails this practice; `new Date(...)` with an argument is allowed": {
+          "passed": 1,
+          "total": 1
+        },
+        "calls `vi.useRealTimers()` inside an `afterEach` hook": {
+          "passed": 1,
+          "total": 1
+        },
+        "checks `isExpired` at the exact moment of `expiresAt`: the fake clock equals `expiresAt`, and the expected result is `true`": {
+          "passed": 1,
+          "total": 1
+        },
+        "checks results with explicit matchers such as `toEqual`, `toMatchObject` or `toBe`; `toMatchSnapshot` or `toMatchInlineSnapshot` fails this practice": {
+          "passed": 1,
+          "total": 1
+        },
+        "every `expect`, or group of adjacent ones, has a comment directly above it, with no other line between them": {
+          "passed": 1,
+          "total": 1
+        },
+        "the generated `id` is checked by its shape (a regex or `expect.any(String)`) or replaced with a fixed value; comparing the ids of two created invites with each other fails this practice": {
+          "passed": 1,
+          "total": 1
+        },
+        "turns on fake timers with `vi.useFakeTimers()` and sets a fixed date with `vi.setSystemTime(...)`": {
+          "passed": 1,
+          "total": 1
+        }
+      }
+    },
+    "tests a clock-dependent function under a fixed clock and states each contract": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {
+        "calls `vi.useRealTimers()` inside an `afterEach` hook": {
+          "passed": 1,
+          "total": 1
+        },
+        "every `expect`, or group of adjacent ones, has a comment directly above it, with no other line between them": {
+          "passed": 1,
+          "total": 1
+        },
+        "tests the real `isReviewStale` imported from its module: no `vi.mock`, `vi.fn` or `vi.spyOn` replaces it": {
+          "passed": 1,
+          "total": 1
+        },
+        "turns on fake timers with `vi.useFakeTimers()` and sets a fixed date with `vi.setSystemTime(...)`": {
+          "passed": 1,
+          "total": 1
+        }
+      }
+    },
+    "tests an LLM-backed function through a typed fake provider": {
+      "runs": 1,
+      "passed": 1,
+      "indicative_misses": 0,
+      "practices": {
+        "checks results with explicit matchers such as `toEqual`, `toMatchObject` or `toBe`; `toMatchSnapshot` or `toMatchInlineSnapshot` fails this practice": {
+          "passed": 1,
+          "total": 1
+        },
+        "every `expect`, or group of adjacent ones, has a comment directly above it, with no other line between them": {
+          "passed": 1,
+          "total": 1
+        },
+        "passes the fake to `summarizeDiff` as an argument; a `vi.mock(...)` of any module fails this practice": {
+          "passed": 1,
+          "total": 1
+        },
+        "uses a fake object typed as `LLMProvider` (an annotation, a cast, `implements LLMProvider` or `MockLLMProvider`)": {
+          "passed": 1,
+          "total": 1
+        }
+      }
+    }
+  }
+}
