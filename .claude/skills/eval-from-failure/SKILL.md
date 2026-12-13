@@ -38,7 +38,7 @@ One check for this mistake; the common ones are added for you.
 
 ```bash
 python3 .claude/skills/unit-testing/evals/harness.py add-case <case-name> \
-  --source <fixture.ts> --failed <failed.test.ts> \
+  --source <fixture.ts> --failed <failed.test.ts> --good <fixed.test.ts> \
   --note "<what went wrong, where it was seen>" \
   --check <check-id> --statement "<what is true of a good answer>" \
   --pattern '<regex>' --match not_contains --flags m \
@@ -47,8 +47,10 @@ python3 .claude/skills/unit-testing/evals/harness.py add-case <case-name> \
 
 - Use a regex when the answer can be read from the text. Leave out `--pattern`, `--match` and `--flags` when it
   needs judgement.
-- The command refuses a regex that passes on the failed answer. Fix the pattern, never the failed answer.
-- Try the pattern on a corrected version of the test too: it must pass there.
+- The command refuses a regex that passes on the failed answer or fails on the fixed one. Fix the pattern, never
+  the answers. It stores both as samples of the check.
+- Then run `python3 .claude/skills/unit-testing/evals/harness.py selftest`. It must print `ok`.
+- Word the check by "Keep the checks stable" in `evals/README.md`.
 - Leave out `--capture` when there was none.
 
 ## 5. Report

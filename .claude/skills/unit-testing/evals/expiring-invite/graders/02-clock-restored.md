@@ -4,7 +4,7 @@ weight: 1
 target:
   source: file
   path: invite.test.ts
-pattern: 'after(?:Each|All)\([\s\S]{0,300}?useRealTimers'
+pattern: 'after(?:Each|All)\((?:(?!\}\s*\))[\s\S])*?useRealTimers'
 match: contains
 ---
 

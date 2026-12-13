@@ -4,7 +4,7 @@ weight: 1
 target:
   source: file
   path: repo-stats.test.ts
-pattern: '^(?:(?=[\s\S]*stubGlobal\()[\s\S]*after(?:Each|All)\([\s\S]{0,300}?(?:unstubAllGlobals|fetch\s*=)|(?![\s\S]*stubGlobal\()[\s\S]*after(?:Each|All)\([\s\S]{0,300}?(?:restoreAllMocks|mockRestore|fetch\s*=))'
+pattern: '^(?:(?=[\s\S]*stubGlobal\()[\s\S]*after(?:Each|All)\((?:(?!\}\s*\))[\s\S])*?(?:unstubAllGlobals|fetch\s*=)|(?![\s\S]*stubGlobal\()[\s\S]*after(?:Each|All)\((?:(?!\}\s*\))[\s\S])*?(?:restoreAllMocks|mockRestore|fetch\s*=))'
 match: contains
 ---
 

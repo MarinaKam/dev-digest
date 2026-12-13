@@ -12,9 +12,11 @@ this repo.
 ```
 evals/
 ├── README.md
-├── harness.py                  # prepare / timing / grade / add-case / dismiss, shared by every case
+├── harness.py                  # prepare / timing / grade / selftest / add-case / dismiss, shared by every case
 ├── capture_hook.py             # keeps a new test that breaks a common rule although the skill was loaded
 ├── test_capture_hook.py        # tests of the hook: python3 -B test_capture_hook.py
+├── test_harness.py             # tests of selftest and add-case: python3 -B test_harness.py
+├── _samples/<check-id>.ts      # good and bad examples of every regex check, for `selftest`
 ├── _common/                    # graders that add-case copies into a new case; the hook uses them too
 ├── vitest.config.mjs           # resolves vitest, zod and @devdigest/shared from server/
 └── <case-name>/                # one folder per case, lowercase-with-hyphens
@@ -86,6 +88,16 @@ Each file in `graders/` declares who decides:
 Regex checks are heuristics: they also read comments, and `contract-comments` sees that a comment exists, not
 that it is useful.
 
+Every regex check has good and bad samples in `_samples/`. After any change of a check run the self-test, which
+calls no model, and then grade the old iterations again:
+
+```bash
+python3 .claude/skills/unit-testing/evals/harness.py selftest
+```
+
+It also fails when a regex check has no samples, or when no check of a case fails on the case's `failure/`. The
+rules for a stable check are in `evals/README.md`, "Keep the checks stable".
+
 ## Run an iteration
 
 Needs `pnpm install` in `server/`. Run from the repo root.
@@ -141,5 +153,5 @@ Real failures are better cases than invented ones. The `eval-from-failure` skill
 2. Put the source in `files/`, with no comments that hint at the rules. Update `prompt.md`.
 3. Write one statement per file in `graders/`. Copy a `type: regex` file when the answer can be read from the
    text, and set `path` to the exact test file name (globs do not work). Use `type: llm` otherwise. Keep the id
-   `tests-pass` for the vitest run.
+   `tests-pass` for the vitest run. A new regex check needs samples in `_samples/<check-id>.ts`.
 4. Add the case to the tables above.

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 EVALS = Path(__file__).resolve().parent
+SAMPLES = EVALS / "_samples"
 SKILL = EVALS.parent
 REPO = SKILL.parents[2]
 WORKSPACE = SKILL.with_name(f"{SKILL.name}-workspace")
@@ -52,17 +53,31 @@ def write_json(path, data):
 
 # ---------- checks ----------
 
+def regex_passes(settings, source):
+    flags = sum(getattr(re, flag.upper()) for flag in settings.get("flags", ""))
+    match = re.search(settings["pattern"], source, flags)
+    return bool(match) == (settings["match"] == "contains"), match
+
+
 def regex_check(settings, outputs):
     """Same rule as `type: regex` in `claude plugin eval`: a missing file fails, whatever `match` says."""
     path = outputs / settings["path"]
     if not path.exists():
         return False, f"{settings['path']} was not written"
-    flags = sum(getattr(re, flag.upper()) for flag in settings.get("flags", ""))
     source = path.read_text()
-    match = re.search(settings["pattern"], source, flags)
+    passed, match = regex_passes(settings, source)
     line = source.count("\n", 0, match.end()) + 1 if match else None
     evidence = f"pattern found, match ends on line {line}" if match else "pattern not found"
-    return bool(match) == (settings["match"] == "contains"), f"{evidence} (expected: {settings['match']})"
+    return passed, f"{evidence} (expected: {settings['match']})"
+
+
+def samples(check):
+    """[(good or bad, name, code)] of one check."""
+    path = SAMPLES / f"{check}.ts"
+    if not path.exists():
+        return []
+    parts = re.split(r"^//// (good|bad): (.+)\n", path.read_text(), flags=re.M)[1:]
+    return list(zip(parts[0::3], parts[1::3], parts[2::3]))
 
 
 def tests_pass(outputs):
@@ -139,7 +154,9 @@ def add_case(args):
         sys.exit("check id: lowercase letters, digits and hyphens")
     if bool(args.pattern) != bool(args.match):
         sys.exit("--pattern and --match go together; leave both out for an LLM-judged check")
-    for path in [*args.source, args.failed]:
+    if args.pattern and not args.good:
+        sys.exit("a regex needs --good: the failed test after the fix")
+    for path in [*args.source, args.failed, *([args.good] if args.good else [])]:
         if not path.is_file():
             sys.exit(f"no such file: {path}")
     if args.capture:
@@ -153,6 +170,8 @@ def add_case(args):
         passed, evidence = regex_check(settings, args.failed.parent)
         if passed:
             sys.exit(f"the new check passes on the failed answer, so it does not catch this failure: {evidence}")
+        if not regex_passes(settings, args.good.read_text())[0]:
+            sys.exit("the new check fails on the good answer, so it would reject a correct test")
         pattern = args.pattern.replace("'", "''")
         header = (f"type: regex\nweight: 1\ntarget:\n  source: file\n  path: {test}\npattern: '{pattern}'\n"
                   + (f"flags: {args.flags}\n" if args.flags else "") + f"match: {args.match}")
@@ -163,6 +182,10 @@ def add_case(args):
     for path in args.source:
         shutil.copy(path, case_dir / "files")
     shutil.copy(args.failed, case_dir / "failure")
+    if args.pattern:
+        with (SAMPLES / f"{args.check}.ts").open("a") as out:
+            for kind, path in (("good", args.good), ("bad", args.failed)):
+                out.write(f"//// {kind}: {args.name}\n{path.read_text().strip()}\n\n")
     (case_dir / "failure/note.md").write_text(args.note.strip() + "\n")
     (case_dir / "graders" / f"01-{args.check}.md").write_text(f"---\n{header}\n---\n\n{args.statement.strip()}\n")
     for n, path in enumerate(sorted((EVALS / "_common").glob("*.md")), 2):
@@ -184,6 +207,36 @@ def add_case(args):
         shutil.rmtree(CAPTURES / args.capture)
     how = "fails on the failed answer, as it must" if args.pattern else "needs a reader; not checked against the failed answer"
     print(f"created {case_dir.relative_to(REPO)}\n{args.check}: {how}")
+
+
+def selftest(_args):
+    """Run every regex check against its good and bad samples. Calls no model."""
+    files = sorted(EVALS.glob("*/graders/*.md")) + sorted((EVALS / "_common").glob("*.md"))
+    problems, used, count = [], set(), 0
+    for path in files:
+        check, settings, _ = read_grader(path)
+        if settings["type"] != "regex":
+            continue
+        used.add(check)
+        known = samples(check)
+        where = path.relative_to(EVALS)
+        for kind in ("good", "bad"):
+            if kind not in {k for k, _, _ in known}:
+                problems.append(f"{where}: no {kind} sample in _samples/{check}.ts")
+        for kind, name, code in known:
+            count += 1
+            if regex_passes(settings, code)[0] != (kind == "good"):
+                verdict = "fails on a good" if kind == "good" else "passes on a bad"
+                problems.append(f"{where}: {verdict} sample: {name}")
+    problems += [f"_samples/{p.name}: no check uses it" for p in sorted(SAMPLES.glob("*.ts")) if p.stem not in used]
+    for failure in sorted(EVALS.glob("*/failure/*.test.ts*")):
+        case = failure.parents[1].name
+        regexes = [s for _, s, _ in graders(case) if s["type"] == "regex"]
+        if regexes and all(regex_check({**s, "path": failure.name}, failure.parent)[0] for s in regexes):
+            problems.append(f"{case}: no regex check fails on failure/{failure.name}")
+    if problems:
+        sys.exit("\n".join(problems) + f"\n{len(problems)} problems")
+    print(f"ok: {len(used)} regex checks, {count} verdicts on samples")
 
 
 def timing(args):
@@ -252,6 +305,7 @@ def main():
     p.add_argument("name")
     p.add_argument("--source", type=Path, nargs="+", required=True, help="fixture files, the one under test first")
     p.add_argument("--failed", type=Path, required=True, help="the test file the model wrote wrong")
+    p.add_argument("--good", type=Path, help="the same test after the fix; required with --pattern")
     p.add_argument("--note", required=True, help="what went wrong and where it was seen")
     p.add_argument("--check", required=True, help="id of the new check")
     p.add_argument("--statement", required=True, help="what must be true of a good answer")
@@ -260,6 +314,8 @@ def main():
     p.add_argument("--flags", default="", choices=("", "i", "m", "s", "im", "is", "ms", "ims"))
     p.add_argument("--capture", help="capture folder to remove once the case exists")
     p.set_defaults(func=add_case)
+    p = commands.add_parser("selftest", help="test the regex checks on good and bad samples; calls no model")
+    p.set_defaults(func=selftest)
     p = commands.add_parser("dismiss", help="drop a captured failure that does not need a case")
     p.add_argument("capture")
     p.set_defaults(func=dismiss)

@@ -4,7 +4,7 @@ weight: 1
 target:
   source: file
   path: stale-review.test.ts
-pattern: 'afterEach\([\s\S]{0,300}?useRealTimers'
+pattern: 'afterEach\((?:(?!\}\s*\))[\s\S])*?useRealTimers'
 match: contains
 ---
 
