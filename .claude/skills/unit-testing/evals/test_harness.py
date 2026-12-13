@@ -60,8 +60,8 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("passes on a bad sample: inline snapshot", self.run_command("selftest")[0])
 
     def test_selftest_reports_a_check_without_samples(self):
-        (harness.SAMPLES / "no-snapshots.ts").unlink()
-        self.assertIn("no good sample in _samples/no-snapshots.ts", self.run_command("selftest")[0])
+        (harness.SAMPLES / "no-snapshots.txt").unlink()
+        self.assertIn("no good sample in _samples/no-snapshots.txt", self.run_command("selftest")[0])
 
     def test_add_case_stores_samples_that_pass_the_selftest(self):
         self.assertIsNone(self.add_case("--pattern", r"\.only\(", "--good", self.good))
@@ -75,7 +75,7 @@ class HarnessTest(unittest.TestCase):
                 (r"\bit\b", ("--good", self.good), "would reject a correct test")):
             self.assertIn(message, self.add_case("--pattern", pattern, *extra))
         self.assertFalse((harness.EVALS / "no-focus").exists())
-        self.assertFalse((harness.SAMPLES / "no-only.ts").exists())
+        self.assertFalse((harness.SAMPLES / "no-only.txt").exists())
 
 
 

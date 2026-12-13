@@ -77,7 +77,7 @@ def regex_check(settings, outputs):
 
 def samples(check):
     """[(good or bad, name, code)] of one check."""
-    path = SAMPLES / f"{check}.ts"
+    path = SAMPLES / f"{check}.txt"
     if not path.exists():
         return []
     parts = re.split(r"^//// (good|bad): (.+)\n", path.read_text(), flags=re.M)[1:]
@@ -208,7 +208,7 @@ def add_case(args):
         shutil.copy(path, case_dir / "files")
     shutil.copy(args.failed, case_dir / "failure")
     if args.pattern:
-        with (SAMPLES / f"{args.check}.ts").open("a") as out:
+        with (SAMPLES / f"{args.check}.txt").open("a") as out:
             for kind, path in (("good", args.good), ("bad", args.failed)):
                 out.write(f"//// {kind}: {args.name}\n{path.read_text().strip()}\n\n")
     write_json(case_dir / "mutants.json", [])
@@ -282,7 +282,7 @@ def selftest(_args):
         where = path.relative_to(EVALS)
         for kind in ("good", "bad"):
             if kind not in {k for k, _, _ in known}:
-                problems.append(f"{where}: no {kind} sample in _samples/{check}.ts")
+                problems.append(f"{where}: no {kind} sample in _samples/{check}.txt")
         for kind, name, code in known:
             count += 1
             if regex_passes(settings, code)[0] != (kind == "good"):
@@ -290,7 +290,7 @@ def selftest(_args):
                 problems.append(f"{where}: {verdict} sample: {name}")
     for case in sorted(p.parent.name for p in EVALS.glob("*/prompt.md")):
         problems += mutant_problems(case)
-    problems += [f"_samples/{p.name}: no check uses it" for p in sorted(SAMPLES.glob("*.ts")) if p.stem not in used]
+    problems += [f"_samples/{p.name}: no check uses it" for p in sorted(SAMPLES.glob("*.txt")) if p.stem not in used]
     for failure in sorted(EVALS.glob("*/failure/*.test.ts*")):
         case = failure.parents[1].name
         regexes = [s for _, s, _ in graders(case) if s["type"] == "regex"]

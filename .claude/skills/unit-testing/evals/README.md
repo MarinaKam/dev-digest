@@ -16,7 +16,7 @@ evals/
 ├── capture_hook.py             # keeps a new test that breaks a common rule although the skill was loaded
 ├── test_capture_hook.py        # tests of the hook: python3 -B test_capture_hook.py
 ├── test_harness.py             # tests of selftest, mutate and add-case: python3 -B test_harness.py
-├── _samples/<check-id>.ts      # good and bad examples of every regex check, for `selftest`
+├── _samples/<check-id>.txt     # good and bad examples of every regex check, for `selftest`
 ├── _common/                    # graders that add-case copies into a new case; the hook uses them too
 ├── vitest.config.mjs           # resolves vitest, zod and @devdigest/shared from server/
 └── <case-name>/                # one folder per case, lowercase-with-hyphens
@@ -176,7 +176,7 @@ Real failures are better cases than invented ones. The `eval-from-failure` skill
 2. Put the source in `files/`, with no comments that hint at the rules. Update `prompt.md`.
 3. Write one statement per file in `graders/`. Copy a `type: regex` file when the answer can be read from the
    text, and set `path` to the exact test file name (globs do not work). Use `type: llm` otherwise. Keep the id
-   `tests-pass` for the vitest run. A new regex check needs samples in `_samples/<check-id>.ts`.
+   `tests-pass` for the vitest run. A new regex check needs samples in `_samples/<check-id>.txt`.
 4. Write `mutants.json` with 4 to 6 realistic bugs in `files/` (boundary, default value, missing check, wrong
    branch). `selftest` checks that every `find` occurs exactly once; run `mutate` on an iteration to see them work.
 5. Add the case to the tables above.
