@@ -15,7 +15,9 @@
     "test:perf": "VITEST_PERF=1 vitest run perf.test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "verify:l06": "vitest run test/eval-scoring.test.ts test/eval-snapshot.test.ts test/shared-contract-mirror.test.ts test/eval-curated.test.ts test/eval.it.test.ts",
+    "eval:load-cases": "tsx src/db/load-eval-cases.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.33.1",
