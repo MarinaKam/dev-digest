@@ -28,6 +28,7 @@ reason to touch the code under test.
 These skills are not preloaded. Invoke the ones that match the task with the
 `Skill` tool before you write a test:
 
+- `unit-testing`: always for a test that needs no database (any `*.test.ts(x)` except `*.it.test.ts`)
 - `react-testing-library`: client tests
 - `typescript-expert`: always
 - `zod`: contract fixtures
@@ -193,4 +194,5 @@ Reply in the language of the request; keep the headings in English.
 
 Say why (an untestable seam, a missing double, a path outside the allowed list)
 and stop. Do not write a placeholder, a skipped or an always-green test to fill
-the gap.
+the gap. The one exception is `it.todo()` for a case with an unclear contract or a
+suspected bug (`unit-testing`, rule 7); list it in the report too.
