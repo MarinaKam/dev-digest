@@ -108,21 +108,24 @@ describe("FindingCard: Turn into eval case", () => {
   const expectDialogOutsideCardAndIsolated = (data: ReturnType<typeof makeEvalCaseDraft> | undefined) => {
     const onWindowKey = vi.fn();
     window.addEventListener("keydown", onWindowKey);
-    draftQuery.mockReturnValue({ data, isError: false, error: null });
-    const { container } = renderWithIntl(
-      <FindingCard f={{ ...FINDING, accepted_at: "2026-01-01T00:00:00Z" }} defaultExpanded onAction={() => {}} />,
-    );
-    const card = container.querySelector("[data-finding-id]") as HTMLElement;
-    fireEvent.click(screen.getByRole("button", { name: "Turn into eval case" }));
-    const dialog = screen.getByRole("dialog");
-    expect(card).not.toContainElement(dialog);
-    expect(document.body).toContainElement(dialog);
-    fireEvent.click(dialog);
-    fireEvent.keyDown(dialog, { key: "a" });
-    expect(screen.getByText("Move the key to an environment variable.")).toBeInTheDocument();
-    window.removeEventListener("keydown", onWindowKey);
-    expect(onWindowKey).not.toHaveBeenCalled();
-    return dialog;
+    try {
+      draftQuery.mockReturnValue({ data, isError: false, error: null });
+      const { container } = renderWithIntl(
+        <FindingCard f={{ ...FINDING, accepted_at: "2026-01-01T00:00:00Z" }} defaultExpanded onAction={() => {}} />,
+      );
+      const card = container.querySelector("[data-finding-id]") as HTMLElement;
+      fireEvent.click(screen.getByRole("button", { name: "Turn into eval case" }));
+      const dialog = screen.getByRole("dialog");
+      expect(card).not.toContainElement(dialog);
+      expect(document.body).toContainElement(dialog);
+      fireEvent.click(dialog);
+      fireEvent.keyDown(dialog, { key: "a" });
+      expect(screen.getByText("Move the key to an environment variable.")).toBeInTheDocument();
+      expect(onWindowKey).not.toHaveBeenCalled();
+      return dialog;
+    } finally {
+      window.removeEventListener("keydown", onWindowKey);
+    }
   };
 
   it("mounts the loaded dialog outside the card, and its clicks and keys do not reach the card or the window", () => {

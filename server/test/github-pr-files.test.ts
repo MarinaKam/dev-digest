@@ -63,18 +63,29 @@ function listed(url: URL, total: number, make: (i: number) => unknown, failPage2
   return json(items, hasNext ? { link: `<${next.toString()}>; rel="next"` } : {});
 }
 
-function makeClient(opts: { files: number; commits?: number; comments?: number; failPage2?: boolean }) {
+function makeClient(opts: {
+  files: number;
+  commits?: number;
+  comments?: number;
+  failPage2?: boolean;
+  timeoutMs?: number;
+  /** Delay before every files page is answered; the fake ignores the abort signal on purpose. */
+  filesDelayMs?: number;
+}) {
   const requests: string[] = [];
   const fetchFake = async (input: RequestInfo | URL): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     requests.push(`${url.pathname}${url.search}`);
     if (url.pathname === new URL(BASE).pathname) return json(PR);
-    if (url.pathname.endsWith('/files')) return listed(url, opts.files, file, opts.failPage2 ?? false);
+    if (url.pathname.endsWith('/files')) {
+      if (opts.filesDelayMs) await new Promise((r) => setTimeout(r, opts.filesDelayMs));
+      return listed(url, opts.files, file, opts.failPage2 ?? false);
+    }
     if (url.pathname.endsWith('/comments')) return listed(url, opts.comments ?? 0, comment, opts.failPage2 ?? false);
     if (url.pathname.endsWith('/commits')) return listed(url, opts.commits ?? 1, commit, false);
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
   };
-  const client = new OctokitGitHubClient('test-token');
+  const client = new OctokitGitHubClient('test-token', opts.timeoutMs);
   // The adapter builds its own Octokit from the token; swap in one over a fake HTTP layer.
   (client as unknown as { octokit: Octokit }).octokit = new Octokit({
     auth: 'test-token',
@@ -120,5 +131,22 @@ describe('OctokitGitHubClient.listReviewComments paging', () => {
   it('fails the call when page 2 fails, instead of returning a part', async () => {
     const { client } = makeClient({ files: 1, comments: 130, failPage2: true });
     await expect(client.listReviewComments(REPO, 7)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('paged reads stop with the attempt', () => {
+  it('requests no further page after the attempt timed out', async () => {
+    const { client, requests } = makeClient({ files: 300, timeoutMs: 30, filesDelayMs: 120 });
+    await expect(client.getPullRequest(REPO, 7)).rejects.toThrow(/timed out/);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(requests.filter((r) => r.includes('/files'))).toHaveLength(1);
+  });
+
+  it('reads at most 10 pages of review comments', async () => {
+    const { client, requests } = makeClient({ files: 1, comments: 1100 });
+    const comments = await client.listReviewComments(REPO, 7);
+    expect(comments).toHaveLength(1000);
+    expect(comments[999]?.id).toBe(1000);
+    expect(requests.filter((r) => r.includes('/comments'))).toHaveLength(10);
   });
 });
