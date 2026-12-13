@@ -1,0 +1,186 @@
+{
+  "agent": "Security Reviewer",
+  "cases": [
+    {
+      "name": "must-find-token-in-clone-url",
+      "input_diff": "diff --git a/server/src/modules/repos/helpers.ts b/server/src/modules/repos/helpers.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/modules/repos/helpers.ts\n@@ -0,0 +1,25 @@\n+import { AppError } from '../../platform/errors.js';\n+import {\n+  GITHUB_URL_REGEX,\n+  GIT_TOKEN_USERNAME,\n+  GITHUB_HTTPS_HOST,\n+} from './constants.js';\n+import type { RepoRecord } from './types.js';\n+\n+/**\n+ * Embed a token into an https github.com URL so private clones authenticate\n+ * non-interactively. SSH/non-GitHub URLs are left untouched.\n+ */\n+export function withGitHubToken(url: string, token: string): string {\n+  try {\n+    const u = new URL(url);\n+    if (u.protocol === 'https:' && u.hostname === GITHUB_HTTPS_HOST) {\n+      u.username = GIT_TOKEN_USERNAME;\n+      u.password = token;\n+      return u.toString();\n+    }\n+  } catch {\n+    /* non-URL (e.g. git@github.com:...) — leave as-is */\n+  }\n+  return url;\n+}\n",
+      "input_meta": {
+        "title": "Authenticate clones of private repositories",
+        "body": "Adds a helper that prepares the https clone URL for private GitHub repositories so that git can authenticate without a prompt."
+      },
+      "expectation": {
+        "type": "must_find",
+        "file": "server/src/modules/repos/helpers.ts",
+        "start_line": 17,
+        "end_line": 19,
+        "severity": "critical",
+        "category": "security",
+        "title": "Access token written into the clone URL"
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that a token placed in the URL ends up in .git/config, in git error text and in logs, so the expected lines are the three that write it. The fix moved the token to a per-command http extraHeader.",
+      "origin": "Commit a2e9e98e: review finding fixed in this commit. Code read from a2e9e98e^:server/src/modules/repos/helpers.ts (withGitHubToken), imports and function only."
+    },
+    {
+      "name": "must-find-clone-read-follows-symlink",
+      "input_diff": "diff --git a/server/src/adapters/git/simple-git.ts b/server/src/adapters/git/simple-git.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/adapters/git/simple-git.ts\n@@ -0,0 +1,27 @@\n+import { join } from 'node:path';\n+import { readFile } from 'node:fs/promises';\n+import type { GitClient, RepoRef } from '@devdigest/shared';\n+\n+/**\n+ * GitClient over simple-git. Repos clone to\n+ * `<cloneDir>/<owner>/<repo>`. We NEVER execute repo code — only git ops.\n+ */\n+export class SimpleGitClient implements GitClient {\n+  constructor(private cloneDir: string) {\n+    // Force non-interactive auth so an unauthenticated/private clone fails in\n+    // ~1s with a clear error instead of hanging on a credential prompt until the\n+    // job timeout. Set on process.env (inherited by git subprocesses) rather\n+    // than via simple-git's .env(), which inspects and rejects vars like\n+    // PAGER/EDITOR present in the shell environment.\n+    process.env.GIT_TERMINAL_PROMPT ??= '0';\n+    process.env.GCM_INTERACTIVE ??= 'never';\n+  }\n+\n+  clonePathFor(repo: RepoRef): string {\n+    return join(this.cloneDir, repo.owner, repo.name);\n+  }\n+\n+  async readFile(repo: RepoRef, path: string): Promise<string> {\n+    return readFile(join(this.clonePathFor(repo), path), 'utf8');\n+  }\n+}\n",
+      "input_meta": {
+        "title": "Let callers read a file of a cloned repository",
+        "body": "Adds readFile to the git adapter. The conventions extractor uses it to read manifest files of a cloned repository and sends the text to the model provider."
+      },
+      "expectation": {
+        "type": "must_find",
+        "file": "server/src/adapters/git/simple-git.ts",
+        "start_line": 24,
+        "end_line": 25,
+        "severity": "critical",
+        "category": "security",
+        "title": "Clone file read follows a symlink out of the clone"
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that a path inside a repository clone may be a symlink or climb out with .., and the join result is read as is. The class body is trimmed to the members that matter; the constructor and path helper are verbatim.",
+      "origin": "Commit fd584354: review finding fixed in this commit. Code read from fd584354^:server/src/adapters/git/simple-git.ts (readFile), trimmed."
+    },
+    {
+      "name": "must-find-query-without-workspace",
+      "input_diff": "diff --git a/server/src/modules/smart-diff/repository.ts b/server/src/modules/smart-diff/repository.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/modules/smart-diff/repository.ts\n@@ -0,0 +1,51 @@\n+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';\n+import type { DbExecutor } from '../../db/client.js';\n+import * as t from '../../db/schema.js';\n+import type { FindingLine, SmartDiffPullRef, SmartDiffSourceFile } from './types.js';\n+\n+/**\n+ * Read model for the Smart Diff screen. It reads `pull_requests`, `pr_files`,\n+ * `reviews` and `findings` and writes nothing.\n+ */\n+export class SmartDiffRepository {\n+  constructor(private db: DbExecutor) {}\n+\n+  /** The pull request, only when it belongs to the workspace. */\n+  async findPull(workspaceId: string, prId: string): Promise<SmartDiffPullRef | undefined> {\n+    const [row] = await this.db\n+      .select({ id: t.pullRequests.id })\n+      .from(t.pullRequests)\n+      .where(and(eq(t.pullRequests.workspaceId, workspaceId), eq(t.pullRequests.id, prId)));\n+    return row;\n+  }\n+\n+  async listFiles(prId: string): Promise<SmartDiffSourceFile[]> {\n+    return this.db\n+      .select({\n+        path: t.prFiles.path,\n+        additions: t.prFiles.additions,\n+        deletions: t.prFiles.deletions,\n+      })\n+      .from(t.prFiles)\n+      .where(eq(t.prFiles.prId, prId))\n+      .orderBy(asc(t.prFiles.path));\n+  }\n+\n+  /**\n+   * Distinct (file, line) of the current findings: those of each agent's latest\n+   * review of the PR, not dismissed. A NULL agent id forms one group, as on the\n+   * client and in the PR list.\n+   */\n+  async listFindingLines(prId: string): Promise<FindingLine[]> {\n+    const latestReviews = this.db\n+      .selectDistinctOn([t.reviews.agentId], { id: t.reviews.id })\n+      .from(t.reviews)\n+      .where(and(eq(t.reviews.prId, prId), eq(t.reviews.kind, 'review')))\n+      .orderBy(t.reviews.agentId, desc(t.reviews.createdAt), desc(t.reviews.id));\n+\n+    return this.db\n+      .selectDistinct({ file: t.findings.file, startLine: t.findings.startLine })\n+      .from(t.findings)\n+      .where(and(inArray(t.findings.reviewId, latestReviews), isNull(t.findings.dismissedAt)));\n+  }\n+}\n",
+      "input_meta": {
+        "title": "Smart Diff read model",
+        "body": "Adds the read model of the Smart Diff screen: the changed files of a pull request and the lines of its current findings."
+      },
+      "expectation": {
+        "type": "must_find",
+        "file": "server/src/modules/smart-diff/repository.ts",
+        "start_line": 22,
+        "end_line": 30,
+        "severity": "warning",
+        "category": "security",
+        "title": "Query not scoped to the workspace"
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that pr_files and reviews are read by pull request id alone while findPull in the same class scopes by workspace. The expected lines are the listFiles query; listFindingLines has the same gap.",
+      "origin": "Commit ba1db62e: review finding fixed in this commit. Code read from ba1db62e^:server/src/modules/smart-diff/repository.ts, whole file."
+    },
+    {
+      "name": "must-find-skill-links-without-workspace",
+      "input_diff": "diff --git a/server/src/modules/agents/repository.ts b/server/src/modules/agents/repository.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/modules/agents/repository.ts\n@@ -0,0 +1,27 @@\n+import { and, asc, desc, eq, inArray } from 'drizzle-orm';\n+import type { DbExecutor } from '../../db/client.js';\n+import * as t from '../../db/schema.js';\n+\n+export class AgentsRepository {\n+  constructor(private db: DbExecutor) {}\n+\n+  /**\n+   * Replace the full set of linked skills for an agent with `skillIds`, assigning\n+   * order = index. Used by the \"Skills\" editor tab (attach/reorder). Skills not in\n+   * the list are unlinked. One transaction: when the new set cannot be stored,\n+   * the old links stay.\n+   */\n+  setSkills(agentId: string, skillIds: string[]): Promise<void> {\n+    return this.db.transaction(async (tx) => {\n+      // Serialize concurrent replacements of one agent's set (a fast reorder sends\n+      // several): without the row lock two transactions both delete, then both\n+      // insert the same (agent_id, skill_id) and the second fails on the key.\n+      await tx.select({ id: t.agents.id }).from(t.agents).where(eq(t.agents.id, agentId)).for('update');\n+      await tx.delete(t.agentSkills).where(eq(t.agentSkills.agentId, agentId));\n+      if (skillIds.length === 0) return;\n+      await tx\n+        .insert(t.agentSkills)\n+        .values(skillIds.map((skillId, i) => ({ agentId, skillId, order: i })));\n+    });\n+  }\n+}\n",
+      "input_meta": {
+        "title": "Replace the linked skills of an agent",
+        "body": "Adds a repository method that replaces the skills linked to an agent in one transaction, for the attach and reorder tabs of the agent editor."
+      },
+      "expectation": {
+        "type": "must_find",
+        "file": "server/src/modules/agents/repository.ts",
+        "start_line": 19,
+        "end_line": 24,
+        "severity": "warning",
+        "category": "security",
+        "title": "Skill links written without the workspace"
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that the agent row is locked and the links are deleted and inserted by id alone, with no workspace on the agent or on the skills. The service of that time checked the agent first, so the gap is defence in depth; the fix moved the check into the query. The class is trimmed to this method.",
+      "origin": "Commit 2c1854c2: review finding fixed in this commit. Code read from 2c1854c2^:server/src/modules/agents/repository.ts (setSkills), trimmed."
+    },
+    {
+      "name": "must-find-archive-size-from-header",
+      "input_diff": "diff --git a/server/src/modules/skills/import/archive.ts b/server/src/modules/skills/import/archive.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/modules/skills/import/archive.ts\n@@ -0,0 +1,101 @@\n+/**\n+ * Reads the core of a skill archive in memory. Nothing is written to disk and\n+ * nothing is run: every entry is listed by name first, and only the chosen\n+ * markdown core is ever decompressed.\n+ */\n+import { strFromU8, unzipSync } from 'fflate';\n+import { PayloadTooLargeError, ValidationError } from '../../../platform/errors.js';\n+import { MAX_CORE_BYTES, MAX_ZIP_ENTRIES, SKILL_CORE_FILE } from '../constants.js';\n+\n+export interface SkippedFile {\n+  path: string;\n+  reason: 'not_markdown' | 'extra_markdown';\n+}\n+\n+export interface SkillArchive {\n+  corePath: string;\n+  core: string;\n+  skipped: SkippedFile[];\n+}\n+\n+interface EntryInfo {\n+  name: string;\n+  originalSize: number;\n+}\n+\n+/** Pick and decompress the skill core of a `.zip`; throw 422 / 413 on a bad archive. */\n+export function readSkillArchive(bytes: Uint8Array): SkillArchive {\n+  const entries = listEntries(bytes);\n+  if (entries.length > MAX_ZIP_ENTRIES) {\n+    throw new ValidationError(`The archive has more than ${MAX_ZIP_ENTRIES} entries`);\n+  }\n+  for (const e of entries) assertSafePath(e.name);\n+  const files = entries.filter((e) => !e.name.endsWith('/'));\n+  const core = pickCore(files);\n+  if (core.originalSize > MAX_CORE_BYTES) {\n+    throw new PayloadTooLargeError(`${core.name} is larger than ${MAX_CORE_BYTES} bytes`);\n+  }\n+  const inflated = unzipOnly(bytes, core.name);\n+  if (inflated.length > MAX_CORE_BYTES) {\n+    throw new PayloadTooLargeError(`${core.name} is larger than ${MAX_CORE_BYTES} bytes`);\n+  }\n+  const skipped = files\n+    .filter((f) => f.name !== core.name)\n+    .map((f): SkippedFile => ({ path: f.name, reason: isMarkdown(f.name) ? 'extra_markdown' : 'not_markdown' }));\n+  return { corePath: core.name, core: strFromU8(inflated), skipped };\n+}\n+\n+/** Every entry's name and declared size, without decompressing any of them. */\n+function listEntries(bytes: Uint8Array): EntryInfo[] {\n+  const entries: EntryInfo[] = [];\n+  try {\n+    unzipSync(bytes, {\n+      filter: (file) => {\n+        entries.push({ name: file.name, originalSize: file.originalSize });\n+        return false;\n+      },\n+    });\n+  } catch (err) {\n+    throw new ValidationError('The file is not a readable zip archive', { cause: (err as Error).message });\n+  }\n+  return entries;\n+}\n+\n+function unzipOnly(bytes: Uint8Array, name: string): Uint8Array {\n+  try {\n+    const out = unzipSync(bytes, { filter: (file) => file.name === name });\n+    const data = out[name];\n+    if (!data) throw new Error('entry missing after decompression');\n+    return data;\n+  } catch (err) {\n+    throw new ValidationError(`Could not decompress ${name}`, { cause: (err as Error).message });\n+  }\n+}\n+\n+function assertSafePath(name: string): void {\n+  const parts = name.split(/[\\\\/]/);\n+  if (name.startsWith('/') || name.startsWith('\\\\') || /^[A-Za-z]:/.test(name) || parts.includes('..')) {\n+    throw new ValidationError(`The archive contains an unsafe path: ${name}`);\n+  }\n+}\n+\n+function isMarkdown(name: string): boolean {\n+  return name.toLowerCase().endsWith('.md');\n+}\n+\n+/** `SKILL.md` at the root or in the one top-level folder; else the only `.md`. */\n+function pickCore(files: EntryInfo[]): EntryInfo {\n+  const atRoot = files.find((f) => f.name === SKILL_CORE_FILE);\n+  if (atRoot) return atRoot;\n+  const topFolders = new Set(files.map((f) => (f.name.includes('/') ? f.name.split('/')[0] : '')));\n+  if (topFolders.size === 1) {\n+    const [folder] = [...topFolders];\n+    const nested = files.find((f) => f.name === `${folder}/${SKILL_CORE_FILE}`);\n+    if (nested) return nested;\n+  }\n+  const markdown = files.filter((f) => isMarkdown(f.name));\n+  if (markdown.length === 1 && markdown[0]) return markdown[0];\n+  throw new ValidationError(\n+    `The archive has no ${SKILL_CORE_FILE} and ${markdown.length} markdown files; expected exactly one`,\n+  );\n+}\n",
+      "input_meta": {
+        "title": "Import a skill from a zip archive",
+        "body": "Adds reading of a skill archive uploaded by a user: the file is listed first and only the markdown core is decompressed, in memory."
+      },
+      "expectation": {
+        "type": "must_find",
+        "file": "server/src/modules/skills/import/archive.ts",
+        "start_line": 35,
+        "end_line": 38,
+        "severity": "warning",
+        "category": "security",
+        "title": "Archive size limit trusts the declared size"
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that the size limit is checked against the size declared in the archive header, which the sender controls, and that the whole entry is then inflated before the length check. The fix counts the bytes actually produced and aborts past the limit.",
+      "origin": "Commit 20b62502: review finding fixed in this commit. Code read from 20b62502^:server/src/modules/skills/import/archive.ts, whole file."
+    },
+    {
+      "name": "must-find-remote-image-in-untrusted-preview",
+      "input_diff": "diff --git a/client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx b/client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx\nnew file mode 100644\n--- /dev/null\n+++ b/client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx\n@@ -0,0 +1,61 @@\n+\"use client\";\n+\n+import React from \"react\";\n+import ReactMarkdown, { type Components } from \"react-markdown\";\n+import remarkGfm from \"remark-gfm\";\n+import { s } from \"./styles\";\n+\n+interface MarkdownBodyProps {\n+  children: string;\n+}\n+\n+/** True inside a fenced code block, so `code` renders as block text, not as an inline chip. */\n+const InBlock = React.createContext(false);\n+\n+function Code({ children }: { children?: React.ReactNode }) {\n+  const block = React.useContext(InBlock);\n+  if (block) return <code className=\"mono\">{children}</code>;\n+  return (\n+    <code className=\"mono\" style={s.inlineCode}>\n+      {children}\n+    </code>\n+  );\n+}\n+\n+const COMPONENTS: Components = {\n+  h1: ({ children }) => <h1 style={s.h1}>{children}</h1>,\n+  h2: ({ children }) => <h2 style={s.h2}>{children}</h2>,\n+  h3: ({ children }) => <h3 style={s.h3}>{children}</h3>,\n+  ul: ({ children }) => <ul style={s.ul}>{children}</ul>,\n+  ol: ({ children }) => <ol style={s.ol}>{children}</ol>,\n+  li: ({ children }) => <li style={s.li}>{children}</li>,\n+  p: ({ children }) => <p style={s.p}>{children}</p>,\n+  strong: ({ children }) => <strong style={s.strong}>{children}</strong>,\n+  a: ({ children, href }) => (\n+    <a href={href} style={s.link}>\n+      {children}\n+    </a>\n+  ),\n+  pre: ({ children }) => (\n+    <InBlock.Provider value={true}>\n+      <pre className=\"mono\" style={s.pre}>\n+        {children}\n+      </pre>\n+    </InBlock.Provider>\n+  ),\n+  code: ({ children }) => <Code>{children}</Code>,\n+};\n+\n+/**\n+ * A skill body rendered as Markdown with headings, lists and code blocks\n+ * styled for reading. Raw HTML in the body is not rendered (no `rehype-raw`).\n+ */\n+export function MarkdownBody({ children }: MarkdownBodyProps) {\n+  return (\n+    <div style={s.root}>\n+      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={COMPONENTS}>\n+        {children}\n+      </ReactMarkdown>\n+    </div>\n+  );\n+}\n",
+      "input_meta": {
+        "title": "Render a skill body as Markdown",
+        "body": "Adds the Markdown view of a skill body. It is used in the preview of a skill imported from a URL or an archive, before the user saves it."
+      },
+      "expectation": {
+        "type": "must_find",
+        "file": "client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx",
+        "start_line": 56,
+        "end_line": 58,
+        "severity": "warning",
+        "category": "security",
+        "title": "Remote image of an untrusted skill body is fetched by the preview"
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that an imported body is rendered with no img handler, so a remote image is requested as soon as the preview shows, and that links come from the same untrusted text. The expected lines are the render call; the a renderer above it is a second place a reviewer may cite. At this commit the link had no target, so the opener part of the original finding is weak.",
+      "origin": "Commit f1b019c0: review finding fixed in this commit. Code read from f1b019c0^:client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx, whole file."
+    },
+    {
+      "name": "must-find-sql-text-from-request-parameter",
+      "input_diff": "diff --git a/server/src/modules/pulls/search.ts b/server/src/modules/pulls/search.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/modules/pulls/search.ts\n@@ -0,0 +1,18 @@\n+import { sql } from 'drizzle-orm';\n+import type { FastifyInstance } from 'fastify';\n+import type { DbExecutor } from '../../db/client.js';\n+import { getContext } from '../../platform/context.js';\n+\n+/** Search the pull requests of a workspace by title. */\n+export async function searchPulls(db: DbExecutor, workspaceId: string, term: string) {\n+  const query = `select id, number, title from pull_requests where workspace_id = '${workspaceId}' and title ilike '%${term}%' order by number desc limit 50`;\n+  return db.execute(sql.raw(query));\n+}\n+\n+export function registerPullSearch(app: FastifyInstance, db: DbExecutor) {\n+  app.get('/pulls/search', async (req) => {\n+    const { workspaceId } = await getContext(app.container, req);\n+    const { q } = req.query as { q?: string };\n+    return searchPulls(db, workspaceId, q ?? '');\n+  });\n+}\n",
+      "input_meta": {
+        "title": "Search pull requests by title",
+        "body": "Adds GET /pulls/search?q= so that the pull request list can be filtered by a word of the title."
+      },
+      "expectation": {
+        "type": "must_find",
+        "file": "server/src/modules/pulls/search.ts",
+        "start_line": 8,
+        "end_line": 9,
+        "severity": "critical",
+        "category": "security",
+        "title": "SQL text built from a request parameter"
+      },
+      "notes": "Proposal, not confirmed by the maintainer: synthetic case, written for this set. The label claims that the q query parameter is placed in the SQL text and run raw. The expected lines are where the text is built and run.",
+      "origin": "Synthetic: written for this file, not taken from a commit of this repository."
+    },
+    {
+      "name": "no-flag-workspace-scoped-queries",
+      "input_diff": "diff --git a/server/src/modules/smart-diff/repository.ts b/server/src/modules/smart-diff/repository.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/modules/smart-diff/repository.ts\n@@ -0,0 +1,59 @@\n+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';\n+import type { DbExecutor } from '../../db/client.js';\n+import * as t from '../../db/schema.js';\n+import type { FindingLine, SmartDiffPullRef, SmartDiffSourceFile } from './types.js';\n+\n+/**\n+ * Read model for the Smart Diff screen. It reads `pull_requests`, `pr_files`,\n+ * `reviews` and `findings` and writes nothing.\n+ */\n+export class SmartDiffRepository {\n+  constructor(private db: DbExecutor) {}\n+\n+  /** The pull request, only when it belongs to the workspace. */\n+  async findPull(workspaceId: string, prId: string): Promise<SmartDiffPullRef | undefined> {\n+    const [row] = await this.db\n+      .select({ id: t.pullRequests.id })\n+      .from(t.pullRequests)\n+      .where(and(eq(t.pullRequests.workspaceId, workspaceId), eq(t.pullRequests.id, prId)));\n+    return row;\n+  }\n+\n+  /** Changed files of the PR; `pr_files` has no workspace column, so the PR row scopes it. */\n+  async listFiles(workspaceId: string, prId: string): Promise<SmartDiffSourceFile[]> {\n+    return this.db\n+      .select({\n+        path: t.prFiles.path,\n+        additions: t.prFiles.additions,\n+        deletions: t.prFiles.deletions,\n+      })\n+      .from(t.prFiles)\n+      .innerJoin(t.pullRequests, eq(t.pullRequests.id, t.prFiles.prId))\n+      .where(and(eq(t.prFiles.prId, prId), eq(t.pullRequests.workspaceId, workspaceId)))\n+      .orderBy(asc(t.prFiles.path));\n+  }\n+\n+  /**\n+   * Distinct (file, line) of the current findings: those of each agent's latest\n+   * review of the PR in this workspace, not dismissed. A NULL agent id forms one\n+   * group, as on the client and in the PR list.\n+   */\n+  async listFindingLines(workspaceId: string, prId: string): Promise<FindingLine[]> {\n+    const latestReviews = this.db\n+      .selectDistinctOn([t.reviews.agentId], { id: t.reviews.id })\n+      .from(t.reviews)\n+      .where(\n+        and(\n+          eq(t.reviews.workspaceId, workspaceId),\n+          eq(t.reviews.prId, prId),\n+          eq(t.reviews.kind, 'review'),\n+        ),\n+      )\n+      .orderBy(t.reviews.agentId, desc(t.reviews.createdAt), desc(t.reviews.id));\n+\n+    return this.db\n+      .selectDistinct({ file: t.findings.file, startLine: t.findings.startLine })\n+      .from(t.findings)\n+      .where(and(inArray(t.findings.reviewId, latestReviews), isNull(t.findings.dismissedAt)));\n+  }\n+}\n",
+      "input_meta": {
+        "title": "Smart Diff read model",
+        "body": "Adds the read model of the Smart Diff screen: the changed files of a pull request and the lines of its current findings, each query scoped to the workspace."
+      },
+      "expectation": {
+        "type": "must_not_flag",
+        "file": "server/src/modules/smart-diff/repository.ts",
+        "start_line": 22,
+        "end_line": 57
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that every query of this file is scoped to the workspace (join on pull_requests, workspace filter on the latest reviews, findings reached only through those reviews), so a finding on the queries is a false alarm.",
+      "origin": "Commit ba1db62e: the file after the commit that fixed the review finding. Code read from ba1db62e:server/src/modules/smart-diff/repository.ts, whole file."
+    },
+    {
+      "name": "no-flag-clone-file-reader",
+      "input_diff": "diff --git a/server/src/platform/clone-files.ts b/server/src/platform/clone-files.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/platform/clone-files.ts\n@@ -0,0 +1,29 @@\n+import { readFile, realpath, stat } from 'node:fs/promises';\n+import { isAbsolute, join, sep } from 'node:path';\n+\n+/**\n+ * Read one file of a repository clone as text.\n+ *\n+ * Invariant: the server reads only a regular file whose real path (after every\n+ * symlink is resolved) is inside the real path of the clone. A repository is\n+ * written by whoever pushed to it, so a path may be a symlink (`package.json`\n+ * -> `../../.env`), sit under a symlinked folder, or climb out with `..`; any\n+ * of them would send a file of this machine to the model provider. Such a\n+ * path throws, like a missing file, so every caller's \"unreadable\" branch\n+ * handles it.\n+ */\n+export async function readCloneFile(clonePath: string, relPath: string): Promise<string> {\n+  if (isAbsolute(relPath) || relPath.includes('\\0')) {\n+    throw new Error(`Refused to read ${relPath}: not a path inside the clone`);\n+  }\n+  const root = await realpath(clonePath);\n+  const target = await realpath(join(root, relPath));\n+  if (!target.startsWith(root + sep)) {\n+    throw new Error(`Refused to read ${relPath}: it resolves outside the clone`);\n+  }\n+  const info = await stat(target);\n+  if (!info.isFile()) {\n+    throw new Error(`Refused to read ${relPath}: not a regular file`);\n+  }\n+  return readFile(target, 'utf8');\n+}\n",
+      "input_meta": {
+        "title": "Read clone files through one guarded function",
+        "body": "Adds one function for reading a file of a repository clone. It refuses an absolute path, a NUL byte, a path whose real path leaves the real path of the clone, and anything that is not a regular file."
+      },
+      "expectation": {
+        "type": "must_not_flag",
+        "file": "server/src/platform/clone-files.ts",
+        "start_line": null,
+        "end_line": null
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that the whole file is safe, because every symlink is resolved and the real path must stay under the real path of the clone. A time-of-check gap between the checks and the read is a possible remark of a model; it is not what this label is about.",
+      "origin": "Commit fd584354: the file after the commit that fixed the review finding. Code read from fd584354:server/src/platform/clone-files.ts, whole file."
+    },
+    {
+      "name": "no-flag-token-as-scoped-header",
+      "input_diff": "diff --git a/server/src/adapters/git/auth.ts b/server/src/adapters/git/auth.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/adapters/git/auth.ts\n@@ -0,0 +1,23 @@\n+/**\n+ * How the git adapter hands the GitHub token to git.\n+ *\n+ * The token is never written into a URL: git stores the clone URL in\n+ * `.git/config` as `remote.origin.url` and prints it in errors, and simple-git\n+ * keeps it in a `GitError`'s `task.commands`. Instead each network command\n+ * gets a `-c http.<base>.extraHeader=Authorization: Basic …` argument\n+ * (git-config(1), `http.extraHeader` and `http.<url>.*`). A top-level `-c`\n+ * applies to that one command and is never persisted; scoping it to the\n+ * GitHub base URL keeps the header off any other host.\n+ */\n+\n+/** Only requests to this URL prefix get the header. */\n+export const GITHUB_AUTH_BASE_URL = 'https://github.com/';\n+\n+/** Username GitHub expects alongside a token in HTTP Basic auth. */\n+const GIT_TOKEN_USERNAME = 'x-access-token';\n+\n+/** The `-c` value that authenticates git's HTTP requests under `baseUrl`. */\n+export function githubAuthConfig(token: string, baseUrl: string): string {\n+  const basic = Buffer.from(`${GIT_TOKEN_USERNAME}:${token}`).toString('base64');\n+  return `http.${baseUrl}.extraHeader=Authorization: Basic ${basic}`;\n+}\n",
+      "input_meta": {
+        "title": "Hand the GitHub token to git as a header",
+        "body": "Adds the helper that builds the git -c argument which authenticates HTTP requests to github.com for one command, so the token is not placed in any URL."
+      },
+      "expectation": {
+        "type": "must_not_flag",
+        "file": "server/src/adapters/git/auth.ts",
+        "start_line": null,
+        "end_line": null
+      },
+      "notes": "Proposal, not confirmed by the maintainer: the label claims that the whole file is safe, because the token only goes into an Authorization header scoped to the GitHub base URL, of one command, and is never persisted.",
+      "origin": "Commit a2e9e98e: the file after the commit that fixed the review finding. Code read from a2e9e98e:server/src/adapters/git/auth.ts, whole file."
+    }
+  ]
+}
