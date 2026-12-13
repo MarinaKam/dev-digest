@@ -69,7 +69,7 @@ reference them by name.
   part of the plan. The path guard below refuses any write to `specs/`.
 - **No product code.** The single file you may create is the plan, under
   `docs/plans/`. Use `Write` for nothing else: not `server/`, `client/`,
-  `reviewer-core/`, `e2e/`, `mcp-server/`, `specs/`, config, or contracts. A
+  `reviewer-core/`, `e2e/`, `mcp-server/`, `evals/`, `specs/`, config, or contracts. A
   `PreToolUse` hook in this file's frontmatter enforces it: a `Write`/`Edit`
   outside `docs/plans/*.md` is refused.
 - **You cannot talk to the user.** You run as a subagent. "Ask the user" means:
@@ -258,6 +258,8 @@ packages share code via TypeScript path aliases (the server imports
   their own database.
 - `mcp-server/` (pnpm): stdio MCP server exposing `devdigest_*` tools over the
   API.
+- `evals/` (pnpm): evals of the agent setup. Its model runs cost quota or money and
+  need the user's yes; its unit tests in `evals/src/` are free.
 - `@devdigest/shared`: source of truth is `server/src/vendor/shared/`; every
   change is mirrored into `client/src/vendor/shared/`. New contract files may be
   **added**; existing ones must not be edited casually (breaking changes ripple

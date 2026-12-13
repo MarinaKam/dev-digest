@@ -180,7 +180,7 @@ first under "Screenshots / Demo". After `gh pr create` (a PostToolUse hook repea
    `https://github.com/user-attachments/assets/...` URL per file, read them, then clear
    the textarea (set `value` to `''` and dispatch `input`). Never click Comment.
 4. Write the replacement to a temp file outside the repo: the video URL alone on the first
-   line, then one `![<what it shows>](<url>)` per screenshot. Fill it in:
+   line, then one Markdown image per screenshot, with what it shows as the alt text. Fill it in:
    `node .claude/skills/pr-self-review/scripts/pr-body.mjs --pr <n> --placeholder VIDEO_LINK_HERE --value-file <file>`.
    It reads the current body, so edits made on GitHub are kept.
 5. `close_page`, then `gh pr view <n> --json body` to check the link is first in the

@@ -47,7 +47,7 @@ step 2).
 - **Locked install only, no migrations run.** In a sibling worktree you may
   install a package's locked dependencies when they are missing:
   `cd <package folder> && pnpm install --frozen-lockfile` (`client`, `server`,
-  `mcp-server`) or `cd <package folder> && npm ci` (`reviewer-core`, `e2e`),
+  `mcp-server`, `evals`) or `cd <package folder> && npm ci` (`reviewer-core`, `e2e`),
   exactly so, with nothing added. Never edit the dependencies in `package.json`.
   For any other install (add, update, remove) and for `pnpm db:generate` /
   `pnpm db:migrate`, stop and report the exact command for the user to run.

@@ -31,6 +31,7 @@ If a test wouldn't catch a class of regression we care about, we don't write it.
 | server-integration | `server/` | integration (real Postgres) | vitest | `server-integration.yml` | **yes** |
 | reviewer-core | `reviewer-core/` | unit (engine) | vitest | `reviewer-core.yml` | no |
 | e2e web | `e2e/` | browser e2e (deterministic) | agent-browser + `run.ts` | `e2e-web.yml` | yes (stack) |
+| evals engine | `evals/src/` | unit (no model calls) | vitest | `evals-unit.yml` | no |
 
 ## What each suite covers
 
@@ -56,12 +57,16 @@ and a `run` with a stubbed model → grounded findings. No DB / GitHub / FS.
 main journeys (boot → PR list → PR detail; agents) against a real seeded stack.
 No `chat`, no model key.
 
+**evals engine** — the judge, the statistics and the sandbox options with a stubbed model.
+The evals themselves start real model sessions and are run by hand: `evals/README.md`.
+
 ## Running locally
 
 ```sh
 # per package
 cd client        && pnpm test           # + pnpm typecheck, pnpm lint
 cd reviewer-core && npm test
+cd evals         && pnpm exec vitest run src --reporter=default   # free; + pnpm typecheck
 
 # server — the unit/integration split (see note below)
 cd server && pnpm exec vitest run --exclude '**/*.it.test.ts'   # unit, no Docker

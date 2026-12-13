@@ -1,0 +1,52 @@
+# Free checks of the evals engine: type check and unit tests with a stubbed model.
+# The evals themselves start real model sessions and are run by hand (evals/README.md).
+name: evals unit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'evals/**'
+      - '.claude/skills/**'
+      - '.github/workflows/evals-unit.yml'
+  pull_request:
+    paths:
+      - 'evals/**'
+      - '.claude/skills/**'
+      - '.github/workflows/evals-unit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-unit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: evals
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: evals/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm typecheck
+
+      - run: pnpm exec vitest run src --reporter=default
+
+      # Static checks of every skill: front matter, size, broken links.
+      - run: pnpm eval:quality

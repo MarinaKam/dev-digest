@@ -33,6 +33,9 @@ Fastify API over Postgres. Imports repos and PRs, indexes them, runs reviews.
 ## Conventions
 - Layers are `routes.ts` -> service -> repository. Routes declare Zod `params`
   and `body` schemas; handlers do not call `Schema.parse` by hand.
+- Routes are thin: a handler validates the input, calls a service and sends the
+  reply. A business rule or a query in a handler belongs in the service or the
+  repository.
 - A new module is `src/modules/<name>/routes.ts` plus one entry in
   `src/modules/index.ts`. There is no filesystem autoload.
 - Services reach external systems only through the DI container

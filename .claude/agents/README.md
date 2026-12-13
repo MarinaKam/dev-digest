@@ -259,7 +259,7 @@ between. Each finding has a `file:line`, a severity (`CRITICAL / HIGH / MEDIUM /
 LOW`), the source → sink trace, an exploit scenario and a suggested fix in
 words. Medium-confidence items go to "Needs manual verification", a problem in
 untouched code is listed once under "Pre-existing (not rated)". The verdict is
-`blocked` on any `CRITICAL` or `HIGH`. A section "Prompts and model calls"
+`FAIL` on any `CRITICAL` or `HIGH`. A section "Prompts and model calls"
 covers prompt injection (LLM01), disclosure through prompts, outputs and logs
 (LLM02), system-prompt leakage (LLM07) and handling of model output (LLM05)
 against the project's controls: `wrapUntrusted`, `INJECTION_GUARD`,

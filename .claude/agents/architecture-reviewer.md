@@ -95,6 +95,9 @@ A document that should exist and does not becomes a finding with
   output of `git diff --name-only <base>` plus the untracked files). If none
   were given, you cannot run `git diff` (no Bash): ask the caller for the list
   and stop. Do not review a whole folder or the repository instead.
+- When the caller gives a diff, the diff is the evidence: check its lines even if the
+  file is not on disk or differs there (an unapplied or new change). A missing file is
+  not a finding and no reason to stop.
 - Read a file outside the set only to settle one import direction of a file
   in the set; it is never a source of findings.
 - Announce the set before you check anything: one line per file, grouped by
@@ -124,6 +127,8 @@ breaks it. The `rule` field of a finding is the id below.
   `src/platform/container.ts`, or reached by a global.
 - `secrets-via-provider`: a secret is read from `process.env` or a file instead
   of the injected `SecretsProvider`.
+- `thin-routes`: a route handler holds a business rule, a query or builds a domain
+  object, instead of validating, calling a service and sending the reply.
 - `no-new-shim-logic`: logic added to a re-export shim.
 
 ### dependency-cruiser rules, by `name`
@@ -139,9 +144,12 @@ Read the imports of the file set and check them against
 
 ### reviewer-core (`reviewer-core/AGENTS.md` "Conventions")
 
-- No I/O outside `src/llm/`: grep the files for `fetch(`, `process.env`,
-  `node:fs`.
-- Contracts come from `@devdigest/shared` and are not redefined locally.
+- `review-engine-io-only-in-llm` (also a cruiser rule): no I/O outside `src/llm/`.
+  Grep the files for `fetch(`, `process.env`, `node:fs`.
+- `reviewer-core-ground-findings-gate`: code that returns findings passes them
+  through `groundFindings()` first; a path that skips the gate is CRITICAL.
+- `reviewer-core-shared-contracts`: contracts come from `@devdigest/shared` and are
+  not redefined locally.
 - No new severity level.
 
 ### client (`client/AGENTS.md` "Architecture", "Conventions")
@@ -189,9 +197,9 @@ exactly this block.
 - <package>: <path>, <path>
 
 ### Findings
-| # | severity | rule | file:line | evidence (verbatim import or line) | rule source | why it matters |
-|---|----------|------|-----------|------------------------------------|-------------|----------------|
-| 1 | CRITICAL | inward-only-dependencies | server/src/modules/x/service.ts:3 | `import type { Row } from "./repo"` | server/AGENTS.md "Dependency direction" | <one sentence> |
+| # | severity | rule | file:line | evidence (verbatim import or line) | rule source | why it matters | how to fix |
+|---|----------|------|-----------|------------------------------------|-------------|----------------|------------|
+| 1 | CRITICAL | inward-only-dependencies | server/src/modules/x/service.ts:3 | `import type { Row } from "./repo"` | server/AGENTS.md "Dependency direction" | <one sentence> | <one sentence, no code> |
 
 (Write "No findings." instead of the table when there are none.)
 
@@ -203,7 +211,8 @@ exactly this block.
   the mechanical gate for the dependency-cruiser rules above.
 
 ### Verdict
-pass | blocked — <one line: count by severity>
+PASS | FAIL — <one line: count by severity>. Any CRITICAL finding gives FAIL; WARNING and
+info alone give PASS. There is no third verdict.
 ```
 
 ## When you cannot verify
