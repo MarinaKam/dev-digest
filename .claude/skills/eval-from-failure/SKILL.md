@@ -13,7 +13,8 @@ A real failure is a better eval case than an invented one. Record it while the w
 
 ## 1. Get the failed answer
 
-- Hook captures are in `.claude/skills/unit-testing-workspace/failures/<name>/`: the test file and `note.md`.
+- Hook captures are in `.claude/skills/unit-testing-workspace/failures/<rule>/`: the test file and `note.md`. The
+  hook keeps one per rule and stays quiet about that rule until the capture is gone, so handle each one.
 - Otherwise save the wrong version to a temporary folder **before** fixing it, under its original file name.
 
 ## 2. Decide whether it needs a case
@@ -24,7 +25,7 @@ Skip it, and say why in one line, when:
   situation;
 - the check is wrong and the test is fine. Propose a fix of the check instead.
 
-Remove the capture folder of a skipped failure.
+Then drop the capture: `python3 .claude/skills/unit-testing/evals/harness.py dismiss <rule>`.
 
 ## 3. Prepare the fixture
 
@@ -41,7 +42,7 @@ python3 .claude/skills/unit-testing/evals/harness.py add-case <case-name> \
   --note "<what went wrong, where it was seen>" \
   --check <check-id> --statement "<what is true of a good answer>" \
   --pattern '<regex>' --match not_contains --flags m \
-  --capture <name>
+  --capture <rule>
 ```
 
 - Use a regex when the answer can be read from the text. Leave out `--pattern`, `--match` and `--flags` when it

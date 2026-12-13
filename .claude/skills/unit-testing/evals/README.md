@@ -12,8 +12,9 @@ this repo.
 ```
 evals/
 ├── README.md
-├── harness.py                  # prepare / timing / grade / add-case, shared by every case
-├── capture_hook.py             # keeps a new test that breaks a common rule
+├── harness.py                  # prepare / timing / grade / add-case / dismiss, shared by every case
+├── capture_hook.py             # keeps a new test that breaks a common rule although the skill was loaded
+├── test_capture_hook.py        # tests of the hook: python3 -B test_capture_hook.py
 ├── _common/                    # graders that add-case copies into a new case; the hook uses them too
 ├── vitest.config.mjs           # resolves vitest, zod and @devdigest/shared from server/
 └── <case-name>/                # one folder per case, lowercase-with-hyphens
@@ -120,10 +121,12 @@ One run per configuration shows only large differences. Use 5 to 10 before drawi
 
 Real failures are better cases than invented ones. The `eval-from-failure` skill describes the steps:
 
-1. The hook in `.claude/settings.json` runs `capture_hook.py` after every `Write` or `Edit`. When a new
-   `*.test.ts(x)` breaks a `_common/` regex, it keeps the first wrong version in
-   `unit-testing-workspace/failures/` and tells Claude. It skips integration tests, tests already in `HEAD`, and
-   eval runs. It cannot see a test that is wrong only in meaning: say "this is a fail".
+1. The hook in `.claude/settings.json` runs `capture_hook.py` after every `Write` or `Edit`. It acts only when the
+   `unit-testing` skill was loaded in that session or subagent and a new `*.test.ts(x)` still breaks a `_common/`
+   regex. Then it keeps the wrong version in `unit-testing-workspace/failures/<rule>/` and tells Claude. It keeps
+   one failure per rule, 10 at most, and is quiet about a rule until its capture becomes a case or is dropped with
+   `harness.py dismiss <rule>`. It skips integration tests, tests already in `HEAD`, and eval runs. It cannot see a
+   test that is wrong only in meaning: say "this is a fail".
 2. `harness.py add-case` creates the case. It refuses a regex that passes on the failed answer.
 
 `prepare` lists captured failures that have no case yet.

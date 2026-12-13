@@ -116,6 +116,18 @@ def prepare(args):
         print(f"captured failures without a case: {', '.join(pending_captures())}")
 
 
+def require_capture(name):
+    if name not in pending_captures():
+        sys.exit(f"no such capture: {name}. Waiting: {', '.join(pending_captures()) or 'none'}")
+
+
+def dismiss(args):
+    """Drop a captured failure that does not need a case."""
+    require_capture(args.capture)
+    shutil.rmtree(CAPTURES / args.capture)
+    print(f"dismissed {args.capture}")
+
+
 def add_case(args):
     """Turn a real failure into a case. Writes nothing unless the new check fails on the failed answer."""
     case_dir = EVALS / args.name
@@ -130,8 +142,8 @@ def add_case(args):
     for path in [*args.source, args.failed]:
         if not path.is_file():
             sys.exit(f"no such file: {path}")
-    if args.capture and not (CAPTURES / args.capture).is_dir():
-        sys.exit(f"no such capture: {args.capture}")
+    if args.capture:
+        require_capture(args.capture)
     for path in args.source:
         if re.search(r"(?<!:)//|/\*", path.read_text()):
             sys.exit(f"{path} has comments: remove them, they can hint at the rules")
@@ -247,6 +259,9 @@ def main():
     p.add_argument("--flags", default="", choices=("", "i", "m", "s", "im", "is", "ms", "ims"))
     p.add_argument("--capture", help="capture folder to remove once the case exists")
     p.set_defaults(func=add_case)
+    p = commands.add_parser("dismiss", help="drop a captured failure that does not need a case")
+    p.add_argument("capture")
+    p.set_defaults(func=dismiss)
     p = commands.add_parser("timing", help="save tokens and duration of a finished run")
     p.add_argument("iteration", type=int)
     p.add_argument("run_id")
