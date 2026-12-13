@@ -50,7 +50,7 @@ inward only, `import type` included.
 
 | Ring | Here |
 |---|---|
-| Domain | `../reviewer-core/`, contracts and ports in `src/vendor/shared`, and in a module: pure rules in `helpers.ts`, `constants.ts`, `status.ts` (also `intent/run-log.ts`, `_shared/redact.ts`), domain types in `types.ts`, ports in `ports.ts` |
+| Domain | `../reviewer-core/`, contracts and ports in `src/vendor/shared`, and in a module: pure rules in `helpers.ts`, `constants.ts`, `status.ts`, `eval/scoring.ts` (also `intent/run-log.ts`, `_shared/redact.ts`), domain types in `types.ts`, ports in `ports.ts` |
 | Application | a module's `service.ts` and use-case files (`run-executor.ts`, `repo-intel/pipeline/`) |
 | Infrastructure | a module's `repository.ts` or `repository/`, `src/db/`, `src/adapters/`, `src/platform/` (its SQL is in `src/platform/repository/`) |
 | Edge | a module's `routes.ts`, `src/modules/index.ts`, `src/platform/container.ts` (composition root), `src/app.ts`, `src/server.ts` |
@@ -76,7 +76,7 @@ inward only, `import type` included.
 - A table has one writer, the repository of the module that owns it:
   `pull_requests`, `pr_files`, `pr_commits` belong to `pulls`; `repos` to
   `repos`; `reviews`, `findings`, `pr_intent`, `agent_runs`, `run_traces` to
-  `reviews`; `pr_brief` to `brief`; `agents`, `agent_versions`, `agent_skills` to `agents`; `settings`
+  `reviews`; `pr_brief` to `brief`; `eval_cases`, `eval_runs`, `eval_run_results`, `eval_datasets` to `eval`; `agents`, `agent_versions`, `agent_skills` to `agents`; `settings`
   to `settings`; the index tables to `repo-intel`; `jobs` to
   `src/platform/repository/jobs.ts`. Another module writes through the owner
   (`container.pullsRepo`, `container.reposRepo`). A grouped read for one screen
