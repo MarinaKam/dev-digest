@@ -210,6 +210,12 @@ workflow cases:
 
 ### Wiring it into GitHub Actions (per-PR)
 
+In this repository the model-backed run is `.github/workflows/evals.yml`. It starts by hand
+(Actions -> evals -> Run workflow) or when the label `run-evals` is added to a pull request from this
+repository (to run again, remove the label and add it again); a push or another label starts nothing.
+It calls a real model and costs money, and it runs only the skills and agents changed against the
+base branch. The example below is a generic starting point for another repository.
+
 The engine is CI-ready: bring the proxy up as a step, wait for it, run the tier, tear it down. Put
 the OpenRouter key in the repo's **Actions secrets** as `OPENROUTER_API_KEY` (Settings → Secrets and
 variables → Actions). Create `.github/workflows/<name>.yml` in your repo:

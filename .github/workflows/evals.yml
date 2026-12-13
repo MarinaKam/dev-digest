@@ -1,21 +1,31 @@
-# Model-backed evals of the changed skills, agents and the workflow tier, started BY HAND.
-# These runs call a real model through OpenRouter and cost money, so the only trigger is
-# workflow_dispatch: no pull_request, no push. Pull requests are checked for free by
-# evals-unit.yml, through the committed eval log.
+# Model-backed evals of the changed skills, agents and the workflow tier. These runs call a real
+# model through OpenRouter and COST MONEY, so they start only on purpose:
+#   - by hand: Actions -> evals -> Run workflow, from the branch you want to check; or
+#   - on a pull request from this repository, when the label `run-evals` is added. To run again,
+#     remove the label and add it again. Any other label, and a push, start nothing.
+# A pull request from a fork never runs (it gets no secret). Pull requests are also checked for
+# free by evals-unit.yml, through the committed eval log.
 #
-# Run it from the branch you want to check (Actions -> evals -> Run workflow). The files changed
-# against the merge base with origin/main decide what runs (evals/scripts/ci-detect.mjs).
-# Needs the repository secret OPENROUTER_API_KEY.
+# Only the skills and agents changed against the merge base with the base branch (origin/main for
+# a manual run) run (evals/scripts/ci-detect.mjs); the workflow tier runs when an agent or the
+# engine changed. Needs the repository secret OPENROUTER_API_KEY.
+#
+# Never pull_request_target: the job reads the pull request's own files and holds the key.
 name: evals
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
 
 permissions:
   contents: read
 
+# One run per pull request (or per branch for a manual run), queued, never cancelled. An event that
+# will not run anything (another label, a fork) gets a group of its own, so it cannot cancel or
+# replace a pending paid run, and a paid run never waits behind it.
 concurrency:
-  group: evals-${{ github.ref }}
+  group: evals-${{ (github.event_name == 'workflow_dispatch' || (github.event.label.name == 'run-evals' && github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.pull_request.number || github.ref) || github.run_id }}
   cancel-in-progress: false
 
 env:
@@ -24,6 +34,13 @@ env:
 jobs:
   changes:
     name: detect changed artifacts
+    # Skipping this job skips skills, agents and workflow too: a job whose `needs` job was skipped
+    # is skipped, because their `if:` has no always() and so implies success().
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'labeled' &&
+      github.event.label.name == 'run-evals' &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -44,12 +61,18 @@ jobs:
 
       - name: Detect what to run
         id: detect
+        env:
+          # The base branch of a pull request; origin/main for a manual run. Never inline.
+          BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin main:refs/remotes/origin/main 2>/dev/null || true
-          CHANGED_FILES="$(git diff --name-only origin/main...HEAD)"
+          # fetch-depth 0 fetched every branch. For a pull request HEAD is the merge commit, so the
+          # three-dot diff is what the pull request changes against its base. A missing base or a
+          # failed diff fails the job: it must never look like "nothing changed".
+          git rev-parse --verify --quiet "refs/remotes/origin/${BASE_REF}^{commit}" >/dev/null
+          CHANGED_FILES="$(git diff --name-only "refs/remotes/origin/${BASE_REF}...HEAD")"
           export CHANGED_FILES
-          echo "changed files:"
+          echo "changed files against origin/${BASE_REF}:"
           printf '%s\n' "$CHANGED_FILES" | sed 's/^/  /'
           node evals/scripts/ci-detect.mjs
 
@@ -92,7 +115,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
 
@@ -153,7 +176,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
 
@@ -215,7 +238,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
 
