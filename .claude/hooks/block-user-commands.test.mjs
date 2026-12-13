@@ -208,6 +208,8 @@ test('an agent may add a sibling worktree on a new branch from main, and nothing
   const project = makeProject(t);
   const sib = `../${project.split('/').pop()}`;
   assert.equal(bash(project, `git worktree add ${sib}-followups -b fix/pr17-followups main`), 'allow');
+  // run-plan prints the second one to update main before it cuts the worktree.
+  for (const command of ['git fetch origin', 'git fetch origin main:main']) assert.equal(bash(project, command), 'allow', command);
   // From a subfolder `../` points inside the project; without a cwd nothing is proven.
   mkdirSync(join(project, 'server'));
   const fromServer = payload(join(project, 'server'), 'Bash', { command: `git worktree add ${sib}-x -b fix/x main` });
@@ -220,6 +222,8 @@ test('an agent may add a sibling worktree on a new branch from main, and nothing
     'git update-ref refs/remotes/origin/main HEAD',
     'git symbolic-ref refs/remotes/origin/main refs/heads/fix/x',
     'git fetch origin fix/x:refs/remotes/origin/main',
+    'git fetch origin fix/x:remotes/origin/main',
+    'git fetch origin "fix/x:remotes/origin/main"',
     'git fetch origin +fix/x:main',
     'git push . fix/x:refs/remotes/origin/main',
     'git branch -f main fix/x',
@@ -690,6 +694,7 @@ test('git add never takes an ignored file by force, nor an env file by name', (t
     'git --no-pager add -f x', 'git --config-env a=B add -f x', 'GIT_TRACE=0 git add -f x', 'git add "-f" x', "git add '--force' x",
     'git status && git add -f x', 'git status & git add -f x', '(cd server && git add -f .env)', '(git add -f x)',
     'git -c alias.x="add -f" x .env',
+    'A="add -f" git --config-env alias.x=A x .env', 'A="add -f" git --config-env=alias.x=A x .env',
     'git add server/.env', 'git add -- server/.env', 'git add ./server/.env.local', 'git add "server/.env"', 'git add a.ts .ENV',
     'git add :/.env', "git add ':(top).env'", 'git stage client/.env.production',
     'git update-index --add server/.env', 'git update-index --add --cacheinfo 100644,abc,x', 'git update-index --index-info',
@@ -826,7 +831,7 @@ test('the locked install needs the package files exactly as they are on origin/m
   }
   for (const name of [
     'server/pnpm-workspace.yaml', 'server/.pnpmfile.cjs', 'server/.pnpmfile.mjs', 'server/package-lock.json',
-    '.npmrc', 'package.json', 'pnpm-workspace.yaml', '.pnpmfile.cjs', 'pnpm-lock.yaml',
+    '.npmrc', 'package.json', 'pnpm-workspace.yaml', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'server/binding.gyp',
   ]) {
     writeFileSync(file(name), 'new\n');
     assert.equal(install(), 'deny', `${name} is new`);

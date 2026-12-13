@@ -99,7 +99,8 @@ function gitReason(args) {
   if (sub === 'branch' && rest.some((a) => a === '-D' || a === '--delete' || a === '-d')) return 'git branch delete';
   if (['reset', 'merge', 'rebase', 'stash', 'clean', 'tag', 'update-ref', 'symbolic-ref'].includes(sub)) return `git ${sub}`;
   // Anything that can move a remote-tracking ref would fake the merged check.
-  if (['fetch', 'push'].includes(sub) && rest.some((a) => a.includes('refs/remotes') || /^\+/.test(a) || a === '.')) {
+  // git also reads a destination `remotes/origin/main` as `refs/remotes/origin/main`.
+  if (['fetch', 'push'].includes(sub) && rest.some((a) => a.includes('refs/remotes') || /:["']?remotes\//.test(a) || /^\+/.test(a) || a === '.')) {
     return `git ${sub} writing a remote-tracking ref`;
   }
   if (sub === 'branch' && rest.some((a) => a === '-f' || a === '--force' || a === '-M' || a === '-C')) return 'git branch --force';
@@ -219,6 +220,8 @@ function kindOf(path) {
 const INSTALL_CONFIG = [
   'package.json', 'package.json5', 'package.yaml', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json',
   '.npmrc', 'pnpm-workspace.yaml', '.pnpmfile.cjs', '.pnpmfile.mjs', 'pnpmfile.js',
+  // Its mere presence makes npm and pnpm run `node-gyp rebuild` on install.
+  'binding.gyp',
 ];
 
 /**
@@ -423,10 +426,10 @@ function envInGitCall(callArgs, startDir) {
     const opt = args.shift();
     if (opt === '-C') dir = folderAfter(dir, args.shift());
     if (/^--(git-dir|work-tree|bare)(=|$)/.test(opt)) dir = null;
-    if (['--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source'].includes(opt)) args.shift();
-    if (opt === '-c') {
-      const setting = args.shift() ?? '';
-      if (/^alias\./i.test(setting)) return '`git -c alias.…` hides the command it runs';
+    if (['--git-dir', '--work-tree', '--namespace', '--attr-source'].includes(opt)) args.shift();
+    if (opt === '-c' || /^--config-env(=|$)/.test(opt)) {
+      const setting = (opt.includes('=') ? opt.slice(opt.indexOf('=') + 1) : args.shift()) ?? '';
+      if (/^alias\./i.test(setting)) return 'a git alias set on the command line hides the command it runs';
       if (/^core\.worktree/i.test(setting)) dir = null;
     }
   }
