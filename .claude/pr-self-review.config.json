@@ -1,7 +1,7 @@
 {
   "buckets": {
     "frontend": ["client/**"],
-    "backend": ["server/**", "reviewer-core/**", "mcp-server/**"]
+    "backend": ["server/**", "reviewer-core/**", "mcp-server/**", "evals/**"]
   },
   "skip": [
     "**/pnpm-lock.yaml",

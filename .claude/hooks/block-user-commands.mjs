@@ -200,6 +200,7 @@ const LOCKED_INSTALLS = new Map([
   ['client', PNPM_LOCKED],
   ['server', PNPM_LOCKED],
   ['mcp-server', PNPM_LOCKED],
+  ['evals', PNPM_LOCKED],
   ['reviewer-core', NPM_LOCKED],
   ['e2e', NPM_LOCKED],
 ]);

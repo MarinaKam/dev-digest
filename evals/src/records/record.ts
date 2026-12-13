@@ -29,9 +29,22 @@ const slugify = (s: string): string =>
 export interface RecordData {
   result: Result;
   verdict?: Verdict;
+  /** The judge was asked and gave no usable verdict. */
+  judgeFailed?: boolean;
   grounded?: number;
   threshold?: number;
   extra?: Record<string, unknown>;
+}
+
+/**
+ * Whether the run counts as passed: a failed grounding gate or a judge without a verdict is a
+ * fail; else the judge threshold; else "did the run itself succeed" (workflow tests have neither
+ * grounding nor a judge verdict).
+ */
+export function outcomeOf({ result, verdict, judgeFailed, grounded, threshold }: RecordData): boolean {
+  if ((grounded !== undefined && grounded < 1) || judgeFailed) return false;
+  if (verdict && threshold !== undefined) return verdict.score >= threshold;
+  return !result.isError;
 }
 
 /**
@@ -43,15 +56,6 @@ export function record(label: string, data: RecordData): void {
   const { result, verdict, grounded, threshold, extra } = data;
   const state = expect.getState();
   const nodeid = `${state.testPath ?? "?"} > ${state.currentTestName ?? label}`;
-
-  // outcome: grounding gate failure short-circuits to false; else the judge threshold; else
-  // "did the run itself succeed" (workflow tests have neither grounding nor a judge verdict).
-  const outcome =
-    grounded !== undefined && grounded < 1
-      ? false
-      : verdict && threshold !== undefined
-        ? verdict.score >= threshold
-        : !result.isError;
 
   const outDir = join(OUTPUTS, RUN_ID);
   mkdirSync(outDir, { recursive: true });
@@ -66,7 +70,7 @@ export function record(label: string, data: RecordData): void {
     config: EVAL_CONFIG,
     nodeid,
     label,
-    outcome,
+    outcome: outcomeOf(data),
     score: verdict?.score,
     threshold,
     practices: verdict?.results ?? [],

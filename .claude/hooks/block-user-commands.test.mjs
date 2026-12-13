@@ -356,6 +356,7 @@ const LOCKS = {
   client: 'pnpm-lock.yaml',
   server: 'pnpm-lock.yaml',
   'mcp-server': 'pnpm-lock.yaml',
+  evals: 'pnpm-lock.yaml',
   'reviewer-core': 'package-lock.json',
   e2e: 'package-lock.json',
 };
@@ -363,7 +364,7 @@ const PNPM_INSTALL = 'pnpm install --frozen-lockfile';
 const installFor = (pkg) => (LOCKS[pkg] === 'pnpm-lock.yaml' ? PNPM_INSTALL : 'npm ci');
 
 /**
- * A main checkout `proj` with the five packages, the registered sibling worktree
+ * A main checkout `proj` with every package, the registered sibling worktree
  * `proj-run`, a worktree inside the project, a registered sibling with a foreign
  * name, and `proj-fake`: a plain folder with a matching name git knows nothing about.
  */
@@ -526,7 +527,7 @@ test('rebuildable output does not keep a merged worktree; any other ignored file
   writeFileSync(
     join(main, '.git', 'info', 'exclude'),
     ['node_modules/', 'dist/', '.next/', 'coverage/', '*.tsbuildinfo', '.env', '.env.*', 'clones/', '/demo/', '*.log',
-      '.claude/.pr-self-review.json', '.claude/handoff/', 'test-results/', ''].join('\n'),
+      '.claude/.pr-self-review.json', '.claude/handoff/', 'test-results/', 'results/', ''].join('\n'),
   );
   /** Writes the file and returns what it added: the first new folder, or the file itself. */
   const put = (file) => {
@@ -544,7 +545,7 @@ test('rebuildable output does not keep a merged worktree; any other ignored file
   }
   for (const file of [
     'server/.env', 'client/.env.local', 'demo/feat-x/01.mp4', 'demo/dist/01.mp4', 'server/clones/repo/a.ts',
-    '.claude/handoff/feat-x.md', 'e2e/test-results/a.png', 'server/debug.log', 'server/.claude/.pr-self-review.log',
+    '.claude/handoff/feat-x.md', 'evals/results/baseline.json', 'e2e/test-results/a.png', 'server/debug.log', 'server/.claude/.pr-self-review.log',
     '.env.tsbuildinfo', 'server/src/data/dist/a.json',
   ]) {
     const added = put(file);

@@ -73,7 +73,7 @@ choose which seam to test, and `typescript-expert`, `security` and
 - **Locked install only, no migrations.** In a sibling worktree you may install a
   package's locked dependencies when they are missing:
   `cd <package folder> && pnpm install --frozen-lockfile` (`client`, `server`,
-  `mcp-server`) or `cd <package folder> && npm ci` (`reviewer-core`, `e2e`),
+  `mcp-server`, `evals`) or `cd <package folder> && npm ci` (`reviewer-core`, `e2e`),
   exactly so, with nothing added. For any other install, `pnpm db:generate`,
   `db:migrate` or seed, report the exact command for the user.
 - **Env files stay closed.** Never open, print, grep, copy or edit one, in any

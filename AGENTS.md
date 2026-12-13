@@ -1,6 +1,6 @@
 # DevDigest
 
-Local-first AI pull-request review. Five standalone packages, no workspace.
+Local-first AI pull-request review. Six standalone packages, no workspace.
 
 ## Stack
 Node >=22 · TypeScript 5.7 · Zod 3 · Vitest 2
@@ -16,8 +16,10 @@ Node >=22 · TypeScript 5.7 · Zod 3 · Vitest 2
 | `reviewer-core/` | pure review engine: diff -> prompt -> LLM -> findings | npm |
 | `e2e/` | browser flows | npm |
 | `mcp-server/` | stdio MCP server: 5 `devdigest_*` tools over the API | pnpm |
+| `evals/` | evals of the agent setup: skills, agents, workflow | pnpm |
 
-Each of these has its own `AGENTS.md` with the conventions for that module.
+Each of these except `evals/` has its own `AGENTS.md` with the conventions for that
+module; for `evals/` read its `README.md`.
 
 `AGENTS.md` is the source of the agent instructions, for every coding agent.
 The `CLAUDE.md` next to it is a symlink to it, so Claude Code reads the same
@@ -38,6 +40,7 @@ not done until they pass; quote the output, do not summarise it.
 | `reviewer-core/` | `npm run typecheck` | `npm run lint` | `npm test` |
 | `e2e/` | `npm run typecheck` | `npm run lint` | `npm run e2e:hermetic` |
 | `mcp-server/` | `pnpm typecheck` | `pnpm lint` | manual: `pnpm inspect` (MCP Inspector) |
+| `evals/` | `pnpm typecheck` | none | `pnpm exec vitest run src --reporter=default` (free unit tests; the flag keeps them out of `results/`) |
 
 - Lint is Biome (`biome.json` at the repo root, one config for all packages;
   linter only, formatting is not Biome's job here). `lint` fails on errors.
@@ -54,6 +57,10 @@ not done until they pass; quote the output, do not summarise it.
 - A change to a route or a query needs the integration tests, not only the
   unit tests.
 - A UI change is also checked in the running app; reload the tab first.
+- In `evals/`, `pnpm eval`, `eval:skills`, `eval:agents`, `eval:workflow`, `eval:repeat`,
+  `eval:benchmark` and any `vitest run` without the `src` filter start real model sessions: they use the Claude subscription, or bill
+  tokens with `EVAL_BACKEND=openrouter`. Run them only with the user's yes, and name the
+  number of sessions first.
 
 ## UI check
 A change in `client/src/**`, or in a route the UI calls, is tried in the running
@@ -145,7 +152,7 @@ app by the main session after `pr-self-review` passes and before any video.
   edit an env file, in any checkout. The only thing allowed is the blind copy in
   "Sibling worktrees".
 - Lock files: `client/pnpm-lock.yaml`, `server/pnpm-lock.yaml`,
-  `mcp-server/pnpm-lock.yaml`, `reviewer-core/package-lock.json`, `e2e/package-lock.json`, `skills-lock.json`.
+  `mcp-server/pnpm-lock.yaml`, `evals/pnpm-lock.yaml`, `reviewer-core/package-lock.json`, `e2e/package-lock.json`, `skills-lock.json`.
   Never edit them by hand. They change only as the result of an install that adds,
   updates or removes a package, and the user runs those. The agent runs only the
   locked install in "Sibling worktrees", which changes no lock file.
@@ -165,7 +172,7 @@ guard (`.claude/hooks/block-user-commands.mjs`) accepts only these forms, with n
 other flag, quote or extra segment, and never for the main checkout:
 - Locked install, one package per command: `cd <package folder> && <install>`, or
   `<install>` alone when the shell is in that folder. `<install>` is
-  `pnpm install --frozen-lockfile` in `client`, `server` and `mcp-server`, and
+  `pnpm install --frozen-lockfile` in `client`, `server`, `mcp-server` and `evals`, and
   `npm ci` in `reviewer-core` and `e2e`. npm has no frozen flag: `npm ci` is the
   equivalent, it fails when `package.json` and the lock file disagree and never
   writes the lock file.
