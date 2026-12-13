@@ -1,5 +1,6 @@
 /* LineChart — multi-series line chart on Recharts. */
-import React from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import {
   LineChart as RLineChart,
   Line,
@@ -12,7 +13,104 @@ import {
 export interface ChartSeries {
   name: string;
   color: string;
-  data: number[];
+  data: (number | null)[];
+}
+
+export interface LineChartProps {
+  series: ChartSeries[];
+  w?: number;
+  h?: number;
+  yMin?: number;
+  yMax?: number;
+  /** One key per point; a line never crosses a change of key. */
+  segments?: readonly string[];
+  dots?: boolean;
+  /** Axis 0.6..1.0, or down to the lowest value rounded down to a tenth. */
+  autoRange?: boolean;
+  pointLabel?: (i: number) => string;
+  renderTooltip?: (i: number) => ReactNode;
+  legend?: boolean;
+}
+
+export interface SegmentLine {
+  dataKey: string;
+  name: string;
+  color: string;
+}
+
+/** Axis range for autoRange: 0.6..1.0, lower only when a value is below 0.6. */
+export function autoRangeOf(series: readonly ChartSeries[]): [number, number] {
+  const values = series.flatMap((s) => s.data).filter((v): v is number => v !== null);
+  const lowest = values.length ? Math.min(...values) : 1;
+  const min = lowest < 0.6 ? Math.floor(Math.round(lowest * 100) / 10) / 10 : 0.6;
+  return [min, 1];
+}
+
+/** Runs of equal consecutive keys: [[start, end], ...] (end exclusive). */
+export function segmentRuns(n: number, segments?: readonly string[]): [number, number][] {
+  const runs: [number, number][] = [];
+  let start = 0;
+  for (let i = 1; i <= n; i++) {
+    if (i === n || segments?.[i] !== segments?.[start]) {
+      if (i > start) runs.push([start, i]);
+      start = i;
+    }
+  }
+  return runs;
+}
+
+/** One row per point and one column per series and run; null stays a gap. */
+export function buildRows(
+  series: readonly ChartSeries[],
+  segments?: readonly string[],
+): { rows: Record<string, number | null>[]; lines: SegmentLine[] } {
+  const n = series[0]?.data.length ?? 0;
+  const runs = segments ? segmentRuns(n, segments) : [[0, n] as [number, number]];
+  const lines: SegmentLine[] = series.flatMap((s) =>
+    runs.map((_, r) => ({ dataKey: `${s.name}#${r}`, name: s.name, color: s.color })),
+  );
+  const rows = Array.from({ length: n }, (_, i) => {
+    const row: Record<string, number | null> = { i };
+    series.forEach((s) => {
+      runs.forEach(([a, b], r) => {
+        row[`${s.name}#${r}`] = i >= a && i < b ? (s.data[i] ?? null) : null;
+      });
+    });
+    return row;
+  });
+  return { rows, lines };
+}
+
+function PointButtons({
+  n,
+  pointLabel,
+  active,
+  onActive,
+}: {
+  n: number;
+  pointLabel?: (i: number) => string;
+  active: number | null;
+  onActive: (i: number | null) => void;
+}) {
+  return (
+    <div style={{ position: "absolute", top: 0, bottom: 0, left: 28, right: 14, display: "flex" }}>
+      {Array.from({ length: n }, (_, i) => (
+        <button
+          // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
+          key={i}
+          type="button"
+          aria-label={pointLabel?.(i) ?? `Point ${i + 1}`}
+          aria-describedby={active === i ? "line-chart-tooltip" : undefined}
+          onMouseEnter={() => onActive(i)}
+          onMouseLeave={() => onActive(null)}
+          onFocus={() => onActive(i)}
+          onBlur={() => onActive(null)}
+          onKeyDown={(e) => e.key === "Escape" && onActive(null)}
+          style={{ flex: 1, background: "transparent", border: 0, padding: 0, cursor: "default" }}
+        />
+      ))}
+    </div>
+  );
 }
 
 export function LineChart({
@@ -21,48 +119,79 @@ export function LineChart({
   h = 200,
   yMin = 0.6,
   yMax = 1.0,
-}: {
-  series: ChartSeries[];
-  w?: number;
-  h?: number;
-  yMin?: number;
-  yMax?: number;
-}) {
-  const n = series[0]?.data.length ?? 0;
-  const rows = Array.from({ length: n }, (_, i) => {
-    const row: Record<string, number> = { i };
-    series.forEach((s) => {
-      row[s.name] = s.data[i] ?? 0;
-    });
-    return row;
-  });
+  segments,
+  dots = false,
+  autoRange = false,
+  pointLabel,
+  renderTooltip,
+  legend = false,
+}: LineChartProps) {
+  const [active, setActive] = useState<number | null>(null);
+  const { rows, lines } = buildRows(series, segments);
+  const [lo, hi] = autoRange ? autoRangeOf(series) : [yMin, yMax];
+  const interactive = Boolean(renderTooltip || pointLabel);
   return (
-    <div style={{ width: "100%", maxWidth: w, height: h }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <RLineChart data={rows} margin={{ top: 14, right: 14, bottom: 8, left: -10 }}>
-          <CartesianGrid stroke="var(--border)" vertical={false} />
-          <XAxis dataKey="i" hide />
-          <YAxis
-            domain={[yMin, yMax]}
-            tick={{ fontSize: 12, fill: "var(--text-muted)" }}
-            tickFormatter={(v: number) => v.toFixed(1)}
-            axisLine={false}
-            tickLine={false}
-            width={38}
-          />
-          {series.map((s) => (
-            <Line
-              key={s.name}
-              type="monotone"
-              dataKey={s.name}
-              stroke={s.color}
-              strokeWidth={2}
-              dot={false}
-              isAnimationActive={false}
+    <div style={{ width: "100%", maxWidth: w }}>
+      <div style={{ position: "relative", width: "100%", height: h }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <RLineChart data={rows} margin={{ top: 14, right: 14, bottom: 8, left: -10 }}>
+            <CartesianGrid stroke="var(--border)" vertical={false} />
+            <XAxis dataKey="i" hide />
+            <YAxis
+              domain={[lo, hi]}
+              tick={{ fontSize: 12, fill: "var(--text-muted)" }}
+              tickFormatter={(v: number) => v.toFixed(1)}
+              axisLine={false}
+              tickLine={false}
+              width={38}
             />
+            {lines.map((l) => (
+              <Line
+                key={l.dataKey}
+                type="monotone"
+                dataKey={l.dataKey}
+                name={l.name}
+                stroke={l.color}
+                strokeWidth={2}
+                dot={dots}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+            ))}
+          </RLineChart>
+        </ResponsiveContainer>
+        {interactive && (
+          <PointButtons n={rows.length} pointLabel={pointLabel} active={active} onActive={setActive} />
+        )}
+        {renderTooltip && active !== null && (
+          <div
+            id="line-chart-tooltip"
+            role="tooltip"
+            style={{
+              position: "absolute",
+              top: 4,
+              right: 14,
+              padding: "6px 8px",
+              fontSize: 12,
+              background: "var(--bg-elevated, var(--bg-primary))",
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              pointerEvents: "none",
+            }}
+          >
+            {renderTooltip(active)}
+          </div>
+        )}
+      </div>
+      {legend && (
+        <div style={{ display: "flex", gap: 12, fontSize: 12, marginTop: 4 }}>
+          {series.map((s) => (
+            <span key={s.name} style={{ color: s.color }}>
+              {s.name}
+            </span>
           ))}
-        </RLineChart>
-      </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,94 @@
+import React from "react";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+
+vi.mock("recharts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("recharts")>();
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: React.ReactElement }) =>
+      React.cloneElement(children, { width: 600, height: 200 } as object) as ReactNode,
+  };
+});
+
+import { LineChart, autoRangeOf, buildRows, segmentRuns } from "./LineChart";
+
+const s = (data: (number | null)[]) => ({ name: "recall", color: "red", data });
+
+describe("autoRangeOf", () => {
+  it("keeps 0.6..1 when every value is at least 0.6", () => {
+    expect(autoRangeOf([s([0.7, 0.9, null])])).toEqual([0.6, 1]);
+  });
+  it("holds 0.2 by rounding the lowest value down to a tenth", () => {
+    const [min, max] = autoRangeOf([s([0.9, 0.25, 0.2])]);
+    expect(min).toBeLessThanOrEqual(0.2);
+    expect(min).toBe(0.2);
+    expect(max).toBe(1);
+    expect(autoRangeOf([s([0.55])])[0]).toBe(0.5);
+  });
+  it("falls back to 0.6..1 when there are no values", () => {
+    expect(autoRangeOf([s([null, null])])).toEqual([0.6, 1]);
+  });
+});
+
+describe("buildRows", () => {
+  it("keeps null as a gap, never 0", () => {
+    const { rows } = buildRows([s([0.5, null, 0.7])]);
+    expect(rows.map((r) => r["recall#0"])).toEqual([0.5, null, 0.7]);
+  });
+  it("breaks the line between two keys", () => {
+    const { rows, lines } = buildRows([s([0.5, 0.6, 0.7, 0.8])], ["v1", "v1", "v2", "v2"]);
+    expect(lines.map((l) => l.dataKey)).toEqual(["recall#0", "recall#1"]);
+    expect(rows.map((r) => r["recall#0"])).toEqual([0.5, 0.6, null, null]);
+    expect(rows.map((r) => r["recall#1"])).toEqual([null, null, 0.7, 0.8]);
+  });
+  it("starts a new run when a key comes back", () => {
+    expect(segmentRuns(3, ["a", "b", "a"])).toEqual([[0, 1], [1, 2], [2, 3]]);
+  });
+});
+
+describe("LineChart", () => {
+  it("draws one line per run", () => {
+    const { container } = render(
+      <LineChart series={[s([0.5, 0.6, 0.7, 0.8])]} segments={["v1", "v1", "v2", "v2"]} />,
+    );
+    expect(container.querySelectorAll(".recharts-line")).toHaveLength(2);
+  });
+
+  const tip = (
+    <LineChart
+      series={[s([0.5, 0.6])]}
+      pointLabel={(i) => `Run ${i + 1}`}
+      renderTooltip={(i) => <span>details {i + 1}</span>}
+      legend
+    />
+  );
+
+  it("shows the tooltip on focus and hides it on blur and Escape", () => {
+    render(tip);
+    const btn = screen.getByRole("button", { name: "Run 2" });
+    fireEvent.focus(btn);
+    expect(screen.getByRole("tooltip").textContent).toBe("details 2");
+    fireEvent.blur(btn);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(btn);
+    fireEvent.keyDown(btn, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("shows the tooltip on hover and hides it on leave", () => {
+    render(tip);
+    const btn = screen.getByRole("button", { name: "Run 1" });
+    fireEvent.mouseEnter(btn);
+    expect(screen.getByRole("tooltip").textContent).toBe("details 1");
+    fireEvent.mouseLeave(btn);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(screen.getByText("recall")).toBeTruthy();
+  });
+
+  it("renders no buttons without a tooltip or label", () => {
+    render(<LineChart series={[s([0.5])]} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+});
