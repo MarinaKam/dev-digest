@@ -18,6 +18,7 @@ import {
   useCreateEvalCase,
   useEvalCases,
   useEvalRuns,
+  useStartEvalRun,
 } from "./evals";
 
 function setup() {
@@ -92,5 +93,16 @@ describe("case mutations", () => {
     apiMock.post.mockResolvedValue({});
     result.current.mutate(makeEvalCaseList().cases[0] as never);
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useStartEvalRun", () => {
+  it("keeps the global toast off, the dialog words the error", async () => {
+    apiMock.post.mockImplementation(() => Promise.reject(new Error("busy")));
+    const { qc, wrapper } = setup();
+    const { result } = renderHook(() => useStartEvalRun("a1"), { wrapper });
+    result.current.mutate({ trials: 1 });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(qc.getMutationCache().getAll()[0]?.meta).toEqual({ toastErrors: false });
   });
 });

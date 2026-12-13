@@ -133,7 +133,7 @@ export function useDeleteEvalCase() {
   });
 }
 
-/** Starts a run; the summary comes back at once and the run list begins to poll. */
+/** Starts a run; the summary comes back at once and the run list begins to poll. The dialog words every error itself: no global toast. */
 export function useStartEvalRun(agentId: Id) {
   const qc = useQueryClient();
   return useMutation({
@@ -142,5 +142,6 @@ export function useStartEvalRun(agentId: Id) {
       qc.invalidateQueries({ queryKey: evalKeys.runs(agentId) });
       qc.invalidateQueries({ queryKey: evalKeys.dashboard });
     },
+    meta: { toastErrors: false },
   });
 }

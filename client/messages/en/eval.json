@@ -61,5 +61,116 @@
       "unknown": "unknown",
       "incomplete": "incomplete"
     }
+  },
+  "loadState": {
+    "loading": "Loading…",
+    "notFound": "This run no longer exists.",
+    "error": "Could not load the run.",
+    "retry": "Try again"
+  },
+  "metrics": {
+    "label": "Metrics of the latest run",
+    "changeLabel": "Change since the previous run",
+    "names": {
+      "recall": "Recall",
+      "precision": "Precision",
+      "grounding": "Grounding pass rate",
+      "invalidCitations": "Invalid citations",
+      "casesPassed": "Cases passed",
+      "cost": "Cost"
+    },
+    "cost": {
+      "unknown": "unknown",
+      "incomplete": "incomplete"
+    },
+    "delta": {
+      "up": "▲ {value}",
+      "down": "▼ {value}",
+      "none": "no change",
+      "missing": "no difference",
+      "upLabel": "up {value}",
+      "downLabel": "down {value}",
+      "points": "{n} pt"
+    },
+    "reason": {
+      "no_previous": "No earlier run to compare with.",
+      "latest_not_done": "The latest run is not complete, so no change is shown.",
+      "previous_not_done": "The earlier run is not complete, so no change is shown.",
+      "dataset_version": "The runs use different case sets, so no change is shown.",
+      "trials": "The runs use a different number of trials, so no change is shown."
+    }
+  },
+  "compare": {
+    "title": "Compare runs",
+    "close": "Close",
+    "older": "Older run",
+    "newer": "Newer run",
+    "metric": "Metric",
+    "difference": "Difference",
+    "warningsLabel": "Warnings",
+    "warnings": {
+      "dataset_version": "Different case sets: dataset v{from} and v{to}. The metrics are not directly comparable.",
+      "trials": "Different trials per case: {from} and {to}. The metrics are not directly comparable.",
+      "partial": "{count, plural, one {One compared run is partial} other {Both compared runs are partial}}: trials that ended in an error are left out of the metrics."
+    },
+    "metricsTitle": "Metrics",
+    "configTitle": "Configuration",
+    "config": {
+      "model": "Model",
+      "strategy": "Strategy",
+      "trials": "Trials",
+      "datasetVersion": "Dataset version",
+      "promptVersion": "Prompt version"
+    },
+    "version": "v{version}",
+    "changed": "changed",
+    "same": "same",
+    "skillsTitle": "Skills",
+    "skillsNone": "No skills in either run.",
+    "added": "Added",
+    "removed": "Removed",
+    "changedSkills": "Changed",
+    "skillChange": "{name}: v{from} → v{to}",
+    "skillTextOnly": "{name}: text changed (v{version})",
+    "promptTitle": "System prompt",
+    "skillTextTitle": "Text of {name}",
+    "noChange": "no change",
+    "diffHint": "+ added words, − removed words",
+    "addedSign": "+",
+    "removedSign": "−"
+  },
+  "detail": {
+    "title": "Run of {started}",
+    "titleLoading": "Run",
+    "close": "Close",
+    "runError": "The run failed: {error}",
+    "noResults": "No results yet.",
+    "mustFind": "Must find: {where}",
+    "mustNotFlag": "Must not flag: {where}",
+    "where": "{file}, lines {start}–{end}",
+    "whereLine": "{file}, line {line}",
+    "whereFile": "{file}",
+    "trial": "Trial {n}",
+    "pass": "Passed",
+    "fail": "Failed",
+    "errored": "Error",
+    "errorLabel": "Error: {error}",
+    "kept": "Kept findings",
+    "dropped": "Dropped findings",
+    "noKept": "Nothing kept.",
+    "noDropped": "Nothing dropped.",
+    "labels": {
+      "match": "Match",
+      "in_zone": "In zone",
+      "unlabelled": "Unlabelled"
+    },
+    "reason": "Dropped because: {reason}",
+    "location": "{file}, lines {start}–{end}"
+  },
+  "panel": {
+    "label": "Eval runs",
+    "loading": "Loading runs…",
+    "error": "Could not load the runs.",
+    "retry": "Try again"
   }
 }
