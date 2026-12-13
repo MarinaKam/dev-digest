@@ -79,6 +79,8 @@ The comment states what must be true, so the test checks intent, not whatever th
 - Put it on the line directly above the `expect`. Setup goes above the comment, not between them.
 - After another action, the next `expect` gets its own comment. Only adjacent `expect` lines that check one
   behaviour may share one.
+- Write a number from the contract (a limit, a deadline, a price) as a literal in the test. A test that takes it
+  from a constant of the code under test moves along with a wrong value and stays green.
 
   ```ts
   it('drops an entry after its time to live', () => {
