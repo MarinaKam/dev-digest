@@ -44,6 +44,7 @@ With `--runs` above 1, each configuration holds `run-1/`, `run-2/`, ... with the
 | `expiring-invite` | `invite.ts` | fixed clock, random ids, expiry boundary |
 | `diff-summary-llm` | `summarize-diff.ts` | fake `LLMProvider`, structure over text |
 | `repo-stats-fetch` | `repo-stats.ts`, `median.ts` | mock only `fetch`, restore the global, failed response |
+| `stale-review-clock` | `stale-review.ts` | fixed clock, clock restored, the real function, contract comments |
 | `unclear-contract-todo` | `invite.ts` | real failure: a "contract unclear" TODO followed by an assertion |
 
 ## Graders
@@ -61,6 +62,7 @@ Each file in `graders/` declares who decides:
 | `expiring-invite` | `fixed-clock`, `clock-restored`, `no-real-time-or-random`, `no-snapshots`, `contract-comments` | `tests-pass` | none |
 | `diff-summary-llm` | `fake-llm-provider`, `no-module-mock`, `no-snapshots`, `contract-comments` | `tests-pass` | `no-exact-llm-text` |
 | `repo-stats-fetch` | `mocks-only-fetch`, `global-restored`, `covers-failed-response`, `contract-comments` | `tests-pass` | none |
+| `stale-review-clock` | `fixed-clock`, `clock-restored`, `real-function`, `contract-comments` | `tests-pass` | none |
 | `unclear-contract-todo` | `todo-skips-assertion`, `no-real-time-or-random`, `no-snapshots`, `contract-comments` | `tests-pass` | none |
 
 | Check id | Passes when |
@@ -72,6 +74,7 @@ Each file in `graders/` declares who decides:
 | `no-real-time-or-random` | no `Date.now()`, `new Date()`, `Math.random()` or `randomUUID()` |
 | `mocks-only-fetch` | no `vi.mock()`, and no spy on `median.ts` or `repo-stats.ts` |
 | `global-restored` | an after hook undoes the way `fetch` was replaced (`restoreAllMocks()` does not undo `stubGlobal()`) |
+| `real-function` | neither `isReviewStale` nor its module is mocked |
 | `fake-llm-provider` | a fake object is typed as `LLMProvider` |
 | `no-module-mock` | no `vi.mock()` |
 | `todo-skips-assertion` | no `expect` follows a `TODO: contract unclear` comment |
