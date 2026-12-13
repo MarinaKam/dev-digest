@@ -49,6 +49,10 @@ class CaptureHookTest(unittest.TestCase):
         self.assertIn("contract-comments", self.write("a.test.ts", BAD))
         self.assertEqual((harness.CAPTURES / "contract-comments/a.test.ts").read_text(), BAD)
 
+    def test_the_end_of_an_object_is_not_a_comment(self):
+        source = "const a = {\n  b: 1,\n};\nexpect(a.b).toBe(1);\n"
+        self.assertIn("contract-comments", self.write("a.test.ts", source))
+
     def test_reading_the_skill_file_counts_as_loaded(self):
         self.transcript(self.session, READ_CALL)
         self.assertTrue(self.write("a.test.ts", BAD))
