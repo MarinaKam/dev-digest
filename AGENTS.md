@@ -117,6 +117,7 @@ app by the main session after `pr-self-review` passes and before any video.
   HEAD, has every video recorded. A change that touches only test files (`demo.exceptFor`)
   needs no video. Record it with the `demo-video` skill at step 5 of the order above:
   the video and the screenshots are the evidence the user checks with the diff.
+- A second hook, `.claude/hooks/push-test-gate.mjs`, runs the server unit tests before a `git push` and denies it while one fails; it has no override, and the user's own terminal is not bound by it.
 - The PR description includes the "Cost of this PR" section. After the user starts the
   DevDigest review of the PR,
   `node .claude/skills/pr-self-review/scripts/pr-cost.mjs --pr <n> --wait 20 --fill`

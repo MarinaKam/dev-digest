@@ -17,6 +17,13 @@
             "timeout": 10,
             "onFailure": "block",
             "statusMessage": "user-only command guard"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/push-test-gate.mjs\" || { echo 'push test gate failed; the command is blocked.' >&2; exit 2; }",
+            "timeout": 600,
+            "onFailure": "block",
+            "statusMessage": "tests before push"
           }
         ]
       }

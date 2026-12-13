@@ -52,8 +52,10 @@ worse.
   skill-owned case, Run all agents, Run case, Run on save, the 30 days filter,
   the Files tab, Linked issue, the raw JSON editor with "Finding skeleton", the
   agent switcher and the precision alert on the dashboard.
-- Own-skill evals in `evals/` (P3.1–P3.3) and the `git push` hook (P3.8–P3.10):
-  separate branches. The two planes share no cases and no metrics.
+- Own-skill evals in `evals/` (P3.1–P3.3) and the `git push` hook (P3.8–P3.10) are
+  not part of this product feature. They ship in the same branch (user, 2026-12-12)
+  and are specified by `docs/plans/eval-pipeline/hw-requirements.md`. The two planes
+  share no cases and no metrics.
 - No LLM judge. A later explanation-quality score would be a separate metric and
   never part of recall (P1.28).
 - No single combined score.
