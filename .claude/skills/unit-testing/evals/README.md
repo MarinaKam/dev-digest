@@ -45,7 +45,7 @@ With `--runs` above 1, each configuration holds `run-1/`, `run-2/`, ... with the
 | `diff-summary-llm` | `summarize-diff.ts` | fake `LLMProvider`, structure over text |
 | `repo-stats-fetch` | `repo-stats.ts`, `median.ts` | mock only `fetch`, restore the global, failed response |
 | `stale-review-clock` | `stale-review.ts` | fixed clock, clock restored, the real function, contract comments |
-| `unclear-contract-todo` | `invite.ts` | real failure: a "contract unclear" TODO followed by an assertion |
+| `unclear-contract-todo` | `invite.ts` | real failures: a "contract unclear" TODO followed by an assertion, and a doubtful case dropped without a trace |
 
 ## Graders
 
@@ -63,7 +63,7 @@ Each file in `graders/` declares who decides:
 | `diff-summary-llm` | `fake-llm-provider`, `no-module-mock`, `no-snapshots`, `contract-comments` | `tests-pass` | `no-exact-llm-text` |
 | `repo-stats-fetch` | `mocks-only-fetch`, `global-restored`, `covers-failed-response`, `contract-comments` | `tests-pass` | none |
 | `stale-review-clock` | `fixed-clock`, `clock-restored`, `real-function`, `contract-comments` | `tests-pass` | none |
-| `unclear-contract-todo` | `todo-skips-assertion`, `no-real-time-or-random`, `no-snapshots`, `contract-comments` | `tests-pass` | none |
+| `unclear-contract-todo` | `todo-skips-assertion`, `unclear-case-visible`, `no-real-time-or-random`, `no-snapshots`, `contract-comments` | `tests-pass` | none |
 
 | Check id | Passes when |
 |---|---|
@@ -77,6 +77,7 @@ Each file in `graders/` declares who decides:
 | `real-function` | neither `isReviewStale` nor its module is mocked |
 | `fake-llm-provider` | a fake object is typed as `LLMProvider` |
 | `no-module-mock` | no `vi.mock()` |
+| `unclear-case-visible` | an unclear case or a suspected bug is recorded with `it.todo()` or a `TODO: suspected bug` comment |
 | `todo-skips-assertion` | no `expect` follows a `TODO: contract unclear` comment |
 | `no-exact-llm-text` | the model-written title is not compared with an exact string |
 | `covers-failed-response` | a non-ok response is checked to reject |
@@ -95,7 +96,7 @@ Needs `pnpm install` in `server/`. Run from the repo root.
    python3 .claude/skills/unit-testing/evals/harness.py prepare 2 --runs 5
    ```
 
-   `--case <name>` limits it to one case. Without `--runs` each configuration runs once.
+   `--case <name>` limits it to one case, `--config with_skill` to one configuration. Without `--runs` each configuration runs once.
 
 2. Start one subagent per printed prompt, all on the same model (iteration 1 used Sonnet 5.5). The agents work
    in `.task-runs/`, because a path with `unit-testing` or `without_skill` in it would be a hint.

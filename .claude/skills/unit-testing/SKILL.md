@@ -92,7 +92,17 @@ The comment states what must be true, so the test checks intent, not whatever th
   });
   ```
 
-- If the contract is unclear, write `// TODO: contract unclear — skipping assertion` **instead of** the
-  `expect`. No assertion follows that comment.
-- If the test exposes a suspected bug, leave `// TODO: suspected bug — <description>` and do not fix
-  production code.
+## 7. Keep doubtful cases visible
+
+A dropped case looks the same as a case nobody thought of.
+
+- Try the inputs the code handles only by accident: a malformed, empty or missing value.
+- When the contract for such a case is unclear, or the result looks like a bug, do not assert the current
+  behaviour and do not drop the case. Record it as a todo, which vitest lists in its report:
+
+  ```ts
+  it.todo('set() with a negative time to live: contract unclear');
+  it.todo('get() after clear(): suspected bug, still returns the old value');
+  ```
+
+- Name these cases in your summary. Do not fix production code.

@@ -102,7 +102,7 @@ def prepare(args):
             "eval_name": case, "prompt": body(EVALS / case / "prompt.md"),
             "assertions": [text for _, _, text in graders(case)]})
         for n in range(1, args.runs + 1):
-            for config in CONFIGS:
+            for config in args.config or CONFIGS:
                 run_id = f"i{args.iteration}-r{len(manifest) + 1}"
                 run_dir = RUNS / run_id
                 shutil.copytree(EVALS / case / "files", run_dir)
@@ -246,6 +246,7 @@ def main():
     p.add_argument("iteration", type=int)
     p.add_argument("--runs", type=int, default=1, help="runs per case and configuration")
     p.add_argument("--case", action="append", help="only this case; can be repeated")
+    p.add_argument("--config", action="append", choices=CONFIGS, help="only this configuration")
     p.set_defaults(func=prepare)
     p = commands.add_parser("add-case", help="create a case from a real failure")
     p.add_argument("name")
