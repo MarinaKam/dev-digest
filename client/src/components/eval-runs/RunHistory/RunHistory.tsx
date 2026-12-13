@@ -31,7 +31,8 @@ const COLUMNS = [
 ] as const;
 
 const TABLE_STYLE = { width: "100%", borderCollapse: "collapse", fontSize: 13 } as const;
-const HEAD_STYLE = { padding: "8px 10px", textAlign: "left", color: "var(--text-secondary)", fontWeight: 500 } as const;
+const SCROLL_STYLE = { overflowX: "auto", maxWidth: "100%" } as const;
+const HEAD_STYLE = { padding: "6px 8px", verticalAlign: "bottom", textAlign: "left", color: "var(--text-secondary)", fontWeight: 500 } as const;
 const BAR_STYLE = { display: "flex", alignItems: "center", gap: 10, marginBottom: 8 } as const;
 
 /** Runs of an agent, newest first, with a Compare button for exactly two runs that have metrics. */
@@ -53,6 +54,7 @@ export function RunHistory({ runs, onOpen, onCompare }: RunHistoryProps) {
         </Button>
         {!pair && <span style={{ fontSize: 12 }}>{t("compareHint")}</span>}
       </div>
+      <div style={SCROLL_STYLE}>
       <table style={TABLE_STYLE}>
         <thead>
           <tr>
@@ -75,6 +77,7 @@ export function RunHistory({ runs, onOpen, onCompare }: RunHistoryProps) {
           ))}
         </tbody>
       </table>
+      </div>
     </section>
   );
 }

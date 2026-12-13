@@ -8,7 +8,8 @@ export interface CompareMetricsProps {
   newer: EvalRunSummary;
 }
 
-const CELL_STYLE = { padding: "6px 10px", textAlign: "left" } as const;
+const CELL_STYLE = { padding: "6px 10px", textAlign: "left", borderBottom: "1px solid var(--border)" } as const;
+const HEAD_STYLE = { ...CELL_STYLE, color: "var(--text-secondary)", fontWeight: 500 } as const;
 
 function ValueCell({ spec, run }: { spec: MetricSpec; run: EvalRunSummary }) {
   const t = useTranslations("eval.metrics");
@@ -29,10 +30,10 @@ export function CompareMetrics({ older, newer }: CompareMetricsProps) {
     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
       <thead>
         <tr>
-          <th scope="col" style={CELL_STYLE}>{t("metric")}</th>
-          <th scope="col" style={CELL_STYLE}>{t("older")}</th>
-          <th scope="col" style={CELL_STYLE}>{t("newer")}</th>
-          <th scope="col" style={CELL_STYLE}>{t("difference")}</th>
+          <th scope="col" style={HEAD_STYLE}>{t("metric")}</th>
+          <th scope="col" style={HEAD_STYLE}>{t("older")}</th>
+          <th scope="col" style={HEAD_STYLE}>{t("newer")}</th>
+          <th scope="col" style={HEAD_STYLE}>{t("difference")}</th>
         </tr>
       </thead>
       <tbody>

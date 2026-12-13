@@ -85,6 +85,7 @@ describe("FindingCard: Turn into eval case", () => {
     expect(button.parentElement).toHaveAttribute("title", "Accept or dismiss this finding first.");
     const hint = screen.getByText("Accept or dismiss this finding first.");
     expect(hint).not.toHaveStyle({ display: "none" });
+    expect(button.parentElement).toHaveStyle({ position: "relative" });
     expect(hint).toHaveAttribute("id", button.getAttribute("aria-describedby"));
     fireEvent.click(button);
     expect(draftQuery).not.toHaveBeenCalled();

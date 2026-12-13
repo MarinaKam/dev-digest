@@ -15,7 +15,7 @@ import { useEvalCaseDraft } from "@/lib/hooks/evals";
 /** Keys pressed in the dialog must not reach the window shortcuts of the findings panel. */
 const stopKeys = (e: KeyboardEvent) => e.stopPropagation();
 
-const WRAP_STYLE = { display: "inline-block" } as const;
+const WRAP_STYLE = { display: "inline-block", position: "relative" } as const;
 const HINT_STYLE = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" } as const;
 
 const KNOWN_CODES = ["finding_without_agent", "finding_not_in_diff", "finding_not_decided"];

@@ -13,11 +13,13 @@ export interface RunDetailModalProps {
   onClose: () => void;
 }
 
+const BODY_STYLE = { padding: 24, display: "flex", flexDirection: "column", gap: 16 } as const;
+
 function DetailBody({ run }: { run: EvalRunDetail }) {
   const t = useTranslations("eval.detail");
   return (
-    <div>
-      {run.error && <p role="alert">{t("runError", { error: run.error })}</p>}
+    <div style={BODY_STYLE}>
+      {run.error && <p role="alert" style={{ margin: 0, color: "var(--crit)", fontSize: 13 }}>{t("runError", { error: run.error })}</p>}
       {run.cases.map((snapshot) => (
         <CaseBlock
           key={snapshot.id}
@@ -47,7 +49,13 @@ export function RunDetailModal({ runId, onClose }: RunDetailModalProps) {
         </div>
       }
     >
-      {run ? <DetailBody run={run} /> : <LoadState error={query.error} onRetry={() => query.refetch()} />}
+      {run ? (
+        <DetailBody run={run} />
+      ) : (
+        <div style={{ padding: 24 }}>
+          <LoadState error={query.error} onRetry={() => query.refetch()} />
+        </div>
+      )}
     </Modal>
   );
 }

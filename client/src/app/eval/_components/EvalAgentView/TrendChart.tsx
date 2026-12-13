@@ -21,13 +21,14 @@ export function TrendChart({ runs }: { runs: readonly EvalRunSummary[] }) {
   ];
   return (
     <section aria-label={t("label")}>
-      <h2>{t("title")}</h2>
+      <h2 style={{ fontSize: 18, fontWeight: 700, margin: "0 0 8px" }}>{t("title")}</h2>
       {versions.size > 1 && <p role="status">{t("warning")}</p>}
       <LineChart
         series={series}
         autoRange
         dots
         legend
+        w={900}
         segments={runs.map((r) => `v${r.dataset_version}`)}
         pointLabel={(i) => t("point", { started: formatStarted(runs[i]?.started_at ?? "") })}
         renderTooltip={(i) => {

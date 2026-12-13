@@ -18,7 +18,7 @@ export interface RunEvalsButtonProps {
   onStarted?: (run: EvalRunSummary) => void;
 }
 
-const WRAP_STYLE = { display: "inline-block" } as const;
+const WRAP_STYLE = { display: "inline-block", position: "relative" } as const;
 const HINT_STYLE = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" } as const;
 
 /** Which message the dialog shows for a failed start; 409 and 429 are worded here. */

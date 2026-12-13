@@ -52,6 +52,18 @@ export function autoRangeOf(series: readonly ChartSeries[]): [number, number] {
   return [min, 1];
 }
 
+/**
+ * Y ticks at whole tenths so each label (one digit) equals its value: every 0.1 up to a 0.5 range, else every 0.2
+ * counted down from the top. The lowest tick is the lower bound of the domain, so it can sit under `lo`.
+ */
+export function axisTicks(lo: number, hi: number): { ticks: number[]; domain: [number, number] } {
+  const step = hi - lo > 0.5 ? 2 : 1;
+  const top = Math.round(hi * 10);
+  const count = Math.ceil((top - Math.round(lo * 10)) / step);
+  const ticks = Array.from({ length: count + 1 }, (_, i) => (top - i * step) / 10).reverse();
+  return { ticks, domain: [ticks[0] ?? lo, hi] };
+}
+
 /** Runs of equal consecutive keys: [[start, end], ...] (end exclusive). */
 export function segmentRuns(n: number, segments?: readonly string[]): [number, number][] {
   const runs: [number, number][] = [];
@@ -164,7 +176,8 @@ export function LineChart({
   const [active, setActive] = useState<number | null>(null);
   const tooltipId = useId();
   const { rows, lines } = buildRows(series, segments);
-  const [lo, hi] = autoRange ? autoRangeOf(series) : [yMin, yMax];
+  const [rangeLo, hi] = autoRange ? autoRangeOf(series) : [yMin, yMax];
+  const { ticks, domain } = autoRange ? axisTicks(rangeLo, hi) : { ticks: undefined, domain: [rangeLo, hi] as [number, number] };
   const interactive = Boolean(renderTooltip || pointLabel);
   return (
     <div style={{ width: "100%", maxWidth: w }}>
@@ -174,7 +187,8 @@ export function LineChart({
             <CartesianGrid stroke="var(--border)" vertical={false} />
             <XAxis dataKey="i" hide />
             <YAxis
-              domain={[lo, hi]}
+              domain={domain}
+              ticks={ticks}
               tick={{ fontSize: 12, fill: "var(--text-muted)" }}
               tickFormatter={(v: number) => v.toFixed(1)}
               axisLine={false}

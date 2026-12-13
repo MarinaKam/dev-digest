@@ -43,6 +43,7 @@
   "errors": {
     "required": "This field is required.",
     "tooLong": "At most {max} characters.",
+    "noFileInDiff": "No file found in this text. Paste a unified diff (it has lines like \"diff --git a/… b/…\" or \"+++ b/…\").",
     "fileNotInDiff": "This file is not in the diff.",
     "lineNumber": "Enter a whole number above 0.",
     "lineOrder": "The first line must not be after the last line.",

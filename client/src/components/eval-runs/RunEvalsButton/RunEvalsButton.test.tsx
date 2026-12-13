@@ -40,6 +40,11 @@ describe("RunEvalsButton", () => {
     expect(button).toHaveAccessibleDescription("Add at least one eval case to run evals.");
   });
 
+  it("positions the wrapper so the hidden hint cannot stretch the page", () => {
+    renderButton({ caseCount: 0 });
+    expect(screen.getByRole("button", { name: "Run evals" }).parentElement).toHaveStyle({ position: "relative" });
+  });
+
   it("is disabled with a hint during a run", () => {
     renderButton({ running: true });
     const button = screen.getByRole("button", { name: "Running…" });

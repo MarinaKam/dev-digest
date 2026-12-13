@@ -12,7 +12,7 @@ vi.mock("recharts", async (importOriginal) => {
   };
 });
 
-import { LineChart, autoRangeOf, buildRows, segmentRuns } from "./LineChart";
+import { LineChart, autoRangeOf, axisTicks, buildRows, segmentRuns } from "./LineChart";
 
 const s = (data: (number | null)[]) => ({ name: "recall", color: "red", data });
 
@@ -29,6 +29,22 @@ describe("autoRangeOf", () => {
   });
   it("falls back to 0.6..1 when there are no values", () => {
     expect(autoRangeOf([s([null, null])])).toEqual([0.6, 1]);
+  });
+});
+
+describe("axisTicks", () => {
+  it.each([0.6, 0.4, 0.2, 0, 0.5, 0.3])("labels every tick with its own value for the range %s-1", (lo) => {
+    const { ticks, domain } = axisTicks(lo, 1);
+    expect(ticks.length).toBeGreaterThan(1);
+    for (const tick of ticks) expect(Number(tick.toFixed(1))).toBe(tick);
+    expect(domain[0]).toBe(ticks[0]);
+    expect(domain[0]).toBeLessThanOrEqual(lo);
+    expect(ticks.at(-1)).toBe(1);
+  });
+  it("uses every 0.1 up to a 0.5 range and every 0.2 from the top above it", () => {
+    expect(axisTicks(0.6, 1).ticks).toEqual([0.6, 0.7, 0.8, 0.9, 1]);
+    expect(axisTicks(0.4, 1).ticks).toEqual([0.4, 0.6, 0.8, 1]);
+    expect(axisTicks(0, 1).ticks).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
   });
 });
 

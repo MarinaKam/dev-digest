@@ -15,12 +15,15 @@ export interface CompareRunsModalProps {
   onClose: () => void;
 }
 
+const BODY_STYLE = { padding: 24, display: "flex", flexDirection: "column", gap: 20 } as const;
+const SECTION_TITLE = { margin: "0 0 8px", fontSize: 16, fontWeight: 700 } as const;
+
 function Warnings({ older, newer }: { older: EvalRunDetail; newer: EvalRunDetail }) {
   const t = useTranslations("eval.compare");
   const warnings = compareWarnings(older, newer);
   if (warnings.length === 0) return null;
   return (
-    <ul role="alert" aria-label={t("warningsLabel")} style={{ margin: "0 0 12px", padding: "8px 8px 8px 24px", border: "1px solid var(--border)", borderRadius: 6 }}>
+    <ul role="alert" aria-label={t("warningsLabel")} style={{ margin: 0, padding: "10px 12px 10px 28px", border: "1px solid var(--border)", borderRadius: 8, fontSize: 13 }}>
       {warnings.map((w) => (
         <li key={w.code}>
           {w.code === "partial"
@@ -36,10 +39,12 @@ function CompareBody({ a, b }: { a: EvalRunDetail; b: EvalRunDetail }) {
   const t = useTranslations("eval.compare");
   const [older, newer] = Date.parse(a.started_at) <= Date.parse(b.started_at) ? [a, b] : [b, a];
   return (
-    <div>
+    <div style={BODY_STYLE}>
       <Warnings older={older} newer={newer} />
-      <h3 style={{ margin: "0 0 4px" }}>{t("metricsTitle")}</h3>
-      <CompareMetrics older={older} newer={newer} />
+      <section>
+        <h3 style={SECTION_TITLE}>{t("metricsTitle")}</h3>
+        <CompareMetrics older={older} newer={newer} />
+      </section>
       <CompareConfig older={older} newer={newer} />
     </div>
   );
@@ -67,13 +72,15 @@ export function CompareRunsModal({ runIds, onClose }: CompareRunsModalProps) {
       {first.data && second.data && !error ? (
         <CompareBody a={first.data} b={second.data} />
       ) : (
-        <LoadState
-          error={error}
-          onRetry={() => {
-            if (first.error) first.refetch();
-            if (second.error) second.refetch();
-          }}
-        />
+        <div style={{ padding: 24 }}>
+          <LoadState
+            error={error}
+            onRetry={() => {
+              if (first.error) first.refetch();
+              if (second.error) second.refetch();
+            }}
+          />
+        </div>
       )}
     </Modal>
   );

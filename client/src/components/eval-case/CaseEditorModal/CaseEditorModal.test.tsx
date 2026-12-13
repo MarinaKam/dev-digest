@@ -144,6 +144,19 @@ describe("CaseEditorModal", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("shows one error at the diff, none at the file, when the pasted text names no file", () => {
+    renderModal({ mode: "create", agentId: EVAL_AGENT_ID });
+    type("Name", "case");
+    type("Pull request diff (unified)", "just some text, not a diff");
+    type("First line", "1");
+    type("Last line", "2");
+    save("Create case");
+    expect(field("Pull request diff (unified)")).toHaveAccessibleDescription(/No file found in this text/);
+    expect(field("File")).not.toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText("This field is required.")).not.toBeInTheDocument();
+    expect(createAsync).not.toHaveBeenCalled();
+  });
+
   it("keeps a key pressed in the dialog away from window shortcuts", () => {
     const onWindowKey = vi.fn();
     window.addEventListener("keydown", onWindowKey);

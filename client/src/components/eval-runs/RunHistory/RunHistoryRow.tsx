@@ -11,9 +11,11 @@ export interface RunHistoryRowProps {
   onOpen: (id: string) => void;
 }
 
-const CELL_STYLE = { padding: "8px 10px", textAlign: "left", verticalAlign: "top" } as const;
+const CELL_STYLE = { padding: "6px 8px", textAlign: "left", verticalAlign: "top" } as const;
+const STARTED_STYLE = { ...CELL_STYLE, width: 120, minWidth: 110 } as const;
+const MODEL_STYLE = { ...CELL_STYLE, whiteSpace: "nowrap" } as const;
 const ERROR_STYLE = { color: "var(--crit)", fontSize: 12, marginTop: 4 } as const;
-const LINK_STYLE = { background: "none", border: 0, padding: 0, color: "var(--accent)", cursor: "pointer" } as const;
+const LINK_STYLE = { background: "none", border: 0, padding: 0, color: "var(--accent)", cursor: "pointer", textAlign: "left", font: "inherit" } as const;
 
 /** One run: all fields of AC-38. A run without metrics shows "—" for every number. */
 export function RunHistoryRow({ run, selected, onToggle, onOpen }: RunHistoryRowProps) {
@@ -36,7 +38,7 @@ export function RunHistoryRow({ run, selected, onToggle, onOpen }: RunHistoryRow
           />
         )}
       </td>
-      <td style={CELL_STYLE}>
+      <td style={STARTED_STYLE}>
         <button type="button" style={LINK_STYLE} aria-label={t("open", { started })} onClick={() => onOpen(run.id)}>
           {started}
         </button>
@@ -48,7 +50,7 @@ export function RunHistoryRow({ run, selected, onToggle, onOpen }: RunHistoryRow
         )}
         {run.status === "failed" && run.error && <div style={ERROR_STYLE}>{run.error}</div>}
       </td>
-      <td style={CELL_STYLE}>{run.model}</td>
+      <td style={MODEL_STYLE}>{run.model}</td>
       <td style={CELL_STYLE}>{version(run.agent_version)}</td>
       <td style={CELL_STYLE}>{version(run.dataset_version)}</td>
       <td style={CELL_STYLE}>{run.trials}</td>

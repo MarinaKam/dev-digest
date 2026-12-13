@@ -8,7 +8,18 @@ export interface TextDiffProps {
   newText: string;
 }
 
-const BOX_STYLE = { whiteSpace: "pre-wrap", fontSize: 12, padding: 8, border: "1px solid var(--border)", borderRadius: 6 } as const;
+const BOX_STYLE = {
+  whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
+  fontSize: 12,
+  lineHeight: 1.55,
+  padding: 12,
+  maxHeight: 260,
+  overflow: "auto",
+  border: "1px solid var(--border)",
+  borderRadius: 8,
+  background: "var(--bg-surface)",
+} as const;
 const ADDED_STYLE = { textDecoration: "underline", background: "var(--bg-elevated)" } as const;
 const REMOVED_STYLE = { textDecoration: "line-through", background: "var(--bg-elevated)" } as const;
 
@@ -19,13 +30,13 @@ export function TextDiff({ title, oldText, newText }: TextDiffProps) {
   const equal = oldText === newText;
   return (
     <section>
-      <h4 style={{ margin: "8px 0 4px" }}>{title}</h4>
+      <h4 style={{ margin: "0 0 6px", fontSize: 14, fontWeight: 700 }}>{title}</h4>
       {equal ? (
-        <p>{t("noChange")}</p>
+        <p style={{ margin: 0, fontSize: 13 }}>{t("noChange")}</p>
       ) : (
         <>
-          <p style={{ fontSize: 12, margin: "0 0 4px" }}>{t("diffHint")}</p>
-          <div style={BOX_STYLE}>
+          <p style={{ fontSize: 12, margin: "0 0 6px", color: "var(--text-muted)" }}>{t("diffHint")}</p>
+          <div className="mono" style={BOX_STYLE}>
             {parts.map((part, index) => {
               const key = `${index}-${part.kind}`;
               if (part.kind === "added") {

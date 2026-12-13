@@ -32,7 +32,7 @@ export function EvalAgentView() {
       <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 20 }}>
         {agent ? (
           <>
-            <h1 style={{ margin: 0 }}>{agent.name}</h1>
+            <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>{agent.name}</h1>
             <AgentBody agent={agent} />
           </>
         ) : (

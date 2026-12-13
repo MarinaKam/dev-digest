@@ -94,15 +94,20 @@ function fileError(file: string, files: string[]): FieldError | undefined {
   return files.length > 0 && !files.includes(file) ? { key: "fileNotInDiff" } : undefined;
 }
 
+/** A non-empty diff that names no file is not a diff: one error at the diff, none at the file. */
+const hasNoFile = (form: CaseForm, files: string[]) => form.diff.trim() !== "" && files.length === 0;
+
 /** Checks done before sending: limits and the required values. */
 export function validateForm(form: CaseForm, file: string, files: string[]): FieldErrors {
   const all: FieldErrors = {
     name: form.name.trim() ? tooLong(form.name, LIMITS.name) : { key: "required" },
-    input_diff: form.diff.trim() ? tooLong(form.diff, LIMITS.input_diff) : { key: "required" },
+    input_diff: form.diff.trim()
+      ? (tooLong(form.diff, LIMITS.input_diff) ?? (hasNoFile(form, files) ? { key: "noFileInDiff" } : undefined))
+      : { key: "required" },
     title: tooLong(form.title, LIMITS.title),
     body: tooLong(form.body, LIMITS.body),
     notes: tooLong(form.notes, LIMITS.notes),
-    file: fileError(file, files),
+    file: hasNoFile(form, files) ? undefined : fileError(file, files),
     lines: lineError(form),
   };
   const errors: FieldErrors = {};

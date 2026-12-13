@@ -7,6 +7,13 @@ export interface CaseBlockProps {
   results: readonly EvalTrialResult[];
 }
 
+const CARD_STYLE = {
+  padding: 16,
+  border: "1px solid var(--border)",
+  borderRadius: 9,
+  background: "var(--bg-surface)",
+} as const;
+
 /** One case of the run: what was expected, then every trial. */
 export function CaseBlock({ snapshot, results }: CaseBlockProps) {
   const t = useTranslations("eval.detail");
@@ -20,10 +27,10 @@ export function CaseBlock({ snapshot, results }: CaseBlockProps) {
         : t("where", { file, start, end });
   const expected = expectation.type === "must_find" ? t("mustFind", { where }) : t("mustNotFlag", { where });
   return (
-    <section style={{ marginBottom: 16 }}>
-      <h4 style={{ margin: 0 }}>{snapshot.name}</h4>
-      <p style={{ margin: "2px 0" }}>{expected}</p>
-      {results.length === 0 && <p>{t("noResults")}</p>}
+    <section style={CARD_STYLE}>
+      <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{snapshot.name}</h4>
+      <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>{expected}</p>
+      {results.length === 0 && <p style={{ fontSize: 13 }}>{t("noResults")}</p>}
       {results.map((result) => (
         <TrialBlock key={result.trial} result={result} />
       ))}
