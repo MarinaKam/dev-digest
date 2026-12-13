@@ -125,6 +125,8 @@ Before writing any test:
 
 ## Test quality bar
 
+- **`// Covers:` header.** Every test file starts with a `// Covers:` comment block
+  listing the behaviours the file tests, one per line, before any import.
 - Each test names the regression it would catch.
 - A new test fails on the old code: show it (revert nothing yourself; reason
   from the diff or run the test against the unfixed behaviour only if the caller
