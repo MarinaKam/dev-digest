@@ -13,7 +13,15 @@ import {
   SmartDiffRole,
   Conformance,
   OnboardingTour,
-  EvalRun,
+  EvalRunSummary,
+  EvalRunSkill,
+  EvalCaseInput,
+  EvalCaseDraft,
+  EVAL_DIFF_MAX,
+  EVAL_NAME_MAX,
+  EVAL_TITLE_MAX,
+  EVAL_BODY_MAX,
+  EVAL_NOTES_MAX,
   MemoryItem,
   RunTrace,
   PromptAssembly,
@@ -205,7 +213,7 @@ describe('AI contracts parse fixtures', () => {
     expect(SmartDiffRole.options).toEqual(['core', 'tests', 'wiring', 'docs', 'boilerplate']);
   });
 
-  it('Conformance / Onboarding / EvalRun / MemoryItem', () => {
+  it('Conformance / Onboarding / EvalRunSummary / MemoryItem', () => {
     expect(() =>
       Conformance.parse({
         spec_id: 's1',
@@ -227,18 +235,49 @@ describe('AI contracts parse fixtures', () => {
     };
     expect(() => OnboardingTour.parse(fourTasks)).toThrow();
     expect(() => OnboardingTour.parse(tour({ degraded_reason: 'bogus' }))).toThrow();
+    const summary = {
+      id: 'r1',
+      agent_id: 'a1',
+      agent_name: 'Security Reviewer',
+      agent_version: 7,
+      provider: 'openrouter',
+      model: 'm',
+      dataset_version: 3,
+      trials: 1,
+      status: 'done',
+      error: null,
+      started_at: '2026-12-12T10:00:00.000Z',
+      duration_ms: 12000,
+      trials_finished: 1,
+      trials_total: 1,
+      recall: 0.82,
+      precision: 0.91,
+      grounding_pass_rate: 0.95,
+      findings_kept: 4,
+      invalid_citations: 0,
+      cases_passed: 17,
+      cases_total: 20,
+      tokens_in: 100,
+      tokens_out: 50,
+      cost_usd: 0.23,
+      cost_complete: true,
+    };
+    expect(() => EvalRunSummary.parse(summary)).not.toThrow();
     expect(() =>
-      EvalRun.parse({
-        recall: 0.82,
-        precision: 0.91,
-        citation_accuracy: 0.95,
-        traces_passed: 17,
-        traces_total: 20,
-        duration_ms: 12000,
-        cost_usd: 0.23,
-        per_trace: [{ name: 't01', pass: true, expected: 'x', actual: 'x' }],
+      EvalRunSummary.parse({
+        ...summary,
+        recall: null,
+        precision: null,
+        grounding_pass_rate: null,
+        cost_usd: null,
+        duration_ms: null,
       }),
     ).not.toThrow();
+    expect(() => EvalRunSummary.parse({ ...summary, recall: 1.2 })).toThrow();
+    expect(() => EvalRunSummary.parse({ ...summary, agent_version: 'v7' })).toThrow();
+    const skill = { name: 's', version: 2, description: 'd', body: 'b' };
+    expect(() => EvalRunSkill.parse(skill)).not.toThrow();
+    expect(() => EvalRunSkill.parse({ ...skill, version: '2' })).toThrow();
     expect(() =>
       MemoryItem.parse({
         content: 'c',
@@ -517,5 +556,42 @@ describe('PrBrief / BriefView parse the spec shapes', () => {
   it('BriefModelOutput has no count or length limits', () => {
     const many = Array.from({ length: 50 }, (_, i) => ({ file: `f${i}.ts`, line: i + 1, reason: 'r'.repeat(2000) }));
     expect(BriefModelOutput.safeParse({ summary: 's'.repeat(10000), risks: [], review_focus: many }).success).toBe(true);
+  });
+});
+
+describe('EvalCaseInput limits (NFR-4)', () => {
+  const input = {
+    name: 'case',
+    input_diff: 'd',
+    input_meta: { title: 't', body: 'b' },
+    expectation: { type: 'must_find', file: 'a.ts', start_line: 1, end_line: 2 },
+    notes: 'n',
+  };
+  const withField = (patch: Record<string, unknown>) => ({ ...input, ...patch });
+  const withMeta = (patch: Record<string, unknown>) =>
+    withField({ input_meta: { ...input.input_meta, ...patch } });
+
+  it.each([
+    ['name', EVAL_NAME_MAX, (v: string) => withField({ name: v })],
+    ['input_diff', EVAL_DIFF_MAX, (v: string) => withField({ input_diff: v })],
+    ['notes', EVAL_NOTES_MAX, (v: string) => withField({ notes: v })],
+    ['title', EVAL_TITLE_MAX, (v: string) => withMeta({ title: v })],
+    ['body', EVAL_BODY_MAX, (v: string) => withMeta({ body: v })],
+  ])('%s: max accepted, max+1 refused', (_f, max, build) => {
+    expect(EvalCaseInput.safeParse(build('x'.repeat(max))).success).toBe(true);
+    expect(EvalCaseInput.safeParse(build('x'.repeat(max + 1))).success).toBe(false);
+  });
+
+  it('refuses an empty or blank name', () => {
+    expect(EvalCaseInput.safeParse(withField({ name: '   ' })).success).toBe(false);
+  });
+
+  it('a draft accepts a diff over the limit', () => {
+    const draft = {
+      agent_id: 'a',
+      agent_name: 'A',
+      case: withField({ input_diff: 'x'.repeat(EVAL_DIFF_MAX + 1) }),
+    };
+    expect(EvalCaseDraft.safeParse(draft).success).toBe(true);
   });
 });

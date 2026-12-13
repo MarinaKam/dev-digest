@@ -1,90 +1,214 @@
 import { z } from 'zod';
-import { Verdict, Finding } from './findings.js';
-import { EvalRun, EvalOwnerKind, Conformance, Provider, CiFailOn } from './knowledge.js';
+import { Verdict, Finding, Severity, FindingCategory } from './findings.js';
+import {
+  EvalOwnerKind,
+  Conformance,
+  Provider,
+  ReviewStrategy,
+  CiFailOn,
+} from './knowledge.js';
 
 /**
  * A4 — Eval / CI / Compose / Conformance API contracts (L06).
  *
  * These EXTEND the barrel; they do not modify existing contract files. The base
- * `EvalRun`, `EvalCase`, `EvalOwnerKind`, `Conformance` live in `knowledge.ts`;
+ * `EvalOwnerKind`, `Conformance` live in `knowledge.ts`;
  * here we add the *API-facing* request/response shapes (records persisted in
  * `eval_runs`, `composed_reviews`, `ci_installations`, `ci_runs`,
  * `conformance_checks`) plus the eval-dashboard aggregate.
  */
 
 // ===========================================================================
-// Eval — case input + persisted run record + dashboard
+// Eval — cases, runs, snapshot, dashboard
 // ===========================================================================
 
-/** Create/update payload for an eval case (id + owner resolved by the route). */
+export const EVAL_DIFF_MAX = 200_000;
+export const EVAL_NAME_MAX = 80;
+export const EVAL_TITLE_MAX = 300;
+export const EVAL_BODY_MAX = 20_000;
+export const EVAL_NOTES_MAX = 2_000;
+export const EVAL_TRIALS_MAX = 5;
+
+export const EvalExpectationType = z.enum(['must_find', 'must_not_flag']);
+export type EvalExpectationType = z.infer<typeof EvalExpectationType>;
+
+export const EvalExpectation = z.object({
+  type: EvalExpectationType,
+  file: z.string().min(1),
+  start_line: z.number().int().positive().nullable(),
+  end_line: z.number().int().positive().nullable(),
+  severity: Severity.nullish(),
+  category: FindingCategory.nullish(),
+  title: z.string().nullish(),
+});
+export type EvalExpectation = z.infer<typeof EvalExpectation>;
+
+export const EvalInputMeta = z.object({
+  title: z.string(),
+  body: z.string(),
+  head_sha: z.string().nullish(),
+});
+export type EvalInputMeta = z.infer<typeof EvalInputMeta>;
+
+/** Request-side meta: title and body are limited (NFR-4). */
+const EvalInputMetaLimited = z.object({
+  title: z.string().max(EVAL_TITLE_MAX),
+  body: z.string().max(EVAL_BODY_MAX),
+  head_sha: z.string().nullish(),
+});
+
+/** Create/update payload for an eval case (owner resolved by the route). */
 export const EvalCaseInput = z.object({
-  owner_kind: EvalOwnerKind,
-  owner_id: z.string(),
-  name: z.string().min(1),
-  input_diff: z.string().default(''),
-  input_files: z.unknown().nullish(),
-  input_meta: z.unknown().nullish(),
-  expected_output: z.unknown(),
-  notes: z.string().nullish(),
+  name: z.string().trim().min(1).max(EVAL_NAME_MAX),
+  input_diff: z.string().max(EVAL_DIFF_MAX),
+  input_meta: EvalInputMetaLimited,
+  expectation: EvalExpectation,
+  source_finding_id: z.string().uuid().nullish(),
+  notes: z.string().max(EVAL_NOTES_MAX).nullish(),
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 
-/** A persisted eval run row (one execution of a case), returned by the API. */
-export const EvalRunRecord = z.object({
-  id: z.string(),
-  case_id: z.string(),
-  case_name: z.string().nullish(),
-  ran_at: z.string(),
-  actual_output: z.unknown(),
-  pass: z.boolean().nullable(),
-  recall: z.number().nullable(),
-  precision: z.number().nullable(),
-  citation_accuracy: z.number().nullable(),
-  duration_ms: z.number().int().nullable(),
-  cost_usd: z.number().nullable(),
+export const EvalCaseDraft = z.object({
+  agent_id: z.string(),
+  agent_name: z.string(),
+  /** A response: the diff is not limited here; the server cuts title and body before. */
+  case: EvalCaseInput.extend({ input_diff: z.string() }),
 });
-export type EvalRunRecord = z.infer<typeof EvalRunRecord>;
+export type EvalCaseDraft = z.infer<typeof EvalCaseDraft>;
 
-/** Result of running a single case: the metrics (EvalRun) + the persisted row id. */
-export const EvalRunResult = z.object({
+export const EvalOutcome = z.enum(['passed', 'failed', 'error']);
+export type EvalOutcome = z.infer<typeof EvalOutcome>;
+
+export const EvalLastOutcome = z.object({
   run_id: z.string(),
-  case_id: z.string(),
-  result: EvalRun,
+  outcome: EvalOutcome,
+  trials: z.number().int(),
+  trials_passed: z.number().int(),
+  /** Kept findings on the expected lines, all trials. */
+  matched: z.number().int(),
+  outdated: z.boolean(),
 });
-export type EvalRunResult = z.infer<typeof EvalRunResult>;
+export type EvalLastOutcome = z.infer<typeof EvalLastOutcome>;
 
-/** One point on the dashboard trend (per run, chronological). */
-export const EvalTrendPoint = z.object({
-  ran_at: z.string(),
-  recall: z.number(),
-  precision: z.number(),
-  citation_accuracy: z.number(),
-  pass_rate: z.number(),
+export const EvalCase = z.object({
+  id: z.string(),
+  owner_kind: EvalOwnerKind,
+  owner_id: z.string(),
+  name: z.string(),
+  input_diff: z.string(),
+  input_meta: EvalInputMeta,
+  expectation: EvalExpectation,
+  source_finding_id: z.string().nullable(),
+  notes: z.string().nullable(),
+  last_outcome: EvalLastOutcome.nullable(),
+});
+export type EvalCase = z.infer<typeof EvalCase>;
+
+export const EvalCaseList = z.object({
+  dataset_version: z.number().int(),
+  cases: z.array(EvalCase),
+});
+export type EvalCaseList = z.infer<typeof EvalCaseList>;
+
+export const EvalRunStatus = z.enum(['running', 'done', 'partial', 'failed']);
+export type EvalRunStatus = z.infer<typeof EvalRunStatus>;
+
+export const StartEvalRunInput = z.object({
+  trials: z.number().int().min(1).max(EVAL_TRIALS_MAX).default(1),
+});
+export type StartEvalRunInput = z.infer<typeof StartEvalRunInput>;
+
+const Ratio = z.number().min(0).max(1).nullable();
+
+export const EvalRunSummary = z.object({
+  id: z.string(),
+  agent_id: z.string(),
+  agent_name: z.string(),
+  agent_version: z.number().int(),
+  provider: Provider,
+  model: z.string(),
+  dataset_version: z.number().int(),
+  trials: z.number().int(),
+  status: EvalRunStatus,
+  error: z.string().nullable(),
+  started_at: z.string(),
+  duration_ms: z.number().int().nullable(),
+  trials_finished: z.number().int(),
+  trials_total: z.number().int(),
+  recall: Ratio,
+  precision: Ratio,
+  grounding_pass_rate: Ratio,
+  findings_kept: z.number().int(),
+  invalid_citations: z.number().int(),
+  cases_passed: z.number().int(),
+  cases_total: z.number().int(),
+  tokens_in: z.number().int(),
+  tokens_out: z.number().int(),
+  cost_usd: z.number().nullable(),
+  cost_complete: z.boolean(),
+});
+export type EvalRunSummary = z.infer<typeof EvalRunSummary>;
+
+export const EvalRunSkill = z.object({
+  name: z.string(),
+  version: z.number().int(),
+  description: z.string(),
+  body: z.string(),
+});
+export type EvalRunSkill = z.infer<typeof EvalRunSkill>;
+
+export const EvalRunConfig = z.object({
+  system_prompt: z.string(),
+  strategy: ReviewStrategy,
+  skills: z.array(EvalRunSkill),
+});
+export type EvalRunConfig = z.infer<typeof EvalRunConfig>;
+
+export const EvalSnapshotCase = z.object({
+  id: z.string(),
+  name: z.string(),
+  input_diff: z.string(),
+  input_meta: EvalInputMeta,
+  expectation: EvalExpectation,
+});
+export type EvalSnapshotCase = z.infer<typeof EvalSnapshotCase>;
+
+export const EvalFindingLabel = z.enum(['match', 'in_zone', 'unlabelled']);
+export type EvalFindingLabel = z.infer<typeof EvalFindingLabel>;
+
+export const EvalTrialResult = z.object({
+  case_id: z.string(),
+  trial: z.number().int(),
+  status: z.enum(['answered', 'error']),
+  error: z.string().nullable(),
+  pass: z.boolean().nullable(),
+  kept: z.array(z.object({ finding: Finding, label: EvalFindingLabel })),
+  dropped: z.array(z.object({ finding: Finding, reason: z.string() })),
+  duration_ms: z.number().int(),
+  tokens_in: z.number().int(),
+  tokens_out: z.number().int(),
   cost_usd: z.number().nullable(),
 });
-export type EvalTrendPoint = z.infer<typeof EvalTrendPoint>;
+export type EvalTrialResult = z.infer<typeof EvalTrialResult>;
 
-/** Aggregate dashboard for an owner (agent/skill) or the whole workspace. */
+export const EvalRunDetail = EvalRunSummary.extend({
+  config: EvalRunConfig,
+  cases: z.array(EvalSnapshotCase),
+  results: z.array(EvalTrialResult),
+});
+export type EvalRunDetail = z.infer<typeof EvalRunDetail>;
+
+export const EvalDashboardAgent = z.object({
+  id: z.string(),
+  name: z.string(),
+  model: z.string(),
+  latest_run: EvalRunSummary.nullable(),
+});
+export type EvalDashboardAgent = z.infer<typeof EvalDashboardAgent>;
+
 export const EvalDashboard = z.object({
-  owner_kind: EvalOwnerKind.nullable(),
-  owner_id: z.string().nullable(),
-  cases_total: z.number().int(),
-  current: z.object({
-    recall: z.number(),
-    precision: z.number(),
-    citation_accuracy: z.number(),
-    traces_passed: z.number().int(),
-    traces_total: z.number().int(),
-    cost_usd: z.number().nullable(),
-  }),
-  delta: z.object({
-    recall: z.number(),
-    precision: z.number(),
-    citation_accuracy: z.number(),
-  }),
-  trend: z.array(EvalTrendPoint),
-  recent_runs: z.array(EvalRunRecord),
-  alert: z.string().nullable(),
+  agents: z.array(EvalDashboardAgent),
+  recent_runs: z.array(EvalRunSummary),
 });
 export type EvalDashboard = z.infer<typeof EvalDashboard>;
 
