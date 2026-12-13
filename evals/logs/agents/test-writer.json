@@ -1,8 +1,9 @@
 {
-  "schema": 1,
+  "schema": 2,
   "tier": "agents",
   "artifact": "test-writer",
   "fingerprint": "ee78c104306ecaca37d22749c8c3660128eb311a31f6c9bdfe57adcb53e23aa4",
+  "dataset": "1fbe9171a76de0a4a25372728efb13f5f273d78dc8837b625fc310a66906cc2f",
   "model": "claude-haiku-4-5",
   "judge_model": "claude-haiku-4-5",
   "last_run": "2026-12-13",

@@ -24,6 +24,30 @@ describe("runClaude sandbox options", () => {
   });
 });
 
+describe("DENIED_READS (expected answers)", () => {
+  it("denies evals/ and the Skill Creator material by an absolute path, and leaves SKILL.md readable", async () => {
+    const { DENIED_READS } = await import("../config.js");
+    const { REPO_ROOT } = await import("../artifacts/paths.js");
+    // `//` + an absolute path starts at the file system root, whatever the session's folder is.
+    expect(DENIED_READS).toEqual(
+      expect.arrayContaining([
+        `Read(/${REPO_ROOT}/evals/**)`,
+        `Read(/${REPO_ROOT}/.claude/skills/*/evals/**)`,
+        `Read(/${REPO_ROOT}/.claude/skills/*-workspace/**)`,
+      ]),
+    );
+    expect(DENIED_READS.every((rule) => rule.startsWith("Read(") && !rule.includes("///"))).toBe(true);
+    expect(DENIED_READS.some((rule) => /skills\/\*\/(\*\*|SKILL|references)/.test(rule))).toBe(false);
+  });
+
+  it("is passed to a session as disallowedTools", async () => {
+    const { runClaude } = await import("./run-claude.js");
+    const { REPO_ROOT } = await import("../artifacts/paths.js");
+    await runClaude("hi", { allowedTools: ["Read"] });
+    expect(captured.options?.disallowedTools).toEqual(expect.arrayContaining([`Read(/${REPO_ROOT}/evals/**)`]));
+  });
+});
+
 describe("scrubSecrets", () => {
   it("drops credentials but keeps the SDK's own auth and ordinary vars", async () => {
     const { scrubSecrets } = await import("./env.js");

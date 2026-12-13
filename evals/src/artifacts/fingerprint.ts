@@ -38,6 +38,18 @@ function addPart(hash: ReturnType<typeof createHash>, label: string, body: Buffe
   hash.update("\0");
 }
 
+/** The folder with the case files of an artifact (workflow: every workflow eval file). */
+function caseDirOf(tier: Tier, artifact: string, repoRoot: string): string {
+  if (tier === "skills") return join(repoRoot, "evals", "skills", artifact);
+  if (tier === "agents") return join(repoRoot, "evals", "agents", artifact);
+  return join(repoRoot, "evals", "workflow");
+}
+
+/** The `case:` parts, shared by the fingerprint and the dataset hash so both see the same files. */
+function addCaseParts(hash: ReturnType<typeof createHash>, caseDir: string): void {
+  for (const rel of listFiles(caseDir)) addPart(hash, `case:${rel}`, readFileSync(join(caseDir, rel)));
+}
+
 /**
  * skills: skillContent() + evals/skills/<name>/**; agents: .claude/agents/<name>.md +
  * evals/agents/<name>/**; workflow: root AGENTS.md + evals/workflow/**. `artifact` is ignored for
@@ -45,17 +57,24 @@ function addPart(hash: ReturnType<typeof createHash>, label: string, body: Buffe
  */
 export function artifactFingerprint(tier: Tier, artifact: string, repoRoot = REPO_ROOT): string {
   const hash = createHash("sha256");
-  let caseDir: string;
   if (tier === "skills") {
     addPart(hash, "skill", Buffer.from(skillContent(artifact, join(repoRoot, ".claude", "skills"))));
-    caseDir = join(repoRoot, "evals", "skills", artifact);
   } else if (tier === "agents") {
     addPart(hash, "agent", readFileSync(join(repoRoot, ".claude", "agents", `${artifact}.md`)));
-    caseDir = join(repoRoot, "evals", "agents", artifact);
   } else {
     addPart(hash, "workflow", readFileSync(join(repoRoot, "AGENTS.md")));
-    caseDir = join(repoRoot, "evals", "workflow");
   }
-  for (const rel of listFiles(caseDir)) addPart(hash, `case:${rel}`, readFileSync(join(caseDir, rel)));
+  addCaseParts(hash, caseDirOf(tier, artifact, repoRoot));
+  return hash.digest("hex");
+}
+
+/**
+ * The version of the case set: a sha256 over only the `case:` parts of the fingerprint (same files,
+ * order and junk rules). Two logs with the same dataset, model and judge model are one series of
+ * numbers; the artifact text may differ, that is what a version-to-version comparison measures.
+ */
+export function datasetHash(tier: Tier, artifact: string, repoRoot = REPO_ROOT): string {
+  const hash = createHash("sha256");
+  addCaseParts(hash, caseDirOf(tier, artifact, repoRoot));
   return hash.digest("hex");
 }

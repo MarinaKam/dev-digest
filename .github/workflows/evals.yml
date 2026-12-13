@@ -1,14 +1,19 @@
-# Model-backed evals of the changed skills, agents and the workflow tier. These runs call a real
-# model through OpenRouter and COST MONEY, so they start only on purpose:
-#   - by hand: Actions -> evals -> Run workflow, from the branch you want to check; or
-#   - on a pull request from this repository, when the label `run-evals` is added. To run again,
-#     remove the label and add it again. Any other label, and a push, start nothing.
-# A pull request from a fork never runs (it gets no secret). Pull requests are also checked for
-# free by evals-unit.yml, through the committed eval log.
+# Model-backed evals of the changed skills and agents (and, by hand only, the workflow tier). These
+# runs call a real model through OpenRouter and COST MONEY. Rule for a pull request from this
+# repository (opened, new push, reopened) that changes a skill, an agent or evals/:
+#   - an artifact whose committed log is fresh (current fingerprint, every defined case; decided by
+#     `pnpm eval:log --stale`, evals/src/logs/check.ts) is skipped: run it locally, commit the log;
+#   - an artifact WITHOUT a fresh log runs here, and is paid again on every push until a fresh log
+#     is committed. A newer push cancels the older run of the same pull request.
+# The workflow tier (six sessions, AGENTS.md changes often) never runs on a pull request.
+# By hand: Actions -> evals -> Run workflow, from the branch you want to check. A manual run ignores
+# the logs and runs every changed skill and agent plus the workflow tier.
+# A pull request from a fork never runs (it gets no secret). A change of only evals/logs/** or only
+# the Markdown docs of evals/ does not start this workflow at all. evals-unit.yml prints the log
+# numbers for free (informational).
 #
-# Only the skills and agents changed against the merge base with the base branch (origin/main for
-# a manual run) run (evals/scripts/ci-detect.mjs); the workflow tier runs when an agent or the
-# engine changed. Needs the repository secret OPENROUTER_API_KEY.
+# Changed skills and agents are taken against the merge base with the base branch (origin/main for
+# a manual run) by evals/scripts/ci-detect.mjs. Needs the repository secret OPENROUTER_API_KEY.
 #
 # Never pull_request_target: the job reads the pull request's own files and holds the key.
 name: evals
@@ -16,17 +21,24 @@ name: evals
 on:
   workflow_dispatch:
   pull_request:
-    types: [labeled]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.claude/skills/**'
+      - '.claude/agents/**'
+      - 'evals/**'
+      - '!evals/logs/**'
+      - '!evals/*.md'
+      - '!evals/docs/**'
+      - '.github/workflows/evals.yml'
 
 permissions:
   contents: read
 
-# One run per pull request (or per branch for a manual run), queued, never cancelled. An event that
-# will not run anything (another label, a fork) gets a group of its own, so it cannot cancel or
-# replace a pending paid run, and a paid run never waits behind it.
+# One group per pull request: a new push cancels the older run of the same pull request, so money is
+# not spent on outdated text. A manual run has a group of its own (per ref) and is never cancelled.
 concurrency:
-  group: evals-${{ (github.event_name == 'workflow_dispatch' || (github.event.label.name == 'run-evals' && github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.pull_request.number || github.ref) || github.run_id }}
-  cancel-in-progress: false
+  group: evals-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('manual-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   EVAL_BACKEND: openrouter
@@ -38,14 +50,12 @@ jobs:
     # is skipped, because their `if:` has no always() and so implies success().
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.action == 'labeled' &&
-      github.event.label.name == 'run-evals' &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      skills: ${{ steps.detect.outputs.skills }}
-      agents: ${{ steps.detect.outputs.agents }}
+      skills: ${{ steps.filter.outputs.skills }}
+      agents: ${{ steps.filter.outputs.agents }}
       run_workflow: ${{ steps.detect.outputs.run_workflow }}
       skipped_skills: ${{ steps.detect.outputs.skipped_skills }}
       skipped_agents: ${{ steps.detect.outputs.skipped_agents }}
@@ -55,9 +65,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
+          cache-dependency-path: evals/pnpm-lock.yaml
 
       - name: Detect what to run
         id: detect
@@ -97,6 +113,56 @@ jobs:
             fi
           done
           echo "done"
+
+      # Free, no model: the freshness check needs the engine's dependencies (vitest list).
+      - name: Install the evals dependencies (pull request only)
+        if: github.event_name == 'pull_request'
+        working-directory: evals
+        run: pnpm install --frozen-lockfile
+
+      # Pull request: drop every artifact whose committed log is fresh. The decision is made by
+      # `pnpm eval:log --stale` (the same code as `eval:log --check`), not by a second implementation
+      # here. Any error (the command, the JSON, a name) fails the job: it must never look like
+      # "nothing to run". Manual run: the logs are ignored, every changed artifact runs.
+      - name: Skip artifacts with a fresh log
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DETECT_SKILLS: ${{ steps.detect.outputs.skills }}
+          DETECT_AGENTS: ${{ steps.detect.outputs.agents }}
+        run: |
+          set -euo pipefail
+          STALE_FILE="$(mktemp)"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            (cd evals && pnpm --silent eval:log --stale) > "$STALE_FILE"
+          else
+            echo '{"skills":[],"agents":[],"fresh":[]}' > "$STALE_FILE"
+          fi
+          STALE_FILE="$STALE_FILE" node -e '
+            const fs = require("node:fs");
+            const valid = (n) => typeof n === "string" && /^[a-z0-9-]+$/.test(n);
+            const parseNames = (text, what) => {
+              const v = JSON.parse(text);
+              if (!Array.isArray(v) || !v.every(valid)) throw new Error("invalid " + what);
+              return v;
+            };
+            const stale = JSON.parse(fs.readFileSync(process.env.STALE_FILE, "utf8"));
+            if (!stale || !Array.isArray(stale.fresh)) throw new Error("invalid eval:log --stale output");
+            const out = { skills: [], agents: [] };
+            for (const [key, tier, env] of [["skills", "skill", "DETECT_SKILLS"], ["agents", "agent", "DETECT_AGENTS"]]) {
+              for (const n of parseNames(process.env[env], env)) {
+                const f = stale.fresh.find((x) => x.tier === key && x.artifact === n);
+                if (f) {
+                  if (!Number.isInteger(f.cases) || !Number.isInteger(f.cases_passed)) throw new Error("invalid fresh entry");
+                  console.log("SKIP " + tier + " " + n + ": fresh log, " + f.cases_passed + "/" + f.cases + " cases passed");
+                } else {
+                  console.log("RUN " + tier + " " + n + (process.env.EVENT_NAME === "pull_request" ? ": no fresh log" : ": manual run"));
+                  out[key].push(n);
+                }
+              }
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "skills=" + JSON.stringify(out.skills) + "\nagents=" + JSON.stringify(out.agents) + "\n");
+          '
 
   skills:
     name: skill evals
@@ -223,7 +289,7 @@ jobs:
   workflow:
     name: workflow evals (does not fail the run)
     needs: changes
-    if: needs.changes.outputs.run_workflow == 'true'
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.run_workflow == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     continue-on-error: true

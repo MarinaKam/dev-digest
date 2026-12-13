@@ -1,8 +1,9 @@
 {
-  "schema": 1,
+  "schema": 2,
   "tier": "skills",
   "artifact": "unit-testing",
   "fingerprint": "dd924bcc3a19cb95ddbf94c7fb9cfbd2893b78ec61ce0d865fdb6ed4eb80ba12",
+  "dataset": "ef9e9c31037ee8f2abada20edbc237ffd402aaab5c3bf618eef3bb0ac11fa54e",
   "model": "claude-haiku-4-5",
   "judge_model": "claude-haiku-4-5",
   "last_run": "2026-12-13",

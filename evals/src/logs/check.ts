@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { artifactFingerprint, type Tier } from "../artifacts/fingerprint.js";
+import { artifactFingerprint, datasetHash, type Tier } from "../artifacts/fingerprint.js";
 import { EVALS_DIR } from "../artifacts/paths.js";
 import {
   buildLog,
@@ -17,6 +17,7 @@ import {
   logPath,
   missingCases,
   parseLog,
+  seriesDifferences,
   serializeLog,
   type EvalLog,
 } from "./log.js";
@@ -105,7 +106,11 @@ export function writeLogs(opts: {
   const result: WriteResult = { written: [], skipped: [], failed: false };
   for (const a of discoverArtifacts(repoRoot)) {
     const name = keyOf(a);
-    const log = buildLog(records, { ...a, fingerprint: artifactFingerprint(a.tier, a.artifact, repoRoot) });
+    const log = buildLog(records, {
+      ...a,
+      fingerprint: artifactFingerprint(a.tier, a.artifact, repoRoot),
+      dataset: datasetHash(a.tier, a.artifact, repoRoot),
+    });
     if (!log) {
       result.skipped.push(`${name}: no record of a run of the current version. Run, in evals/: ${runCommand(repoRoot, a)[0]}`);
       continue;
@@ -162,7 +167,7 @@ function changedSince(repoRoot: string, mergeBase: string, a: Artifact): boolean
   return changed.length > 0 || untracked.length > 0;
 }
 
-function logAtBase(repoRoot: string, mergeBase: string, a: Artifact): EvalLog | undefined | "unreadable" {
+function logAtBase(repoRoot: string, mergeBase: string, a: Artifact): EvalLog | undefined | "unreadable" | "old-schema" {
   let text: string;
   try {
     text = git(repoRoot, ["show", `${mergeBase}:${logPath(a.tier, a.artifact)}`]);
@@ -170,7 +175,8 @@ function logAtBase(repoRoot: string, mergeBase: string, a: Artifact): EvalLog | 
     return undefined; // no log at the base
   }
   const parsed = parseLog(text);
-  return parsed.ok ? parsed.log : "unreadable";
+  if (parsed.ok) return parsed.log;
+  return parsed.oldSchema ? "old-schema" : "unreadable";
 }
 
 export interface Finding {
@@ -185,6 +191,75 @@ export interface CheckResult {
   exitCode: 0 | 1;
 }
 
+export type Freshness =
+  | { state: "fresh"; log: EvalLog }
+  /** A log is missing, of an older version, or lacks a case; `log` is set when one was read. */
+  | { state: "stale"; message: string; log?: EvalLog }
+  /** The artifact cannot be read or its log is malformed: never fresh, and an error for --check. */
+  | { state: "error"; message: string; log?: undefined };
+
+/**
+ * The one freshness decision, shared by `--check` and `--stale`: is a log of the CURRENT version
+ * committed, with an entry for every defined case? An empty or unknown case list is never fresh,
+ * so the answer cannot pass on an empty list.
+ */
+export function judgeFreshness(repoRoot: string, a: Artifact, definedCases: string[] | undefined): Freshness {
+  const rel = logPath(a.tier, a.artifact);
+  let current: string;
+  try {
+    current = artifactFingerprint(a.tier, a.artifact, repoRoot);
+  } catch (e) {
+    return { state: "error", message: `cannot read the artifact the eval measures: ${(e as Error).message.replaceAll(repoRoot, "<repo>")}` };
+  }
+  const file = join(repoRoot, rel);
+  if (!existsSync(file)) return { state: "stale", message: `no log at ${rel}` };
+  const parsed = parseLog(readFileSync(file, "utf8"));
+  if (!parsed.ok && parsed.oldSchema) {
+    return { state: "stale", message: `${rel} has an older log schema (${parsed.error}); run the evals again and \`pnpm eval:log\`` };
+  }
+  if (!parsed.ok) return { state: "error", message: `${rel} is malformed: ${parsed.error}` };
+  const log = parsed.log;
+  if (log.tier !== a.tier || log.artifact !== a.artifact) {
+    return { state: "error", message: `${rel} is malformed: it says ${log.tier}/${log.artifact}` };
+  }
+  if (log.fingerprint !== current) return { state: "stale", message: "the log is of an older version (fingerprint differs)", log };
+  if (!definedCases || definedCases.length === 0) {
+    return { state: "stale", message: "no defined cases were found for the artifact, so the log cannot be checked", log };
+  }
+  const missing = missingCases(log, definedCases);
+  if (missing.length) return { state: "stale", message: `the log has no entry for: ${missing.join("; ")}`, log };
+  return { state: "fresh", log };
+}
+
+/** Skills and agents WITHOUT a fresh log (a malformed log or an unreadable artifact counts as not fresh). */
+export interface StaleResult {
+  skills: string[];
+  agents: string[];
+  /** Artifacts that were left out because their log is fresh, with the numbers for a log line. */
+  fresh: { tier: "skills" | "agents"; artifact: string; cases: number; cases_passed: number }[];
+}
+
+export function staleArtifacts(opts: { repoRoot: string; listCases: ListCases }): StaleResult {
+  const defined = opts.listCases();
+  const out: StaleResult = { skills: [], agents: [], fresh: [] };
+  for (const a of discoverArtifacts(opts.repoRoot)) {
+    if (a.tier === "workflow") continue;
+    const verdict = judgeFreshness(opts.repoRoot, a, defined.get(keyOf(a)));
+    if (verdict.state !== "fresh") {
+      out[a.tier].push(a.artifact);
+      continue;
+    }
+    const cases = Object.values(verdict.log.cases);
+    out.fresh.push({
+      tier: a.tier,
+      artifact: a.artifact,
+      cases: cases.length,
+      cases_passed: cases.filter((c) => c.passed === c.runs).length,
+    });
+  }
+  return out;
+}
+
 export function checkLogs(opts: { repoRoot: string; base?: string; listCases: ListCases }): CheckResult {
   const { repoRoot, base } = opts;
   const findings: Finding[] = [];
@@ -196,36 +271,13 @@ export function checkLogs(opts: { repoRoot: string; base?: string; listCases: Li
     const name = keyOf(a);
     const add = (level: Finding["level"], message: string) => findings.push({ level, artifact: name, message });
 
-    let current: string;
-    try {
-      current = artifactFingerprint(a.tier, a.artifact, repoRoot);
-    } catch (e) {
-      add("error", `cannot read the artifact the eval measures: ${(e as Error).message.replaceAll(repoRoot, "<repo>")}`);
+    const verdict = judgeFreshness(repoRoot, a, defined.get(name));
+    if (verdict.state === "error") {
+      add("error", verdict.message);
       continue;
     }
-
-    const file = join(repoRoot, logPath(a.tier, a.artifact));
-    let log: EvalLog | undefined;
-    let problem: string | undefined;
-    if (!existsSync(file)) {
-      problem = `no log at ${logPath(a.tier, a.artifact)}`;
-    } else {
-      const parsed = parseLog(readFileSync(file, "utf8"));
-      if (!parsed.ok) {
-        add("error", `${logPath(a.tier, a.artifact)} is malformed: ${parsed.error}`);
-        continue;
-      }
-      log = parsed.log;
-      if (log.tier !== a.tier || log.artifact !== a.artifact) {
-        add("error", `${logPath(a.tier, a.artifact)} is malformed: it says ${log.tier}/${log.artifact}`);
-        continue;
-      }
-      if (log.fingerprint !== current) problem = "the log is of an older version (fingerprint differs)";
-      else {
-        const missing = missingCases(log, defined.get(name) ?? []);
-        if (missing.length) problem = `the log has no entry for: ${missing.join("; ")}`;
-      }
-    }
+    const log = verdict.log;
+    const problem = verdict.state === "stale" ? verdict.message : undefined;
 
     if (problem) {
       const changed = mergeBase !== undefined && a.tier !== "workflow" ? changedSince(repoRoot, mergeBase, a) : undefined;
@@ -239,13 +291,21 @@ export function checkLogs(opts: { repoRoot: string; base?: string; listCases: Li
 
     if (log) {
       let old: EvalLog | undefined;
+      let oldSchema = false;
       if (mergeBase) {
         const atBase = logAtBase(repoRoot, mergeBase, a);
         if (atBase === "unreadable") add("warning", "the log at the base is unreadable, no old numbers");
+        else if (atBase === "old-schema") oldSchema = true;
         else old = atBase;
       }
       const rows = compareLogs(old, log);
-      tables.push({ name, log, hadOld: old !== undefined, rows });
+      const diff = old ? seriesDifferences(old, log) : [];
+      const notOneSeries = oldSchema
+        ? "the old log has an older schema and no dataset, so the numbers are not comparable; no drops are marked"
+        : diff.length
+          ? `the ${diff.join(" and ")} differ${diff.length === 1 ? "s" : ""} between the old and the new log, so the numbers are not one series; no drops are marked`
+          : undefined;
+      tables.push({ name, log, hadOld: old !== undefined, rows, notOneSeries });
       for (const r of rows.filter((r) => r.drop)) {
         add("warning", `drop in ${r.kind} '${r.label}' (one Haiku run is noisy, this is not a failure)`);
       }

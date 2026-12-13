@@ -210,11 +210,14 @@ workflow cases:
 
 ### Wiring it into GitHub Actions (per-PR)
 
-In this repository the model-backed run is `.github/workflows/evals.yml`. It starts by hand
-(Actions -> evals -> Run workflow) or when the label `run-evals` is added to a pull request from this
-repository (to run again, remove the label and add it again); a push or another label starts nothing.
-It calls a real model and costs money, and it runs only the skills and agents changed against the
-base branch. The example below is a generic starting point for another repository.
+In this repository the model-backed run is `.github/workflows/evals.yml`. On a pull request from
+this repository (opened, every push, reopened) that changes a skill, an agent or `evals/`, it runs the
+evals of a changed skill or agent **only when no fresh log of it is committed** (`pnpm eval:log
+--stale`, the same freshness rule as `--check`). Run the evals locally and commit the log, and CI is
+free; forget it, and CI runs them itself and **costs money on every push** until a fresh log is
+committed (a newer push cancels the older run). The workflow tier never runs on a pull request, only
+by hand (Actions -> evals -> Run workflow), and a manual run ignores the logs. A fork never runs, and
+a change of only `evals/logs/**` or the Markdown docs of `evals/` starts nothing. The example below is a generic starting point for another repository.
 
 The engine is CI-ready: bring the proxy up as a step, wait for it, run the tier, tear it down. Put
 the OpenRouter key in the repo's **Actions secrets** as `OPENROUTER_API_KEY` (Settings → Secrets and
@@ -450,7 +453,8 @@ pnpm eval:skills         # just skills/
 pnpm eval:agents         # just agents/
 pnpm eval:workflow       # just workflow/
 pnpm eval:log            # write the committed log of the last fresh run (no model)
-pnpm eval:log --check [--base origin/main]   # what CI runs: is the log fresh? (no model, no network)
+pnpm eval:log --check [--base origin/main]   # is the log fresh? (no model, no network); exit 1 locally, informational in CI
+pnpm eval:log --stale    # JSON of skills/agents without a fresh log (what evals.yml runs; no model)
 pnpm vitest run skills/onion-architecture       # one artifact
 pnpm vitest run src --reporter=default          # all unit tests (no model)
 ```
@@ -600,19 +604,24 @@ tokens > 125% of baseline), `missing_data` (a config has zero records for a test
 
 ## The committed log of a fresh run
 
-Evals cost model sessions, so they run on your machine and CI never starts one. CI only checks,
-for free, that a log of a fresh run is committed, and prints the old numbers next to the new ones.
+Run the evals locally and commit the log: then CI starts no model for that artifact. Without a
+fresh log, `evals.yml` runs the changed evals on the pull request (paid). `evals-unit.yml` also
+prints, for free, the old numbers next to the new ones and warnings; that step is informational and
+never fails the job. The log is also useful to compare versions and to show the numbers of a local run.
 
 1. Run the artifact's eval (the whole file, every case):
    `pnpm exec vitest run skills/<name>/<name>.eval.ts`.
 2. `pnpm eval:log` reads `results/records.jsonl` and writes `evals/logs/<tier>/<artifact>.json`:
-   the fingerprint, the model and judge model, the date of the last run, and per case the runs,
+   the fingerprint, the `dataset` (a sha256 over only the case files), the model and judge model,
+   the date of the last run, and per case the runs,
    passes, indicative misses and passes per practice. It takes only `config: candidate` records of
    the **current** fingerprint and the latest model pair, and writes nothing for an artifact
    without such a record (it says so). It refuses a run in which a defined case has no record. The
    log holds no model output, judge evidence, path or user name. Commit the file.
-3. CI runs `pnpm eval:log --check --base origin/<base>` on a pull request, and `--check` on a
-   push to main (no model, no network; it lists the defined cases with `vitest list`).
+3. CI runs `pnpm eval:log --check --base origin/<base>` on a pull request (informational, the
+   step does not fail the job), `--stale` in `evals.yml` (prints the JSON of artifacts without a
+   fresh log; an empty or unknown case list is never fresh), and `--check` on a push to main (no model, no network; it lists the
+   defined cases with `vitest list`).
 
 The **fingerprint** is a sha256 over the exact text the model gets (skill: `skillContent()`;
 agent: the whole `.claude/agents/<name>.md`; workflow: root `AGENTS.md`) plus the case files
@@ -624,8 +633,11 @@ run makes that run stale.
 
 - A skill or agent whose artifact or case files differ from the **merge base** with `--base` must
   have a log with the current fingerprint and every defined case; otherwise exit 1, with the
-  commands to run. Unchanged since the base, or no `--base`: only a warning.
-- The workflow tier is always a warning (every `AGENTS.md` edit would make it stale).
+  commands to run (locally the exit code is 1; CI ignores it). Unchanged since the base, or no `--base`: only a warning.
+- The workflow tier is always a warning (every `AGENTS.md` edit would make it stale). A log of an
+  older schema is stale, a warning for the workflow, never an error.
+- If the `dataset`, the model or the judge model differs between the old and the new log (or the old
+  log has an older schema, so no `dataset`), the table says "not one series" and marks no drop.
 - Old (the log at the merge base) versus new pass rates per case and per practice are printed, and
   appended as Markdown to `$GITHUB_STEP_SUMMARY`. A drop is a warning, never a failure (one Haiku
   run is noisy); failed cases of a fresh log are shown, and do not fail the check either.
@@ -646,7 +658,7 @@ a forgotten run, not against cheating.
 | New skill/agent — is it **worth its tokens**? | `pnpm eval:benchmark skills/<skill> -n 5` |
 | Adding evals for one of **your** skills/agents | `pnpm eval:scaffold <name>` (or `--agent <name>`) |
 | Model / Claude Code version | `pnpm eval` (whole suite) |
-| An artifact or its cases changed, before a pull request | run its eval file, `pnpm eval:log`, commit `evals/logs/...` |
+| An artifact or its cases changed | run its eval file, `pnpm eval:log`, commit `evals/logs/...`; without a fresh log the pull request runs them (paid, every push) |
 | Stats math changed | `pnpm vitest run src/records/stats.test.ts` |
 
 ## Safety
@@ -655,6 +667,12 @@ Sessions run with `permissionMode: "dontAsk"` — anything outside `allowedTools
 `disallowedTools: DISALLOWED_TOOLS` (`src/config.ts`) as a hard floor. `workflowTask` keeps a
 **read-only allow-list** (`Read, Grep, Glob, Task, Agent, Skill`). Never switch back to
 `bypassPermissions`: it approves every tool call and turns `allowedTools` into a suggestion.
+
+`DENIED_READS` also keeps the expected answers away from a model under test: `evals/**` of this
+repository and a skill's Skill Creator material (`.claude/skills/*/evals/**`,
+`.claude/skills/*-workspace/**`), as `//` + absolute path rules. `SKILL.md` and `references/` stay
+readable. Claude Code applies a Read rule to Grep and Glob on a best-effort basis only; that is
+not tested without a model session.
 
 ## Deferred (recorded so it isn't rediscovered)
 

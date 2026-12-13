@@ -8,8 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { artifactFingerprint } from "../artifacts/fingerprint.js";
-import { CheckError, checkLogs, discoverArtifacts, renderCheck, writeLogs, type ListCases } from "./check.js";
+import { artifactFingerprint, datasetHash } from "../artifacts/fingerprint.js";
+import { CheckError, checkLogs, discoverArtifacts, renderCheck, staleArtifacts, writeLogs, type ListCases } from "./check.js";
 import { buildLog, serializeLog } from "./log.js";
 
 let root: string;
@@ -40,7 +40,12 @@ const rec = (tier: string, artifact: string, label: string, outcome = true) => (
 });
 
 const expectLog = (records: unknown[]) => {
-  const log = buildLog(records, { tier: "skills", artifact: "s1", fingerprint: artifactFingerprint("skills", "s1", root) });
+  const log = buildLog(records, {
+    tier: "skills",
+    artifact: "s1",
+    fingerprint: artifactFingerprint("skills", "s1", root),
+    dataset: datasetHash("skills", "s1", root),
+  });
   if (!log) throw new Error("expected a log");
   return log;
 };
@@ -209,5 +214,133 @@ describe("writeLogs", () => {
   it("takes the workflow artifact name from the record", () => {
     const wf = { ...rec("workflow", "w", "case W"), fingerprint: artifactFingerprint("workflow", "w", root) };
     expect(writeLogs({ repoRoot: root, records: [wf], listCases }).written).toEqual(["evals/logs/workflow/w.json"]);
+  });
+});
+
+describe("staleArtifacts (what --stale prints)", () => {
+  const stale = (cases: ListCases = listCases) => staleArtifacts({ repoRoot: root, listCases: cases });
+  const putAgentLog = () => {
+    const records = [rec("agents", "a1", "case A")];
+    const log = buildLog(records, {
+      tier: "agents",
+      artifact: "a1",
+      fingerprint: artifactFingerprint("agents", "a1", root),
+      dataset: datasetHash("agents", "a1", root),
+    });
+    if (!log) throw new Error("expected a log");
+    put("evals/logs/agents/a1.json", serializeLog(log));
+  };
+
+  it("leaves out an artifact with a fresh log, and never lists the workflow", () => {
+    putSkillLog(5);
+    expect(stale()).toMatchObject({ skills: [], agents: ["a1"] });
+    expect(stale().fresh).toEqual([{ tier: "skills", artifact: "s1", cases: 2, cases_passed: 2 }]);
+    putAgentLog();
+    expect(stale()).toMatchObject({ skills: [], agents: [] });
+  });
+
+  it("lists an artifact whose log is of an older version", () => {
+    putSkillLog(5);
+    put(".claude/skills/s1/SKILL.md", "skill v2");
+    expect(stale().skills).toEqual(["s1"]);
+  });
+
+  it("lists an artifact with no log", () => {
+    expect(stale()).toMatchObject({ skills: ["s1"], agents: ["a1"] });
+  });
+
+  it("lists an artifact with a malformed log", () => {
+    put("evals/logs/skills/s1.json", "{ not json");
+    expect(stale().skills).toEqual(["s1"]);
+  });
+
+  it("lists an artifact whose log lacks a defined case", () => {
+    putSkillLog(5, ["case A"]);
+    expect(stale().skills).toEqual(["s1"]);
+  });
+
+  it("lists an artifact whose case list is empty or unknown, even with a current log", () => {
+    putSkillLog(5);
+    expect(stale(() => new Map([["skills/s1", []]])).skills).toEqual(["s1"]);
+    expect(stale(() => new Map()).skills).toEqual(["s1"]);
+  });
+
+  it("makes --check report an empty case list as a problem, not a pass", () => {
+    putSkillLog(5);
+    const r = checkLogs({ repoRoot: root, listCases: () => new Map() });
+    expect(r.findings.find((f) => f.artifact === "skills/s1")?.message).toContain("no defined cases");
+  });
+});
+
+describe("dataset and comparability", () => {
+  const baseSkillLog = (over: Record<string, unknown> = {}) => {
+    const log = { ...expectLog([rec("skills", "s1", "case A"), rec("skills", "s1", "case B")]), ...over };
+    put("evals/logs/skills/s1.json", serializeLog(log as ReturnType<typeof expectLog>));
+  };
+  const commitLog = (over: Record<string, unknown> = {}) => {
+    baseSkillLog(over);
+    git("add", ".");
+    git("commit", "-q", "-m", "log");
+  };
+
+  it("writes a dataset hash that follows the case files only", () => {
+    const first = datasetHash("skills", "s1", root);
+    put(".claude/skills/s1/SKILL.md", "skill v2");
+    expect(datasetHash("skills", "s1", root)).toBe(first);
+    put("evals/skills/s1/s1.cases.ts", "more cases");
+    expect(datasetHash("skills", "s1", root)).not.toBe(first);
+    expect(expectLog([rec("skills", "s1", "case A")]).dataset).toBe(datasetHash("skills", "s1", root));
+  });
+
+  it("marks a drop when dataset and models are the same", () => {
+    commitLog();
+    put(".claude/skills/s1/SKILL.md", "skill v2");
+    putSkillLog(3);
+    const r = check("main");
+    expect(r.tables[0].notOneSeries).toBeUndefined();
+    expect(r.tables[0].rows.some((x) => x.drop)).toBe(true);
+  });
+
+  it("says not one series, and marks no drop, when the dataset differs", () => {
+    commitLog({ dataset: "0".repeat(64) });
+    put(".claude/skills/s1/SKILL.md", "skill v2");
+    putSkillLog(0);
+    const r = check("main");
+    expect(r.tables[0].notOneSeries).toContain("dataset differs");
+    expect(r.tables[0].rows.some((x) => x.drop)).toBe(false);
+    const { text, markdown } = renderCheck(r);
+    expect(text).toContain("NOT ONE SERIES: the dataset differs");
+    expect(markdown).toContain("**Not one series:** the dataset differs");
+  });
+
+  it("names the model and the judge model when they differ", () => {
+    commitLog({ model: "other", judge_model: "other-judge" });
+    put(".claude/skills/s1/SKILL.md", "skill v2");
+    putSkillLog(5);
+    const r = check("main");
+    expect(r.tables[0].notOneSeries).toContain("model and judge model differ");
+  });
+
+  it("treats an old-schema log at the base as not comparable, without a crash", () => {
+    const { dataset: _dropped, ...rest } = expectLog([rec("skills", "s1", "case A"), rec("skills", "s1", "case B")]);
+    put("evals/logs/skills/s1.json", `${JSON.stringify({ ...rest, schema: 1 })}\n`);
+    git("add", ".");
+    git("commit", "-q", "-m", "old log");
+    put(".claude/skills/s1/SKILL.md", "skill v2");
+    putSkillLog(5);
+    const r = check("main");
+    expect(r.exitCode).toBe(0);
+    expect(r.tables[0].hadOld).toBe(false);
+    expect(r.tables[0].notOneSeries).toContain("not comparable");
+  });
+
+  it("treats an old-schema log in the working tree as stale: a warning for the workflow, never an error there", () => {
+    put("evals/logs/workflow/w.json", `${JSON.stringify({ schema: 1, tier: "workflow", artifact: "w" })}\n`);
+    const r = check("main");
+    const f = r.findings.find((x) => x.artifact === "workflow/w");
+    expect(f?.level).toBe("warning");
+    expect(f?.message).toContain("older log schema");
+    expect(r.exitCode).toBe(0);
+    expect(staleArtifacts({ repoRoot: root, listCases }).skills).toEqual(["s1"]);
   });
 });

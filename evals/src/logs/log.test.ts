@@ -3,9 +3,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { buildLog, compareLogs, missingCases, parseLog, parseRecordLines, serializeLog } from "./log.js";
+import { buildLog, compareLogs, seriesDifferences, missingCases, parseLog, parseRecordLines, serializeLog } from "./log.js";
 
-const target = { tier: "skills" as const, artifact: "s1", fingerprint: "f".repeat(64) };
+const target = { tier: "skills" as const, artifact: "s1", fingerprint: "f".repeat(64), dataset: "a".repeat(64) };
 
 const rec = (over: Record<string, unknown> = {}) => ({
   run_id: "20261212T100000",
@@ -91,7 +91,7 @@ describe("buildLog", () => {
   it("serializes with a trailing newline and a fixed key order", () => {
     const text = serializeLog(built([rec()], target));
     expect(text.endsWith("}\n")).toBe(true);
-    expect(Object.keys(JSON.parse(text))).toEqual(["schema", "tier", "artifact", "fingerprint", "model", "judge_model", "last_run", "cases"]);
+    expect(Object.keys(JSON.parse(text))).toEqual(["schema", "tier", "artifact", "fingerprint", "dataset", "model", "judge_model", "last_run", "cases"]);
   });
 });
 
@@ -110,8 +110,8 @@ describe("parseLog", () => {
 
   it.each([
     ["not JSON", "{nope"],
-    ["a wrong schema", JSON.stringify({ schema: 2 })],
-    ["an extra key", good.replace('"schema": 1,', '"schema": 1, "output": "x",')],
+    ["a wrong schema", JSON.stringify({ schema: 3 })],
+    ["an extra key", good.replace('"schema": 2,', '"schema": 2, "output": "x",')],
     ["a negative count", good.replace('"runs": 1', '"runs": -1')],
   ])("reports %s as an error", (_name, text) => {
     const parsed = parseLog(text);
@@ -144,6 +144,20 @@ describe("compareLogs", () => {
     const rows = compareLogs(mk(5, 5), mk(3, 4));
     expect(rows.map((r) => [r.kind, r.drop])).toEqual([["case", true], ["practice", true]]);
     expect(compareLogs(mk(3, 3), mk(5, 5)).some((r) => r.drop)).toBe(false);
+  });
+
+  it("marks no drop and names the difference when the series differ", () => {
+    const old = { ...mk(5, 5), dataset: "b".repeat(64) };
+    expect(seriesDifferences(old, mk(3, 4))).toEqual(["dataset"]);
+    expect(compareLogs(old, mk(3, 4)).some((r) => r.drop)).toBe(false);
+    expect(seriesDifferences({ ...mk(5, 5), model: "x", judge_model: "y" }, mk(5, 5))).toEqual(["model", "judge model"]);
+  });
+
+  it("an old-schema log is reported as such by parseLog", () => {
+    const r = parseLog(JSON.stringify({ schema: 1 }));
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.oldSchema).toBe(true);
+    expect(parseLog(JSON.stringify({ schema: 2 }))).toMatchObject({ ok: false });
   });
 
   it("without an old log there is nothing to drop from", () => {

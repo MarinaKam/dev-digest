@@ -20,6 +20,8 @@ export interface ArtifactTable {
   log: EvalLog;
   hadOld: boolean;
   rows: Row[];
+  /** Why old and new are not one series, when they are not (shown instead of drops). */
+  notOneSeries?: string;
 }
 
 const header = (t: ArtifactTable): string =>
@@ -27,6 +29,7 @@ const header = (t: ArtifactTable): string =>
 
 export function renderText(t: ArtifactTable): string {
   const lines = [header(t)];
+  if (t.notOneSeries) lines.push(`  NOT ONE SERIES: ${t.notOneSeries}`);
   for (const r of t.rows) {
     const flag = r.drop ? "  DROP" : "";
     const indent = r.kind === "case" ? "  " : "      ";
@@ -46,6 +49,7 @@ export function renderMarkdown(t: ArtifactTable): string {
     "",
     `${t.log.model} / judge ${t.log.judge_model}, last run ${t.log.last_run}${t.hadOld ? "" : " (no old log)"}`,
     "",
+    ...(t.notOneSeries ? [`**Not one series:** ${t.notOneSeries}`, ""] : []),
     "| | Old | New | |",
     "|---|---|---|---|",
   ];

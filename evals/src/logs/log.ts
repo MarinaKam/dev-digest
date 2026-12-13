@@ -10,7 +10,7 @@
 import { z } from "zod";
 import type { Tier } from "../artifacts/fingerprint.js";
 
-export const LOG_SCHEMA = 1;
+export const LOG_SCHEMA = 2;
 
 const Count = z.number().int().nonnegative();
 const LogSchema = z
@@ -19,6 +19,8 @@ const LogSchema = z
     tier: z.enum(["skills", "agents", "workflow"]),
     artifact: z.string().min(1),
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+    /** sha256 over the case files only: numbers of different datasets are not one series. */
+    dataset: z.string().regex(/^[0-9a-f]{64}$/),
     model: z.string(),
     judge_model: z.string(),
     last_run: z.string().regex(/^(\d{4}-\d{2}-\d{2}|unknown)$/),
@@ -89,7 +91,7 @@ export function parseRecordLines(text: string): unknown[] {
  */
 export function buildLog(
   rawRecords: unknown[],
-  target: { tier: Tier; artifact: string; fingerprint: string },
+  target: { tier: Tier; artifact: string; fingerprint: string; dataset: string },
 ): EvalLog | undefined {
   const current = rawRecords
     .map(asLogRecord)
@@ -139,6 +141,7 @@ export function buildLog(
     tier: target.tier,
     artifact: target.artifact,
     fingerprint: target.fingerprint,
+    dataset: target.dataset,
     model: latest.model,
     judge_model: latest.judge_model,
     last_run: day ? `${day[1]}-${day[2]}-${day[3]}` : "unknown",
@@ -149,7 +152,8 @@ export function buildLog(
 /** Fixed key order (the builder's), two-space indent, trailing newline: a small diff. */
 export const serializeLog = (log: EvalLog): string => `${JSON.stringify(log, null, 2)}\n`;
 
-export type ParsedLog = { ok: true; log: EvalLog } | { ok: false; error: string };
+/** `oldSchema`: a valid older log (no `dataset`); it is stale, not corrupt. */
+export type ParsedLog = { ok: true; log: EvalLog } | { ok: false; error: string; oldSchema?: boolean };
 
 export function parseLog(text: string): ParsedLog {
   let json: unknown;
@@ -157,6 +161,10 @@ export function parseLog(text: string): ParsedLog {
     json = JSON.parse(text);
   } catch (e) {
     return { ok: false, error: `not valid JSON (${(e as Error).message})` };
+  }
+  const version = (json as { schema?: unknown } | null)?.schema;
+  if (typeof version === "number" && Number.isInteger(version) && version < LOG_SCHEMA) {
+    return { ok: false, oldSchema: true, error: `log schema ${version} is older than ${LOG_SCHEMA}` };
   }
   const parsed = LogSchema.safeParse(json);
   if (parsed.success) return { ok: true, log: parsed.data };
@@ -189,12 +197,26 @@ export interface Row {
 }
 
 const rateOf = (c: Counts) => (c.total ? c.passed / c.total : 0);
-const isDrop = (o?: Counts, n?: Counts) =>
+const dropOf = (o?: Counts, n?: Counts) =>
   o !== undefined && n !== undefined && o.total > 0 && n.total > 0 && rateOf(n) < rateOf(o);
 
-/** One row per case and per practice (practices under their case), sorted by name. */
+/** What differs between two logs that makes their numbers not one series (empty: comparable). */
+export function seriesDifferences(old: EvalLog, next: EvalLog): string[] {
+  const out: string[] = [];
+  if (old.dataset !== next.dataset) out.push("dataset");
+  if (old.model !== next.model) out.push("model");
+  if (old.judge_model !== next.judge_model) out.push("judge model");
+  return out;
+}
+
+/**
+ * One row per case and per practice (practices under their case), sorted by name. No drop is marked
+ * when the logs are not one series (see seriesDifferences).
+ */
 export function compareLogs(old: EvalLog | undefined, next: EvalLog): Row[] {
   const rows: Row[] = [];
+  const comparable = old !== undefined && seriesDifferences(old, next).length === 0;
+  const isDrop = (o?: Counts, n?: Counts) => comparable && dropOf(o, n);
   const labels = [...new Set([...Object.keys(next.cases), ...Object.keys(old?.cases ?? {})])].sort(byCodeUnit);
   for (const label of labels) {
     const n = next.cases[label];

@@ -4,6 +4,7 @@
  *
  *   pnpm eval:log                              # write evals/logs/<tier>/<artifact>.json from results/records.jsonl
  *   pnpm eval:log --check [--base <ref>]       # no model, no network; prints old vs new numbers
+ *   pnpm eval:log --stale                      # JSON {"skills":[],"agents":[]} without a fresh log (CI)
  *
  * With --base, an artifact (skill or agent) that changed since the merge base with <ref> must have
  * a log of its current version, else exit 1. Without --base, freshness is only a warning.
@@ -12,25 +13,34 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT, RESULTS_DIR } from "./artifacts/paths.js";
-import { CheckError, checkLogs, listDefinedCases, renderCheck, writeLogs } from "./logs/check.js";
+import { CheckError, checkLogs, listDefinedCases, renderCheck, staleArtifacts, writeLogs } from "./logs/check.js";
 import { parseRecordLines } from "./logs/log.js";
 
-const USAGE = "usage: pnpm eval:log [--check [--base <ref>]]";
+const USAGE = "usage: pnpm eval:log [--check [--base <ref>] | --stale]";
 
-function parseArgs(argv: string[]): { check: boolean; base?: string } {
+function parseArgs(argv: string[]): { check: boolean; stale: boolean; base?: string } {
   let check = false;
+  let stale = false;
   let base: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--check") check = true;
+    else if (argv[i] === "--stale") stale = true;
     else if (argv[i] === "--base" && argv[i + 1] !== undefined) base = argv[++i];
     else throw new CheckError(`unknown argument '${argv[i]}'. ${USAGE}`);
   }
   if (base !== undefined && !check) throw new CheckError(`--base needs --check. ${USAGE}`);
-  return { check, base };
+  if (stale && (check || base !== undefined)) throw new CheckError(`--stale stands alone. ${USAGE}`);
+  return { check, stale, base };
 }
 
 function main(): number {
-  const { check, base } = parseArgs(process.argv.slice(2));
+  const { check, stale, base } = parseArgs(process.argv.slice(2));
+
+  if (stale) {
+    // stdout is exactly one JSON line; any error throws and fails the caller.
+    console.log(JSON.stringify(staleArtifacts({ repoRoot: REPO_ROOT, listCases: listDefinedCases })));
+    return 0;
+  }
 
   if (check) {
     const result = checkLogs({ repoRoot: REPO_ROOT, base, listCases: listDefinedCases });
