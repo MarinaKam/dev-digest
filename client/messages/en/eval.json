@@ -172,5 +172,33 @@
     "loading": "Loading runs…",
     "error": "Could not load the runs.",
     "retry": "Try again"
+  },
+  "dashboard": {
+    "breadcrumb": "Eval Dashboard",
+    "title": "Eval Dashboard",
+    "agentFallback": "Agent",
+    "loading": "Loading…",
+    "error": "Could not load the eval dashboard.",
+    "runsError": "Could not load the runs.",
+    "retry": "Try again",
+    "agentsTitle": "Agents",
+    "noRuns": "No runs yet",
+    "openAgent": "Open the eval page of {agent}",
+    "agent": "Agent",
+    "recentTitle": "Latest runs of all agents",
+    "recentEmpty": "No runs yet.",
+    "notFoundTitle": "Agent not found",
+    "notFoundBody": "This agent does not exist or has no eval page.",
+    "noMetrics": "No finished run yet, so there are no metrics.",
+    "trend": {
+      "label": "Trend of finished runs",
+      "title": "Trend",
+      "empty": "No finished run to plot yet.",
+      "recall": "Recall",
+      "precision": "Precision",
+      "grounding": "Grounding pass rate",
+      "warning": "The plotted runs use different case sets (dataset versions), so the lines are broken and the runs are not comparable.",
+      "point": "Run started {started}"
+    }
   }
 }
