@@ -111,7 +111,25 @@ export class EvalRunExecutor {
       await this.deps.store.finishRun(runId, finish);
     } catch (finishErr) {
       this.deps.logger?.error({ run_id: runId, err: reasonOf(finishErr) }, 'eval: run could not be finished');
+      return;
     }
+    // The snapshot was unreadable: the agent is unknown (empty id), every count is zero.
+    const record: EvalRunRecord = {
+      ...finish,
+      id: runId,
+      agentId: '',
+      agentName: '',
+      agentVersion: 0,
+      provider: 'openai',
+      model: '',
+      datasetVersion: 0,
+      trials: 0,
+      startedAt: new Date(Date.now() - durationMs),
+      trialsFinished: 0,
+      trialsTotal: 0,
+      casesTotal: 0,
+    };
+    this.deps.logger?.info(endOfRunLog(record, { answered: 0, failed: 0 }), 'eval: run finished');
   }
 
   private async runTrials(snapshot: EvalRunSnapshot, state: RunState): Promise<void> {

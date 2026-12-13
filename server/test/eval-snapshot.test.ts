@@ -294,7 +294,8 @@ describe('EvalRunExecutor (AC-22 to AC-24, AC-28 to AC-30, AC-37, AC-50)', () =>
     const store = new MemoryStore(snapshotOf([caseOf('a')]));
     store.failSnapshotWith = new Error('db down sk-abcdefghijklmnopqrstuvwx1234');
     const provider = new ScriptedProvider();
-    await build(store, provider).executor.execute('run-1');
+    const { log, executor } = build(store, provider);
+    await executor.execute('run-1');
     expect(provider.requests).toHaveLength(0);
     expect(store.finished).toHaveLength(1);
     expect(store.finished[0]).toMatchObject({
@@ -303,6 +304,26 @@ describe('EvalRunExecutor (AC-22 to AC-24, AC-28 to AC-30, AC-37, AC-50)', () =>
       costUsd: null,
       costComplete: true,
       recall: null,
+    });
+    // NFR-5: one end-of-run record with what is known, and no error text.
+    expect(log.info).toHaveBeenCalledTimes(1);
+    const [record, message] = log.info.mock.calls[0] ?? [];
+    expect(message).toBe('eval: run finished');
+    expect(record).toEqual({
+      run_id: 'run-1',
+      agent_id: '',
+      status: 'failed',
+      calls_answered: 0,
+      calls_failed: 0,
+      trials_finished: 0,
+      trials_total: 0,
+      cases_passed: 0,
+      cases_total: 0,
+      duration_ms: expect.any(Number),
+      tokens_in: 0,
+      tokens_out: 0,
+      cost_usd: null,
+      cost_complete: true,
     });
   });
 });

@@ -15,6 +15,7 @@ import type {
   EvalRunRecord,
   EvalRunSnapshot,
   EvalRunStore,
+  ReapedRun,
 } from './types.js';
 
 /**
@@ -695,9 +696,10 @@ export class EvalRepository implements EvalRunStore {
   /**
    * AC-31: every run still `running` becomes `failed` with `reason`. Stored
    * results stay; tokens and the known cost are summed from them, the cost is
-   * marked incomplete, and no metric is written. Returns how many were reaped.
+   * marked incomplete, and no metric is written. Returns each reaped run with
+   * its answered and failed trial counts (one grouped count, NFR-5).
    */
-  async reapRunningRuns(reason: string): Promise<number> {
+  async reapRunningRuns(reason: string): Promise<ReapedRun[]> {
     const runId = sql.raw('"eval_runs"."id"');
     const reaped = await this.db
       .update(t.evalRuns)
@@ -717,7 +719,29 @@ export class EvalRepository implements EvalRunStore {
         costComplete: false,
       })
       .where(eq(t.evalRuns.status, 'running'))
-      .returning({ id: t.evalRuns.id });
-    return reaped.length;
+      .returning(runColumns);
+    if (reaped.length === 0) return [];
+    // A reaped run is `failed`, so `saveResult` no longer adds rows: the counts are final.
+    const counts = await this.db
+      .select({
+        runId: t.evalRunResults.runId,
+        answered: sql<number>`(count(*) filter (where ${t.evalRunResults.status} = 'answered'))::int`,
+        total: sql<number>`count(*)::int`,
+      })
+      .from(t.evalRunResults)
+      .where(
+        inArray(
+          t.evalRunResults.runId,
+          reaped.map((r) => r.id),
+        ),
+      )
+      .groupBy(t.evalRunResults.runId);
+    const byRun = new Map(counts.map((c) => [c.runId, c]));
+    return reaped.map((row) => {
+      const c = byRun.get(row.id);
+      const total = c?.total ?? 0;
+      const answered = c?.answered ?? 0;
+      return { run: this.toRunRecord(row, total), answered, failed: total - answered };
+    });
   }
 }

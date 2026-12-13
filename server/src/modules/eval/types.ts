@@ -58,6 +58,13 @@ export interface EvalRunRecord extends EvalRunTotals {
   casesTotal: number;
 }
 
+/** A run ended by the boot clean-up, with the trial counts its end-of-run log needs (NFR-5). */
+export interface ReapedRun {
+  run: EvalRunRecord;
+  answered: number;
+  failed: number;
+}
+
 /** The frozen inputs of a run (D-P1), read once when the run starts. */
 export interface EvalRunSnapshot {
   runId: string;

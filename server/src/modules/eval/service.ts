@@ -17,6 +17,7 @@ import { EVAL_FEED_LIMIT, EVAL_HISTORY_LIMIT, EVAL_RESTART_REASON } from './cons
 import {
   coveredLines,
   draftCase,
+  endOfRunLog,
   lastOutcome,
   mapCase,
   mapRunDetail,
@@ -236,7 +237,11 @@ export class EvalService {
 
   /** AC-31: on boot, every run still `running` becomes `failed`. */
   async reapStaleRuns(): Promise<number> {
-    return this.repo.reapRunningRuns(EVAL_RESTART_REASON);
+    const reaped = await this.repo.reapRunningRuns(EVAL_RESTART_REASON);
+    for (const { run, answered, failed } of reaped) {
+      this.logger?.info(endOfRunLog(run, { answered, failed }), 'eval: run finished');
+    }
+    return reaped.length;
   }
 
   // ------------------------------------------------------------ internals

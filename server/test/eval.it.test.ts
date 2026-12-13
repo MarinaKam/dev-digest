@@ -22,7 +22,8 @@ import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/platform/config.js';
 import { seed } from '../src/db/seed.js';
 import { loadEvalCases } from '../src/db/load-eval-cases.js';
-import { MockEmbedder, MockGitClient, MockLLMProvider } from '../src/adapters/mocks.js';
+import { MockEmbedder, MockGitClient, MockGitHubClient, MockLLMProvider } from '../src/adapters/mocks.js';
+import { EvalService } from '../src/modules/eval/service.js';
 import * as t from '../src/db/schema.js';
 import { EvalRepository, type StartRunInput } from '../src/modules/eval/repository.js';
 import type { EvalRunFinish } from '../src/modules/eval/types.js';
@@ -420,7 +421,12 @@ d('eval repository', () => {
       await repo.saveResult(id, trial(c.id, 3, { cost_usd: null, status: 'error', pass: null, error: 'boom' }));
 
       const reaped = await repo.reapRunningRuns('interrupted by a server restart');
-      expect(reaped).toBeGreaterThanOrEqual(1);
+      const mine = reaped.find((r) => r.run.id === id);
+      expect(mine).toMatchObject({
+        answered: 2,
+        failed: 1,
+        run: { id, agentId: agent, status: 'failed', trialsFinished: 3, trialsTotal: 3, casesPassed: 0, tokensIn: 30, tokensOut: 12, costUsd: 0.25, costComplete: false },
+      });
 
       const detail = await repo.getRun(ws, id);
       expect(detail?.run).toMatchObject({
@@ -440,7 +446,7 @@ d('eval repository', () => {
       expect(detail?.run.durationMs).not.toBeNull();
       expect(detail?.results).toHaveLength(3);
       expect(await repo.saveResult(id, trial(c.id, 4))).toBe(false);
-      expect(await repo.reapRunningRuns('again')).toBe(0);
+      expect(await repo.reapRunningRuns('again')).toEqual([]);
     });
 
     it('clamps the duration of a run left running for 60 days', async () => {
@@ -798,6 +804,21 @@ d('eval routes (Testcontainers pg)', () => {
       expect(list.cases.map((c) => c.input_diff)).toEqual([A_DIFF]);
     });
 
+    it('refuses a hunk whose declared range has no body with 422 on input_diff, storing nothing (AC-10)', async () => {
+      const agent = await newAgent();
+      const kept = await addCase(agent, 'kept');
+      const hollow = 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -0,0 +1,9999999999 @@';
+      const post = await call('POST', `/agents/${agent}/eval-cases`, payloadOf('hollow', { input_diff: hollow }));
+      expect([post.statusCode, code(post)]).toEqual([422, 'eval_case_invalid']);
+      expect((post.json() as { error: { details: { field: string } } }).error.details.field).toBe('input_diff');
+      const put = await call('PUT', `/eval/cases/${kept.id}`, payloadOf('kept', { input_diff: hollow }));
+      expect([put.statusCode, code(put)]).toEqual([422, 'eval_case_invalid']);
+      expect((put.json() as { error: { details: { field: string } } }).error.details.field).toBe('input_diff');
+      const list = await listOf(agent);
+      expect(list.dataset_version).toBe(1);
+      expect(list.cases.map((c) => [c.name, c.input_diff])).toEqual([['kept', A_DIFF]]);
+    });
+
     it('accepts a diff of 200,000 characters and answers 422 (not 413) for a slightly larger one (NFR-4)', async () => {
       const agent = await newAgent();
       const sized = (size: number) => {
@@ -1026,6 +1047,96 @@ d('eval routes (Testcontainers pg)', () => {
     });
   });
 
+  // ---- last outcome (AC-13, AC-14)
+
+  describe('last outcome of a case', () => {
+    it('reads passed and failed after a run, outdated only after a content edit, and null for a new case (AC-13, AC-14)', async () => {
+      const agent = await newAgent();
+      const mustFind = await addCase(agent, 'finds-b');
+      const mustNot = await addCase(agent, 'no-flag', { expectation: { type: 'must_not_flag', file: 'src/a.ts', start_line: null, end_line: null } });
+      const run = body<EvalRunSummary>(await startRun(agent));
+      expect((await settle(run.id)).status).toBe('done');
+
+      const outcomes = async () => new Map((await listOf(agent)).cases.map((c) => [c.name, c.last_outcome]));
+      expect(await outcomes()).toEqual(
+        new Map([
+          ['finds-b', { run_id: run.id, outcome: 'failed', trials: 1, trials_passed: 0, matched: 0, outdated: false }],
+          ['no-flag', { run_id: run.id, outcome: 'passed', trials: 1, trials_passed: 1, matched: 0, outdated: false }],
+        ]),
+      );
+
+      // A label-only edit (name, notes) keeps the outcome current.
+      const label = await call('PUT', `/eval/cases/${mustNot.id}`, payloadOf('no-flag-renamed', { expectation: { type: 'must_not_flag', file: 'src/a.ts', start_line: null, end_line: null }, notes: 'a note' }));
+      expect(label.statusCode).toBe(200);
+      expect(body<EvalCase>(label).last_outcome).toMatchObject({ run_id: run.id, outdated: false });
+      expect((await outcomes()).get('no-flag-renamed')).toMatchObject({ outcome: 'passed', outdated: false });
+
+      // A content edit marks that case, and only that case, outdated.
+      const content = await call('PUT', `/eval/cases/${mustFind.id}`, payloadOf('finds-b', { input_meta: { title: 'Changed title', body: 'Adds b.' } }));
+      expect(content.statusCode).toBe(200);
+      const after = await outcomes();
+      expect(after.get('finds-b')).toMatchObject({ run_id: run.id, outcome: 'failed', outdated: true });
+      expect(after.get('no-flag-renamed')).toMatchObject({ outdated: false });
+
+      // A case added after the run has no outcome.
+      await addCase(agent, 'added-later');
+      expect((await outcomes()).get('added-later')).toBeNull();
+    });
+  });
+
+  // ---- reads call no one (NFR-8)
+
+  describe('screen reads call neither the model, GitHub nor git (NFR-8)', () => {
+    /** Wraps an object so that every method call is counted. */
+    const counted = <T extends object>(target: T, calls: string[]): T =>
+      new Proxy(target, {
+        get(obj, prop, receiver) {
+          const value = Reflect.get(obj, prop, receiver);
+          if (typeof value !== 'function') return value;
+          return (...args: unknown[]) => {
+            calls.push(String(prop));
+            return (value as (...a: unknown[]) => unknown).apply(obj, args);
+          };
+        },
+      });
+
+    it('serves the case list, runs, run detail and dashboard with no provider, GitHub or git call', async () => {
+      const agent = await newAgent();
+      await addCase(agent, 'read-only');
+      const run = body<EvalRunSummary>(await startRun(agent));
+      await settle(run.id);
+
+      const seen: string[] = [];
+      const spyLlm = new MockLLMProvider('openai', { structured: REVIEW });
+      const spied = await buildApp({
+        config: configOf(),
+        db: pg.handle.db,
+        overrides: {
+          embedder: new MockEmbedder(),
+          git: counted(new SwitchGit({ diff: PR_DIFF }), seen),
+          github: counted(new MockGitHubClient(), seen),
+          llm: { openai: spyLlm, openrouter: spyLlm, anthropic: spyLlm },
+        },
+      });
+      try {
+        const urls = [
+          `/agents/${agent}/eval-cases`,
+          `/agents/${agent}/eval-runs`,
+          `/eval/runs/${run.id}`,
+          '/eval/dashboard',
+        ];
+        for (const url of urls) {
+          const res = await spied.inject({ method: 'GET', url });
+          expect([url, res.statusCode]).toEqual([url, 200]);
+        }
+        expect(spyLlm.calls).toEqual([]);
+        expect(seen).toEqual([]);
+      } finally {
+        await spied.close();
+      }
+    });
+  });
+
   // ---- boot clean-up (AC-31)
 
   describe('boot clean-up', () => {
@@ -1083,6 +1194,53 @@ d('eval routes (Testcontainers pg)', () => {
       } finally {
         await restarted.close();
       }
+    });
+  });
+
+  describe('boot clean-up log (NFR-5)', () => {
+    it('writes one end-of-run record per reaped run, from the stored results, with no text', async () => {
+      const agent = await newAgent();
+      const a = await addCase(agent, 'logged-a');
+      const b = await addCase(agent, 'logged-b');
+      const started = await repo.startRun({
+        workspaceId: ws, agentId: agent, agentName: 'Agent', agentVersion: 1, provider: 'openai', model: 'gpt-4.1',
+        trials: 1, config: { system_prompt: 'p', strategy: 'single-pass', skills: [] },
+      });
+      if (started.kind !== 'ok') throw new Error(`run not started: ${started.kind}`);
+      const result = (caseId: string, over: Partial<EvalTrialResult>): EvalTrialResult => ({
+        case_id: caseId, trial: 1, status: 'answered', error: null, pass: true, kept: [], dropped: [],
+        duration_ms: 5, tokens_in: 10, tokens_out: 4, cost_usd: 0.25, ...over,
+      });
+      await repo.saveResult(started.run.id, result(a.id, {}));
+      await repo.saveResult(started.run.id, result(b.id, { status: 'error', pass: null, error: 'secret prompt text', cost_usd: null }));
+
+      const info: unknown[][] = [];
+      const log = { info: (...args: unknown[]) => void info.push(args), warn: () => {}, error: () => {}, debug: () => {} };
+      const reaped = await new EvalService(app.container, log).reapStaleRuns();
+      expect(reaped).toBeGreaterThanOrEqual(1);
+      const mine = info.filter(([rec]) => (rec as { run_id: string }).run_id === started.run.id);
+      expect(mine).toEqual([
+        [
+          {
+            run_id: started.run.id,
+            agent_id: agent,
+            status: 'failed',
+            calls_answered: 1,
+            calls_failed: 1,
+            trials_finished: 2,
+            trials_total: 2,
+            cases_passed: 0,
+            cases_total: 2,
+            duration_ms: expect.any(Number),
+            tokens_in: 20,
+            tokens_out: 8,
+            cost_usd: 0.25,
+            cost_complete: false,
+          },
+          'eval: run finished',
+        ],
+      ]);
+      expect(JSON.stringify(info)).not.toContain('secret prompt text');
     });
   });
 
