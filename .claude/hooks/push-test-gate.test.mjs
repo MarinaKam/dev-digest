@@ -140,19 +140,80 @@ test('commands that are not a push run no tests', async (t) => {
   assert.ok(!existsSync(join(dir, 'server', 'seen.json')), 'the runner was never started');
 });
 
-test('a chained push is tested', async (t) => {
-  const dir = makeRepo(t, { body: FAIL });
-  for (const command of ['echo hi && git push origin feat/x', 'git push origin feat/x; echo done']) {
-    assert.match((await decide(payload(dir, command))).deny, /failed test/, command);
-  }
+const ALONE = /alone from the root of the checkout/;
+
+test('a chained push or any other wrapper is denied without a run', async (t) => {
+  const dir = makeRepo(t);
+  const commands = [
+    'echo hi && git push origin feat/x',
+    'git push origin feat/x; echo done',
+    'git commit -m "fix" && git push origin feat/x',
+    'git commit -am wip && git push',
+    'pushd ../other && git push',
+    '(cd ../other; git push)',
+    'git push origin feat/x | cat',
+    'FOO=1 git push',
+    'git push $(echo origin)',
+    'git push "origin"',
+    'git push\ngit status',
+    'git -C ../other push',
+    'cd ../other && git push',
+    'git --git-dir=/x/.git push',
+    'git --work-tree=/x push',
+    'GIT_DIR=/x git push',
+  ];
+  for (const command of commands) assert.match((await decide(payload(dir, command))).deny ?? '', ALONE, command);
+  assert.ok(!existsSync(join(dir, 'server', 'seen.json')), 'the runner was never started');
 });
 
-test('a push that moves to another checkout is denied without a run', async (t) => {
+test('only a push of the current branch is allowed', async (t) => {
   const dir = makeRepo(t);
-  for (const command of ['git -C ../other push', 'cd ../other && git push', 'git --git-dir=/x/.git push', 'git --work-tree=/x push', 'GIT_DIR=/x git push']) {
-    assert.match((await decide(payload(dir, command))).deny, /alone from the root of the checkout/, command);
-  }
-  assert.ok(!existsSync(join(dir, 'server', 'seen.json')));
+  const allowed = [
+    'git push',
+    'git push origin',
+    'git push origin HEAD',
+    'git push origin feat/x',
+    'git push -u origin feat/x',
+    'git push --set-upstream origin HEAD',
+    'git push origin feat/x:feat/x',
+    'git push origin HEAD:feat/x',
+    'git push -q origin feat/x',
+  ];
+  for (const command of allowed) assert.deepEqual(await decide(payload(dir, command)), { allow: true }, command);
+  rmSync(join(dir, 'server', 'seen.json'));
+  const denied = [
+    'git push --all',
+    'git push --mirror',
+    'git push --mir',
+    'git push --tags',
+    'git push --delete origin feat/x',
+    'git push -d origin feat/x',
+    'git push --force',
+    'git push -f origin feat/x',
+    'git push --force-with-lease origin feat/x',
+    'git push --no-verify origin feat/x',
+    'git push origin feat/x --tags',
+    'git push origin main',
+    'git push origin +feat/x:feat/x',
+    'git push origin +feat/x',
+    'git push origin :feat/x',
+    'git push origin feat/x:main',
+    'git push origin main:feat/x',
+    'git push origin HEAD:main',
+    'git push origin feat/x:refs/heads/feat/x',
+    'git push origin feat/x extra',
+    'git push https://example.com/r.git',
+    'git push -- origin feat/x',
+  ];
+  for (const command of denied) assert.match((await decide(payload(dir, command))).deny ?? '', ALONE, command);
+  assert.ok(!existsSync(join(dir, 'server', 'seen.json')), 'the runner was never started');
+});
+
+test('a rename from .ts to .md is not a docs-only change', async (t) => {
+  const dir = makeRepo(t, { body: FAIL, docsOnly: true });
+  run(dir, 'mv', 'server/src/a.ts', 'server/src/a.md');
+  commitAll(dir, 'rename');
+  assert.match((await decide(payload(dir, 'git push'))).deny, /failed test/);
 });
 
 test('a branch with only .md changes passes without tests', async (t) => {
@@ -197,10 +258,11 @@ test('a hostile branch name changes neither the arguments nor the reason', async
   const dir = makeRepo(t, { body: FAIL });
   const plain = await decide(payload(dir, 'git push origin feat/x'));
   const argsPlain = seen(dir).args.slice(0, 4);
+  rmSync(join(dir, 'server', 'seen.json'));
   const hostile = await decide(payload(dir, "git push origin '$(touch pwned) --reporter=evil `id`'"));
-  assert.deepEqual(seen(dir).args.slice(0, 4), argsPlain);
-  assert.equal(seen(dir).args.length, 5);
-  assert.equal(hostile.deny, plain.deny);
+  assert.ok(!existsSync(join(dir, 'server', 'seen.json')), 'the hostile line starts no run');
+  assert.match(hostile.deny, ALONE);
+  assert.equal(argsPlain.length, 4);
   assert.ok(!existsSync(join(dir, 'server', 'pwned')) && !existsSync(join(dir, 'pwned')));
 });
 

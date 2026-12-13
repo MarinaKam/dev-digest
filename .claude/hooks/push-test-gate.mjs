@@ -25,9 +25,37 @@ const RUNNER = ['node_modules', '.bin', 'vitest'];
 const FILE_NAME = /^test\/[\w./-]+\.test\.ts$/;
 const INSTALL = 'cd server && pnpm install --frozen-lockfile';
 
-/** The command with quoted text blanked, so a message that names a command is not a call. */
-const blankQuoted = (command) => command.replace(/"(?:\\.|[^"\\])*"|'[^']*'/gs, '""');
-const MOVES_ELSEWHERE = /(?:^|[;&|\n(])\s*cd(?:\s|$)|\s-C(?:\s|$)|--git-dir|--work-tree|\bGIT_(?:DIR|WORK_TREE)=/;
+/**
+ * A line with a push is let through only when it is one plain `git push`: words of safe characters
+ * only (no quote, `$`, `;`, `&`, `|`, parenthesis, backtick, `+`, `*` or line end), so no other
+ * command, wrapper, variable prefix or substitution can ride along. Anything else is denied.
+ */
+const PLAIN_PUSH = /^git[ \t]+push(?:[ \t]+[\w./:-]+)*$/;
+/** Exact spellings only: git accepts abbreviations such as `--mir`, so none is allowed. */
+const PUSH_OPTIONS = new Set(['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose']);
+const REMOTE_NAME = /^\w[\w.-]*$/;
+
+/** True for a push of the current branch only: no refspec, HEAD, the branch, or src:dst on the branch. */
+export function isPlainBranchPush(command, branch) {
+  const text = command.trim();
+  if (!PLAIN_PUSH.test(text)) return false;
+  const words = text.split(/[ \t]+/).slice(2);
+  if (words.some((word) => word.startsWith('-') && !PUSH_OPTIONS.has(word))) return false;
+  const [remote, refspec, ...rest] = words.filter((word) => !word.startsWith('-'));
+  if (remote === undefined) return true;
+  if (rest.length > 0 || !REMOTE_NAME.test(remote)) return false;
+  if (refspec === undefined || refspec === 'HEAD' || refspec === branch) return true;
+  const [source, destination, ...more] = refspec.split(':');
+  return more.length === 0 && branch !== null && destination === branch && (source === 'HEAD' || source === branch);
+}
+
+function currentBranch(cwd) {
+  try {
+    return git(cwd, 'symbolic-ref', '--short', '-q', 'HEAD').trim() || null;
+  } catch {
+    return null;
+  }
+}
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -38,7 +66,8 @@ const lines = (text) => text.split('\n').filter(Boolean);
 function mergeBaseFiles(root) {
   try {
     const base = git(root, 'merge-base', 'refs/remotes/origin/main', 'HEAD').trim();
-    return lines(git(root, 'diff', '--name-only', base, 'HEAD'));
+    // No rename detection: a .ts file renamed to .md must list the old .ts path too.
+    return lines(git(root, 'diff', '--no-renames', '--name-only', base, 'HEAD'));
   } catch {
     return [];
   }
@@ -182,10 +211,12 @@ export async function decide(stdin, options) {
   if (call.deny) return { deny: `Blocked by the push test gate: ${call.deny}.` };
   if (call.allow) return { allow: true };
   if (!guardedActions(call.command).includes('git push')) return { allow: true };
-  if (MOVES_ELSEWHERE.test(blankQuoted(call.command))) {
-    return { deny: 'Run `git push` alone from the root of the checkout: the push test gate tests the checkout it is run in.' };
-  }
   if (!call.cwd || !isAbsolute(call.cwd)) return { deny: 'The push gate got no working folder; run `git push` from the root of the checkout.' };
+  if (!isPlainBranchPush(call.command, currentBranch(call.cwd))) {
+    return {
+      deny: 'Run `git push` alone from the root of the checkout, as one plain command that pushes the current branch (no other command, no refspec for another branch, only -u, -q, -v): the push test gate tests the checkout it is run in.',
+    };
+  }
   const result = await checkCheckout(call.cwd, options);
   return result.ok ? { allow: true } : { deny: result.deny };
 }
