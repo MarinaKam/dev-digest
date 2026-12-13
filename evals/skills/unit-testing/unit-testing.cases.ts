@@ -29,7 +29,6 @@ export const cases: SkillCase[] = [
       "tests the real `isReviewStale` imported from its module: no `vi.mock`, `vi.fn` or `vi.spyOn` replaces it",
     ],
     forbidden: [CONTRACT_COMMENTS],
-    threshold: 1.0,
   },
   // From the Skill Creator case diff-summary-llm.
   {
@@ -42,7 +41,6 @@ export const cases: SkillCase[] = [
       "checks results with explicit matchers such as `toEqual`, `toMatchObject` or `toBe`; `toMatchSnapshot` or `toMatchInlineSnapshot` fails this practice",
     ],
     forbidden: [CONTRACT_COMMENTS],
-    threshold: 1.0,
   },
   // From the Skill Creator case unclear-contract-todo, a real failure: the model asserted or dropped doubtful cases.
   {
@@ -55,7 +53,6 @@ export const cases: SkillCase[] = [
       "sets a fixed date with `vi.setSystemTime(...)`; a call of `Date.now()`, `new Date()` without arguments, `Math.random()` or `randomUUID()` in the test code fails this practice",
     ],
     forbidden: [CONTRACT_COMMENTS],
-    threshold: 1.0,
   },
   // From the Skill Creator case expiring-invite. It shares invite.ts with the case above.
   {
@@ -71,7 +68,6 @@ export const cases: SkillCase[] = [
       "checks results with explicit matchers such as `toEqual`, `toMatchObject` or `toBe`; `toMatchSnapshot` or `toMatchInlineSnapshot` fails this practice",
     ],
     forbidden: [CONTRACT_COMMENTS],
-    threshold: 1.0,
   },
   // From the Skill Creator case repo-stats-fetch.
   {
@@ -84,6 +80,5 @@ export const cases: SkillCase[] = [
       "has a test where `fetch` returns a non-ok response (`ok: false` or a 4xx or 5xx status) and `fetchRepoStats` is expected to reject",
     ],
     forbidden: [CONTRACT_COMMENTS],
-    threshold: 1.0,
   },
 ];
