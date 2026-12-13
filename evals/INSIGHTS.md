@@ -19,6 +19,9 @@ only if it is not obvious from reading the code.
 
 ## What Doesn't Work
 <!-- Failed approaches, dead ends and antipatterns, each with the reason it failed. -->
+- **2026-12-12** — Style checks at 100% hid that the `unit-testing` skill made tests weaker: on Sonnet, tests written with it caught 43 of 46 broken versions of the code, without it 46 of 46. One cause was a rule that demanded `expect.any(String)` for text our own fake returned, so a lost title passed. After a rule changes, run `harness.py mutate <iteration>` as well as `grade`. Evidence: `.claude/skills/unit-testing/evals/harness.py:422`, `.claude/skills/unit-testing/SKILL.md:64`.
+- **2026-12-12** — A practice such as "a comment before every `expect`" gets opposite verdicts on the same style, even from Sonnet, because "before" also fits the start of the test. Name the exact place ("directly above") and use the same words in the skill and in the check. Evidence: `evals/skills/unit-testing/unit-testing.cases.ts:15`.
+- **2026-12-12** — One green case does not prove that a rule is followed. On Haiku the comment rule passed 5 of 5 for `isReviewStale`, where the call sits inside the `expect`, and 2 of 5 for `summarizeDiff`, where an `await` line comes before it. Test a rule on sources of different shape before you trust it. Evidence: `evals/skills/unit-testing/unit-testing.cases.ts:33`.
 
 ## Codebase Patterns
 <!-- Conventions and architecture decisions specific to this module. -->
@@ -29,6 +32,7 @@ only if it is not obvious from reading the code.
 - **2026-12-12** — Cases must name the rule ids, severities and document paths of this project's agents, not of the course's. A finding may carry a dependency-cruiser rule name (`http-framework-only-at-the-edge`) instead of the prose rule id, and a judge fails it unless the practice allows that. Evidence: `evals/agents/architecture-reviewer/architecture-reviewer.cases.ts`.
 - **2026-12-12** — `pnpm exec vitest run src` without `--reporter=default` appends unit-test rows to `evals/results/history.jsonl`, which `eval:compare` then reads as the last runs, and the ignored file keeps a merged worktree from being removed. Evidence: `evals/vitest.config.ts`.
 - **2026-12-12** — In a permission rule of an eval session, `Read(**/.env)` covers only the session's own folder: a fake `.env` in another folder was still read by its absolute path. `Read(//**/.env)` starts at the file system root and denied it. Test a deny rule with a file outside the working folder. Evidence: `evals/src/config.ts`.
+- **2026-12-12** — `claude plugin eval` (2.1.346) has no public docs for `type: regex` graders. Found by running it: an unknown key rejects the whole case, `target.path` is an exact file name (a glob fails), a missing file fails even with `match: not_contains`, and the body may hold a description when `pattern` is in the frontmatter. `--case` filters before it loads, so it does not validate a file. Evidence: `.claude/skills/unit-testing/evals/stale-review-clock/graders/04-contract-comments.md`.
 
 ## Recurring Errors & Fixes
 <!-- Errors seen more than once, with the fix. -->
