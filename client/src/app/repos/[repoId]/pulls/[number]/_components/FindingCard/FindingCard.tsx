@@ -21,6 +21,7 @@ import type { FindingRecord, FindingActionKind } from "@devdigest/shared";
 import { SEV_COLOR, SEV_COLOR_FALLBACK } from "./constants";
 import { lineLabel } from "./helpers";
 import { githubBlobUrl } from "@/lib/github-urls";
+import { EvalCaseButton } from "./EvalCaseButton";
 import { s } from "./styles";
 
 interface FindingCardProps {
@@ -111,6 +112,7 @@ export function FindingCard({
             >
               {t("finding.dismiss")}
             </Button>
+            <EvalCaseButton f={f} />
           </div>
         </div>
       )}

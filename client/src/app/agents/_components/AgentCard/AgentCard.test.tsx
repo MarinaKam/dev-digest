@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Agent } from "@devdigest/shared";
@@ -72,6 +72,14 @@ describe("AgentCard (smoke)", () => {
     skillsData.data = undefined;
     renderWithIntl(<AgentCard ag={AGENT} />);
     expect(screen.queryByText(/skills?$/)).not.toBeInTheDocument();
+  });
+
+  it("says in the delete confirmation that the eval cases and runs go too", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderWithIntl(<AgentCard ag={AGENT} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("eval cases and eval runs are deleted too"));
+    confirm.mockRestore();
   });
 
   it("falls back to a translated placeholder when description is empty", () => {

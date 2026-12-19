@@ -127,6 +127,13 @@
       "when": 1796611018101,
       "tag": "0017_bent_betty_brant",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797143403549,
+      "tag": "0018_striped_talon",
+      "breakpoints": true
     }
   ]
 }

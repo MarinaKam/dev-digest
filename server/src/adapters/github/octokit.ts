@@ -15,6 +15,11 @@ import type {
 import { withRetry, withTimeout } from '../../platform/resilience.js';
 
 const TIMEOUT = 30_000;
+const PAGE_SIZE = 100;
+/** Review comments have no GitHub cap, so read at most 10 pages (1000 comments). */
+const MAX_COMMENT_PAGES = 10;
+
+type PageRequest = { page: number; per_page: number; request: { signal: AbortSignal } };
 
 function mapStatus(state: string, merged: boolean | undefined): PrStatus {
   if (merged) return 'merged';
@@ -29,8 +34,41 @@ function mapStatus(state: string, merged: boolean | undefined): PrStatus {
 export class OctokitGitHubClient implements GitHubClient {
   private octokit: Octokit;
 
-  constructor(token: string) {
+  constructor(
+    token: string,
+    private readonly timeoutMs = TIMEOUT,
+  ) {
     this.octokit = new Octokit({ auth: token });
+  }
+
+  /**
+   * One attempt with a timeout. `withTimeout` only races the promise, so a paged read would
+   * go on in the background: the attempt owns an AbortController that is aborted on any failure.
+   */
+  private async attempt<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    try {
+      return await withTimeout(run(controller.signal), this.timeoutMs);
+    } catch (err) {
+      controller.abort();
+      throw err;
+    }
+  }
+
+  /** All pages in order; stops on the last short page, on `maxPages`, and once the attempt is aborted. */
+  private async listAll<T>(
+    list: (params: PageRequest) => Promise<{ data: T[] }>,
+    signal: AbortSignal,
+    maxPages = Infinity,
+  ): Promise<T[]> {
+    const items: T[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      if (signal.aborted) throw new Error('GitHub read aborted');
+      const { data } = await list({ page, per_page: PAGE_SIZE, request: { signal } });
+      items.push(...data);
+      if (data.length < PAGE_SIZE) break;
+    }
+    return items;
   }
 
   async listPullRequests(repo: RepoRef): Promise<PrMeta[]> {
@@ -69,25 +107,22 @@ export class OctokitGitHubClient implements GitHubClient {
 
   async getPullRequest(repo: RepoRef, n: number): Promise<PrDetail> {
     return withRetry(() =>
-      withTimeout(
-        (async () => {
+      this.attempt(async (signal) => {
           const { data: pr } = await this.octokit.rest.pulls.get({
             owner: repo.owner,
             repo: repo.name,
             pull_number: n,
           });
-          const { data: files } = await this.octokit.rest.pulls.listFiles({
-            owner: repo.owner,
-            repo: repo.name,
-            pull_number: n,
-            per_page: 100,
-          });
-          const { data: commits } = await this.octokit.rest.pulls.listCommits({
-            owner: repo.owner,
-            repo: repo.name,
-            pull_number: n,
-            per_page: 100,
-          });
+          // Every page, in order: GitHub itself caps a PR at 3000 files and 250 commits.
+          const base = { owner: repo.owner, repo: repo.name, pull_number: n };
+          const files = await this.listAll(
+            (p) => this.octokit.rest.pulls.listFiles({ ...base, ...p }),
+            signal,
+          );
+          const commits = await this.listAll(
+            (p) => this.octokit.rest.pulls.listCommits({ ...base, ...p }),
+            signal,
+          );
           const linkedIssue = await this.resolveLinkedIssue(repo, pr.body ?? '');
           return {
             number: pr.number,
@@ -117,9 +152,7 @@ export class OctokitGitHubClient implements GitHubClient {
             })),
             linked_issue: linkedIssue,
           };
-        })(),
-        TIMEOUT,
-      ),
+      }),
     );
   }
 
@@ -192,18 +225,20 @@ export class OctokitGitHubClient implements GitHubClient {
 
   async listReviewComments(repo: RepoRef, n: number): Promise<PrReviewComment[]> {
     return withRetry(() =>
-      withTimeout(
-        (async () => {
-          const res = await this.octokit.rest.pulls.listReviewComments({
-            owner: repo.owner,
-            repo: repo.name,
-            pull_number: n,
-            per_page: 100,
-          });
-          return res.data.map((c) => this.mapReviewComment(c));
-        })(),
-        TIMEOUT,
-      ),
+      this.attempt(async (signal) => {
+        const comments = await this.listAll(
+          (p) =>
+            this.octokit.rest.pulls.listReviewComments({
+              owner: repo.owner,
+              repo: repo.name,
+              pull_number: n,
+              ...p,
+            }),
+          signal,
+          MAX_COMMENT_PAGES,
+        );
+        return comments.map((c) => this.mapReviewComment(c));
+      }),
     );
   }
 

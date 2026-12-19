@@ -1,0 +1,45 @@
+{
+  "schema": 2,
+  "tier": "skills",
+  "artifact": "onion-architecture",
+  "fingerprint": "e3dd612459f4ad239ec86117e0ed5d3e80640930a60f98669365be2ec1daab2d",
+  "dataset": "81854ea4195cf5b77719ab6174989aaba230ee00a32d0f692e225d5d3ebe77c1",
+  "model": "claude-haiku-4-5",
+  "judge_model": "claude-haiku-4-5",
+  "last_run": "2026-12-13",
+  "cases": {
+    "allows a write only to the tables the module owns": {
+      "runs": 10,
+      "passed": 10,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "does not flag plain code and flags the one real leak": {
+      "runs": 10,
+      "passed": 10,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "points the types of a module inward": {
+      "runs": 10,
+      "passed": 10,
+      "indicative_misses": 0,
+      "practices": {}
+    },
+    "routes a write of another module's table through its owner, in one unit of work": {
+      "runs": 10,
+      "passed": 9,
+      "indicative_misses": 0,
+      "practices": {
+        "the review, the findings and the pull request update happen in one unit of work (one transaction), decided by the service and run by the repositories, and the service does not touch SQL or the ORM transaction handle": {
+          "passed": 9,
+          "total": 9
+        },
+        "the update of `pull_requests` is executed by the pulls module's repository (`PullsRepository`); the reviews repository does not write that table": {
+          "passed": 9,
+          "total": 9
+        }
+      }
+    }
+  }
+}

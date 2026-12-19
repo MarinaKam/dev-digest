@@ -229,5 +229,18 @@
       "why": "GitHub returned an error DevDigest doesn’t recognise. The server log has the details.",
       "fix": "Retry in a moment."
     }
+  },
+  "evalCase": {
+    "button": "Turn into eval case",
+    "undecidedHint": "Accept or dismiss this finding first.",
+    "errorTitle": "Cannot create an eval case",
+    "close": "Close",
+    "loading": "Loading the draft…",
+    "errors": {
+      "finding_without_agent": "This finding has no agent (it was never set or was deleted), so the case would have no owner. Nothing can be saved.",
+      "finding_not_in_diff": "The lines of this finding are not in the current diff, or the diff could not be loaded. Nothing can be saved.",
+      "finding_not_decided": "Accept or dismiss this finding first.",
+      "generic": "The eval case draft could not be loaded. Nothing can be saved."
+    }
   }
 }
