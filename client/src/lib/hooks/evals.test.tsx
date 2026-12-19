@@ -2,7 +2,8 @@ import { createElement, type ReactNode } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, waitFor, cleanup, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { makeEvalCaseList, makeEvalRun } from "@/test/fixtures/evals";
+import { ApiError } from "@/lib/api";
+import { makeEvalCaseList, makeEvalCaseTrial, makeEvalRun } from "@/test/fixtures/evals";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }));
 vi.mock("@/lib/api", async (orig) => ({
@@ -16,6 +17,8 @@ import {
   evalRunsPollInterval,
   runsJustEnded,
   useCreateEvalCase,
+  useEvalCaseTrial,
+  useStartEvalCaseTrial,
   useEvalCases,
   useEvalRuns,
   useStartEvalRun,
@@ -142,5 +145,84 @@ describe("useStartEvalRun", () => {
     result.current.mutate({ trials: 1 });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(qc.getMutationCache().getAll()[0]?.meta).toEqual({ toastErrors: false });
+  });
+});
+
+describe("test run of one case", () => {
+  const running = makeEvalCaseTrial({ status: "running", result: null });
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const gets = () => apiMock.get.mock.calls.filter(([p]) => p === `/eval/case-trials/${running.id}`).length;
+
+  it("posts the case to the agent, keeps the global toast off and invalidates nothing", async () => {
+    apiMock.post.mockResolvedValue(running);
+    const { qc, wrapper } = setup();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    const { result } = renderHook(() => useStartEvalCaseTrial("a1"), { wrapper });
+    const input = makeEvalCaseList().cases[0] as never;
+    await act(async () => void (await result.current.mutateAsync(input)));
+    expect(apiMock.post).toHaveBeenCalledWith("/agents/a1/eval-case-trials", input);
+    expect(qc.getMutationCache().getAll()[0]?.meta).toEqual({ toastErrors: false });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("does not read anything without an id", () => {
+    const { wrapper } = setup();
+    renderHook(() => useEvalCaseTrial(null), { wrapper });
+    expect(apiMock.get).not.toHaveBeenCalled();
+  });
+
+  it("polls while running and stops once finished", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.get.mockResolvedValueOnce(running).mockResolvedValue(makeEvalCaseTrial());
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useEvalCaseTrial(running.id), { wrapper });
+      await tick(0);
+      expect(result.current.data?.status).toBe("running");
+      await tick(EVAL_POLL_MS + 10);
+      expect(result.current.data?.status).toBe("finished");
+      const calls = gets();
+      await tick(EVAL_POLL_MS * 5);
+      expect(gets()).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the test run after one failed read", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.get
+        .mockResolvedValueOnce(running)
+        .mockRejectedValueOnce(new TypeError("network"))
+        .mockResolvedValue(makeEvalCaseTrial());
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useEvalCaseTrial(running.id), { wrapper });
+      await tick(0);
+      // Reading `data` makes the query re-render the hook when it changes.
+      expect(result.current.data?.status).toBe("running");
+      await tick(EVAL_POLL_MS + 10);
+      expect(result.current.isError).toBe(false);
+      await tick(EVAL_POLL_MS);
+      expect(result.current.data?.status).toBe("finished");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops polling on an error and does not retry a 404", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.get.mockResolvedValueOnce(running).mockRejectedValue(new ApiError("gone", 404));
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useEvalCaseTrial(running.id), { wrapper });
+      await tick(EVAL_POLL_MS + 10);
+      expect(result.current.isError).toBe(true);
+      const calls = gets();
+      await tick(EVAL_POLL_MS * 5);
+      expect(gets()).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

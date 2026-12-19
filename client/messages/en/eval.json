@@ -6,7 +6,7 @@
     "failed": "Failed"
   },
   "runButton": {
-    "label": "Run evals",
+    "label": "Run all evals",
     "running": "Running…",
     "hintNoCases": "Add at least one eval case to run evals.",
     "hintRunning": "A run is already in progress for this agent.",

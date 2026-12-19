@@ -157,3 +157,18 @@ export function serverError(code: string | undefined, details: unknown, message:
   const field = code === "eval_case_invalid" ? fieldOfServerError(details) : null;
   return field ? { field, key: "invalid", message } : { field: "general", key: "general", message };
 }
+
+/** What a test run covers (AC-18): diff, title, description, type, file and lines. A name or notes edit keeps the result. */
+export function contentKey(form: CaseForm, file: string): string {
+  const whole = form.type === "must_not_flag" && form.wholeFile;
+  const lines = whole ? null : [form.start.trim(), form.end.trim()];
+  return JSON.stringify([form.diff, form.title, form.body, form.type, file, lines]);
+}
+
+/** Where a refused test run is shown: busy and rate limit as a line by the buttons, else like a refused save. */
+export function trialError(status: number | undefined, code: string | undefined, details: unknown, message: string | undefined): ServerError {
+  if (code === "eval_trial_busy") return { field: "general", key: "trialBusy" };
+  if (status === 429) return { field: "general", key: "trialTooMany" };
+  const refused = serverError(code, details, message);
+  return refused.field === "general" ? { field: "general", key: "trialFailed", message } : refused;
+}

@@ -13,6 +13,8 @@ vi.mock("@/lib/hooks/evals", () => ({
   useEvalCaseDraft: draftQuery,
   useCreateEvalCase: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateEvalCase: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useStartEvalCaseTrial: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useEvalCaseTrial: () => ({ data: undefined, isError: false, error: null }),
 }));
 
 import { FindingCard } from "./FindingCard";

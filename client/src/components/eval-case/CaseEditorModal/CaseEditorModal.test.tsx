@@ -1,14 +1,17 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import messages from "../../../../messages/en/evalCase.json";
+import evalMessages from "../../../../messages/en/eval.json";
 import { ApiError } from "@/lib/api";
 import { makeEvalCase, makeEvalCaseDraft, EVAL_AGENT_ID } from "@/test/fixtures/evals";
 
 const createAsync = vi.hoisted(() => vi.fn());
 const updateAsync = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/hooks/evals", () => ({
+vi.mock("@/lib/hooks/evals", async (orig) => ({
+  ...(await orig<typeof import("@/lib/hooks/evals")>()),
   useCreateEvalCase: () => ({ mutateAsync: createAsync, isPending: false }),
   useUpdateEvalCase: () => ({ mutateAsync: updateAsync, isPending: false }),
 }));
@@ -30,9 +33,11 @@ type OpenProps = CaseEditorModalProps extends infer P ? (P extends unknown ? Omi
 
 function renderModal(props: OpenProps) {
   render(
-    <NextIntlClientProvider locale="en" messages={{ evalCase: messages }}>
-      <CaseEditorModal {...(props as CaseEditorModalProps)} onClose={onClose} />
-    </NextIntlClientProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <NextIntlClientProvider locale="en" messages={{ evalCase: messages, eval: evalMessages }}>
+        <CaseEditorModal {...(props as CaseEditorModalProps)} onClose={onClose} />
+      </NextIntlClientProvider>
+    </QueryClientProvider>,
   );
 }
 

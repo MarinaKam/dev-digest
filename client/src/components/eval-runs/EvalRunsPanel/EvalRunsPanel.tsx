@@ -6,18 +6,14 @@ import { Button } from "@devdigest/ui";
 import { useEvalRuns } from "@/lib/hooks/evals";
 import { CompareRunsModal } from "../CompareRunsModal";
 import { RunDetailModal } from "../RunDetailModal";
-import { RunEvalsButton } from "../RunEvalsButton";
 import { RunHistory } from "../RunHistory";
 
 export interface EvalRunsPanelProps {
   agentId: string;
-  agentName: string;
-  model: string;
-  caseCount: number;
 }
 
-/** Run button, history, and the detail and compare dialogs. */
-export function EvalRunsPanel({ agentId, agentName, model, caseCount }: EvalRunsPanelProps) {
+/** History, and the detail and compare dialogs. */
+export function EvalRunsPanel({ agentId }: EvalRunsPanelProps) {
   const t = useTranslations("eval.panel");
   const runs = useEvalRuns(agentId);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -26,15 +22,6 @@ export function EvalRunsPanel({ agentId, agentName, model, caseCount }: EvalRuns
 
   return (
     <section aria-label={t("label")} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div>
-        <RunEvalsButton
-          agentId={agentId}
-          agentName={agentName}
-          model={model}
-          caseCount={caseCount}
-          running={list.some((r) => r.status === "running")}
-        />
-      </div>
       {runs.isError ? (
         <div role="alert">
           <p>{t("error")}</p>

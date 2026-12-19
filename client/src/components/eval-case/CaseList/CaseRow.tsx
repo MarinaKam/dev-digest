@@ -22,6 +22,7 @@ function OutcomeText({ evalCase }: { evalCase: EvalCase }) {
     <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       <Badge icon={OUTCOME_ICON[o.outcome]}>{t(`outcome.${o.outcome}`)}</Badge>
       {detail && <span style={{ fontSize: 13 }}>{detail}</span>}
+      {o.source === "trial" && <Badge icon="Play">{t("testRun")}</Badge>}
       {o.outdated && <Badge icon="RefreshCw">{t("outdated")}</Badge>}
     </span>
   );

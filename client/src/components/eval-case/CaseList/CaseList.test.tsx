@@ -10,8 +10,8 @@ const deleteAsync = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/hooks/evals", () => ({ useDeleteEvalCase: () => ({ mutateAsync: deleteAsync, isPending: false }) }));
 
 const RUN = "2c7e9a10-5d3b-4f6a-8b1e-3a9c0d4e5f60";
-const outcome = (o: Partial<NonNullable<EvalCase["last_outcome"]>>) => ({
-  run_id: RUN, outcome: "passed" as const, trials: 1, trials_passed: 1, matched: 1, outdated: false, ...o,
+const outcome = (o: Partial<NonNullable<EvalCase["last_outcome"]>>): NonNullable<EvalCase["last_outcome"]> => ({
+  source: "run", run_id: RUN, outcome: "passed" as const, trials: 1, trials_passed: 1, matched: 1, outdated: false, ...o,
 });
 const ID = (n: number) => `9d8c7b6a-1e2f-4a3b-9c4d-5e6f7a8b9c0${n}`;
 const wholeFile = { type: "must_not_flag" as const, file: "src/b.ts", start_line: null, end_line: null };
@@ -73,6 +73,16 @@ describe("CaseList", () => {
     expect(screen.getByText("Past runs keep their copy of this case.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Delete case" }));
     await waitFor(() => expect(deleteAsync).toHaveBeenCalledWith(evalCase.id));
+  });
+
+  it("marks an outcome that comes from a saved test run, and only that one", () => {
+    renderList([
+      makeEvalCase({ id: ID(1), name: "from-run", last_outcome: outcome({}) }),
+      makeEvalCase({ id: ID(2), name: "from-trial", last_outcome: outcome({ source: "trial", run_id: null }) }),
+    ]);
+    expect(within(row("from-trial")).getByText("test run")).toBeInTheDocument();
+    expect(within(row("from-trial")).getByText("Passed")).toBeInTheDocument();
+    expect(within(row("from-run")).queryByText("test run")).not.toBeInTheDocument();
   });
 
   it("says so when the set is empty", () => {

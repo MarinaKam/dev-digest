@@ -45,7 +45,7 @@ flowchart TD
   AGENTS -->|"/agents · /agents/:id"| API
   EVALS -->|"GET /eval/dashboard"| API
   EVALAGENT -->|"GET /eval/dashboard · /agents/:id/eval-cases · /agents/:id/eval-runs"| API
-  AGENT -->|"Evals tab: /agents/:id/eval-cases · /agents/:id/eval-runs · /eval/runs/:id · /findings/:id/eval-case-draft"| API
+  AGENT -->|"Evals tab: /agents/:id/eval-cases · /agents/:id/eval-runs · /agents/:id/eval-case-trials · /eval/case-trials/:id · /eval/runs/:id · /findings/:id/eval-case-draft"| API
   SKILLS -->|"/skills · /skills/import/preview · /skills/import/url/preview"| API
   CONV -->|"/repos/:id/conventions · /extract · /skill"| API
   CONV -->|"Create skill"| SKILLS
@@ -54,11 +54,14 @@ flowchart TD
 
 `/eval` (`useEvalDashboard`) and `/eval/:agentId` show the latest run and the
 trend of each agent. The Evals tab of `/agents/:id` (`?tab=evals`, `EvalsTab`)
-lists the cases, starts a run and opens a run or a comparison of two. All
+lists the cases, starts a run ("Run all evals", next to "New eval case"; the same
+button sits above the runs on `/eval/:agentId`), links to "View full dashboard" and opens a run or a comparison of two. All
 server state is in `src/lib/hooks/evals.ts` (`useEvalCases`, `useEvalRuns`,
-`useEvalRun`, `useEvalDashboard`, `useEvalCaseDraft`, the case and run
-mutations); a list polls every 2 s while a run is `running`. The runs live in
-the API process, so a server restart turns a running run into `failed`.
+`useEvalRun`, `useEvalDashboard`, `useEvalCaseDraft`, `useStartEvalCaseTrial`,
+`useEvalCaseTrial`, the case and run mutations); a list polls every 2 s while a run is `running`. The runs live in
+the API process, so a server restart turns a running run into `failed`. The case dialog
+has "Run case": a test run of the unsaved case, polled every 2 s while it runs; a save
+sends its `trial_id` only when it has finished and the content is unchanged.
 
 `/repos/:repoId/onboarding` is the Onboarding Tour of a repo (`useOnboarding`,
 `useGenerateOnboarding` in `src/lib/hooks/onboarding.ts`); it is not the add-repo

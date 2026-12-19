@@ -30,19 +30,19 @@ function renderButton(props: Partial<RunEvalsButtonProps> = {}) {
   );
 }
 
-const open = () => fireEvent.click(screen.getByRole("button", { name: "Run evals" }));
+const open = () => fireEvent.click(screen.getByRole("button", { name: "Run all evals" }));
 
 describe("RunEvalsButton", () => {
   it("is disabled with a hint when the agent has no cases (AC-25)", () => {
     renderButton({ caseCount: 0 });
-    const button = screen.getByRole("button", { name: "Run evals" });
+    const button = screen.getByRole("button", { name: "Run all evals" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription("Add at least one eval case to run evals.");
   });
 
   it("positions the wrapper so the hidden hint cannot stretch the page", () => {
     renderButton({ caseCount: 0 });
-    expect(screen.getByRole("button", { name: "Run evals" }).parentElement).toHaveStyle({ position: "relative" });
+    expect(screen.getByRole("button", { name: "Run all evals" }).parentElement).toHaveStyle({ position: "relative" });
   });
 
   it("is disabled with a hint during a run", () => {

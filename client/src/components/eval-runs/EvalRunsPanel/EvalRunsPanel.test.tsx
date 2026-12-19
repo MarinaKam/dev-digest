@@ -32,7 +32,7 @@ function wrap(node: React.ReactNode) {
   );
 }
 
-const panel = () => wrap(<EvalRunsPanel agentId={EVAL_AGENT_ID} agentName="Security" model="gpt-4.1" caseCount={3} />);
+const panel = () => wrap(<EvalRunsPanel agentId={EVAL_AGENT_ID} />);
 
 describe("EvalMetricCards", () => {
   it("shows no change line without a previous run, a reason for none, and arrows with words for a real change", () => {
@@ -71,7 +71,7 @@ describe("EvalRunsPanel", () => {
     panel();
     expect(screen.getByRole("status")).toHaveTextContent("Loading runs…");
     expect(await screen.findByRole("button", { name: /Open run started 2 Dec/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run evals" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Run (all )?evals/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Metrics of the latest run" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Open run started 2 Dec/ }));
     expect(await screen.findByText("Must find: src/auth.ts, lines 10–14")).toBeInTheDocument();

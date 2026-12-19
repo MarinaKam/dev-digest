@@ -5,6 +5,8 @@ import { FindingItem } from "./FindingItem";
 
 export interface TrialBlockProps {
   result: EvalTrialResult;
+  /** Put "Trial N:" before the verdict; false for the single test run of an unsaved case. */
+  numbered?: boolean;
 }
 
 const LIST_STYLE = { margin: 0, padding: 0 } as const;
@@ -26,7 +28,7 @@ function verdictOf(result: EvalTrialResult) {
 }
 
 /** One trial of a case: pass or fail, the error, kept findings with their label, dropped ones with the reason. */
-export function TrialBlock({ result }: TrialBlockProps) {
+export function TrialBlock({ result, numbered = true }: TrialBlockProps) {
   const t = useTranslations("eval.detail");
   const { key, Glyph, color } = verdictOf(result);
   return (
@@ -34,7 +36,8 @@ export function TrialBlock({ result }: TrialBlockProps) {
       <h5 style={VERDICT_STYLE}>
         <Glyph size={14} aria-hidden style={{ color }} />
         <span>
-          {t("trial", { n: result.trial })}: {t(key)}
+          {numbered ? `${t("trial", { n: result.trial })}: ` : ""}
+          {t(key)}
         </span>
       </h5>
       {result.error && <p role="alert" style={{ margin: "4px 0 0", fontSize: 13 }}>{t("errorLabel", { error: result.error })}</p>}
