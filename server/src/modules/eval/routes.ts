@@ -6,9 +6,11 @@ import {
   EvalCaseDraft,
   EvalCaseInput,
   EvalCaseList,
+  EvalCaseTrial,
   EvalDashboard,
   EvalRunDetail,
   EvalRunSummary,
+  SaveEvalCaseInput,
   StartEvalRunInput,
 } from '@devdigest/shared';
 import { getContext } from '../_shared/context.js';
@@ -23,6 +25,8 @@ import { EvalService } from './service.js';
  *   POST   /agents/:id/eval-cases        -> create (201)
  *   PUT    /eval/cases/:id               -> edit
  *   DELETE /eval/cases/:id               -> delete
+ *   POST   /agents/:id/eval-case-trials  -> test run of one unsaved case, stores nothing (202); 10 a minute
+ *   GET    /eval/case-trials/:id         -> that test run, from memory
  *   POST   /agents/:id/eval-runs         -> start a run, answer with its summary (202); 10 a minute
  *   GET    /agents/:id/eval-runs         -> summaries, newest first
  *   GET    /eval/runs/:id                -> detail with its snapshot
@@ -46,7 +50,7 @@ export default async function evalRoutes(appBase: FastifyInstance) {
 
   app.post(
     '/agents/:id/eval-cases',
-    { ...caseWrite, schema: { params: IdParams, body: EvalCaseInput, response: { 201: EvalCase } } },
+    { ...caseWrite, schema: { params: IdParams, body: SaveEvalCaseInput, response: { 201: EvalCase } } },
     async (req, reply) => {
       const { workspaceId } = await getContext(app.container, req);
       const created = await service.createCase(workspaceId, req.params.id, req.body);
@@ -57,7 +61,7 @@ export default async function evalRoutes(appBase: FastifyInstance) {
 
   app.put(
     '/eval/cases/:id',
-    { ...caseWrite, schema: { params: IdParams, body: EvalCaseInput, response: { 200: EvalCase } } },
+    { ...caseWrite, schema: { params: IdParams, body: SaveEvalCaseInput, response: { 200: EvalCase } } },
     async (req) => {
       const { workspaceId } = await getContext(app.container, req);
       return service.updateCase(workspaceId, req.params.id, req.body);
@@ -73,6 +77,26 @@ export default async function evalRoutes(appBase: FastifyInstance) {
       return { ok: true as const };
     },
   );
+
+  app.post(
+    '/agents/:id/eval-case-trials',
+    {
+      ...caseWrite,
+      schema: { params: IdParams, body: EvalCaseInput, response: { 202: EvalCaseTrial } },
+      config: { rateLimit: startRunLimit },
+    },
+    async (req, reply) => {
+      const { workspaceId } = await getContext(app.container, req);
+      const trial = await service.startTrial(workspaceId, req.params.id, req.body);
+      reply.status(202);
+      return trial;
+    },
+  );
+
+  app.get('/eval/case-trials/:id', { schema: { params: IdParams, response: { 200: EvalCaseTrial } } }, async (req) => {
+    const { workspaceId } = await getContext(app.container, req);
+    return service.getTrial(workspaceId, req.params.id);
+  });
 
   app.post(
     '/agents/:id/eval-runs',

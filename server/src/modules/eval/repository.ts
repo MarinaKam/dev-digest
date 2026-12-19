@@ -10,7 +10,9 @@ import type { DbExecutor } from '../../db/client.js';
 import * as t from '../../db/schema.js';
 import { isContentChange } from './helpers.js';
 import type {
+  CaseTrialSave,
   EvalCaseRecord,
+  SavedCaseTrial,
   EvalRunFinish,
   EvalRunRecord,
   EvalRunSnapshot,
@@ -71,7 +73,7 @@ export interface StartRunInput {
 
 /** The latest `done` or `partial` run of an agent with its stored trials (AC-13). */
 export interface ScoredRun {
-  run: { id: string; datasetVersion: number };
+  run: { id: string; datasetVersion: number; startedAt: Date };
   results: EvalTrialResult[];
 }
 
@@ -104,6 +106,7 @@ const caseColumns = {
   sourceFindingId: t.evalCases.sourceFindingId,
   notes: t.evalCases.notes,
   contentVersion: t.evalCases.contentVersion,
+  lastTrial: t.evalCases.lastTrial,
 };
 
 /** Every column of a run except the two snapshots (D-P1). */
@@ -158,9 +161,11 @@ function toCaseRecord(row: {
   sourceFindingId: string | null;
   notes: string | null;
   contentVersion: number;
+  lastTrial: unknown;
 }): EvalCaseRecord {
   return {
     ...row,
+    lastTrial: (row.lastTrial as SavedCaseTrial | null) ?? null,
     inputMeta: row.inputMeta as EvalCaseRecord['inputMeta'],
     expectation: row.expectation as EvalCaseRecord['expectation'],
   };
@@ -282,11 +287,16 @@ export class EvalRepository implements EvalRunStore {
   }
 
   /** A new case always changes the set, so the version rises by 1. */
-  async createCase(workspaceId: string, agentId: string, input: EvalCaseInput): Promise<CaseWriteResult> {
+  async createCase(
+    workspaceId: string,
+    agentId: string,
+    input: EvalCaseInput,
+    trial: CaseTrialSave | null = null,
+  ): Promise<CaseWriteResult> {
     try {
       return await this.withDataset(workspaceId, agentId, async (tx, version): Promise<CaseWriteResult> => {
         const next = version + 1;
-        const record = await this.insertCase(tx, workspaceId, agentId, input, next);
+        const record = await this.insertCase(tx, workspaceId, agentId, input, next, trial);
         await this.setVersion(tx, agentId, next);
         return { kind: 'ok', case: record, datasetVersion: next };
       });
@@ -306,6 +316,7 @@ export class EvalRepository implements EvalRunStore {
     agentId: string,
     caseId: string,
     input: EvalCaseInput,
+    trial: CaseTrialSave | null = null,
   ): Promise<CaseWriteResult> {
     try {
       return await this.withDataset(workspaceId, agentId, async (tx, version): Promise<CaseWriteResult> => {
@@ -317,6 +328,8 @@ export class EvalRepository implements EvalRunStore {
         const before = toCaseRecord(existing);
         const raises = isContentChange(toCaseInput(before), input);
         const next = raises ? version + 1 : version;
+        // Two open dialogs: an older test run of the same content does not replace a newer one.
+        const older = !raises && !!trial && !!before.lastTrial && trial.started_at < before.lastTrial.started_at;
         const [row] = await tx
           .update(t.evalCases)
           .set({
@@ -327,6 +340,8 @@ export class EvalRepository implements EvalRunStore {
             notes: input.notes ?? null,
             sourceFindingId: input.source_finding_id ?? before.sourceFindingId,
             contentVersion: raises ? next : before.contentVersion,
+            // No usable test run: the stored one stays (a content edit outdates it).
+            ...(trial && !older ? { lastTrial: { ...trial, content_version: raises ? next : before.contentVersion } } : {}),
           })
           .where(eq(t.evalCases.id, caseId))
           .returning(caseColumns);
@@ -396,6 +411,7 @@ export class EvalRepository implements EvalRunStore {
     agentId: string,
     input: EvalCaseInput,
     contentVersion: number,
+    trial: CaseTrialSave | null = null,
   ): Promise<EvalCaseRecord> {
     const [row] = await tx
       .insert(t.evalCases)
@@ -410,6 +426,7 @@ export class EvalRepository implements EvalRunStore {
         notes: input.notes ?? null,
         sourceFindingId: input.source_finding_id ?? null,
         contentVersion,
+        lastTrial: trial ? { ...trial, content_version: contentVersion } : null,
       })
       .returning(caseColumns);
     if (!row) throw new Error('eval case insert returned no row');
@@ -463,6 +480,8 @@ export class EvalRepository implements EvalRunStore {
             casesTotal: cases.length,
             configSnapshot: input.config,
             casesSnapshot: cases,
+            // The clock of this process, as for a test run: `chooseOutcome` compares the two.
+            startedAt: new Date(),
           })
           .returning(runColumns);
         if (!run) throw new Error('eval run insert returned no row');
@@ -523,7 +542,7 @@ export class EvalRepository implements EvalRunStore {
   /** The latest `done` or `partial` run of the agent with its trials, or null. */
   async latestScoredRun(workspaceId: string, agentId: string): Promise<ScoredRun | null> {
     const [run] = await this.db
-      .select({ id: t.evalRuns.id, datasetVersion: t.evalRuns.datasetVersion })
+      .select({ id: t.evalRuns.id, datasetVersion: t.evalRuns.datasetVersion, startedAt: t.evalRuns.startedAt })
       .from(t.evalRuns)
       .where(
         and(

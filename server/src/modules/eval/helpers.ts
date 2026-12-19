@@ -5,6 +5,7 @@
 import { parseUnifiedDiff } from '@devdigest/reviewer-core';
 import type {
   EvalCase,
+  EvalCaseTrial,
   EvalCaseInput,
   EvalExpectationType,
   EvalFindingLabel,
@@ -19,7 +20,7 @@ import type {
 import { EVAL_BODY_MAX, EVAL_NAME_MAX, EVAL_TITLE_MAX } from '@devdigest/shared';
 import { EVAL_DIFF_FILES_MAX } from './constants.js';
 import { caseOutcome } from './scoring.js';
-import type { EvalCaseRecord, EvalRunRecord } from './types.js';
+import type { CaseTrialEntry, EvalCaseRecord, EvalRunRecord, SavedCaseTrial } from './types.js';
 
 // ---------------------------------------------------------------- diff
 
@@ -246,14 +247,46 @@ export function lastOutcome(
   trials: OutcomeTrial[],
 ): EvalLastOutcome | null {
   if (trials.length === 0) return null;
+  return summarizeOutcome('run', run.id, trials, contentVersion > run.datasetVersion);
+}
+
+function summarizeOutcome(
+  source: EvalLastOutcome['source'],
+  runId: string | null,
+  trials: OutcomeTrial[],
+  outdated: boolean,
+): EvalLastOutcome {
   return {
-    run_id: run.id,
+    source,
+    run_id: runId,
     outcome: caseOutcome(trials),
     trials: trials.length,
     trials_passed: trials.filter((t) => t.pass === true).length,
     matched: trials.reduce((n, t) => n + t.labels.filter((l) => l !== 'unlabelled').length, 0),
-    outdated: contentVersion > run.datasetVersion,
+    outdated,
   };
+}
+
+/** Outcome of the test run saved with a case; outdated when the content changed after it (AC-58). */
+export function trialOutcome(saved: SavedCaseTrial, contentVersion: number): EvalLastOutcome {
+  return summarizeOutcome('trial', null, [outcomeTrial(saved.result)], contentVersion > saved.content_version);
+}
+
+/**
+ * The outcome shown for a case: the latest scored run (when it holds results of
+ * the case) or the saved test run, whichever started later; a tie is the run.
+ */
+export function chooseOutcome(
+  record: Pick<EvalCaseRecord, 'id' | 'contentVersion' | 'lastTrial'>,
+  scored: { run: { id: string; datasetVersion: number; startedAt: Date }; results: EvalTrialResult[] } | null,
+): EvalLastOutcome | null {
+  const fromRun = scored
+    ? lastOutcome(scored.run, record.contentVersion, scored.results.filter((r) => r.case_id === record.id).map(outcomeTrial))
+    : null;
+  const saved = record.lastTrial;
+  if (!saved) return fromRun;
+  if (!fromRun || !scored) return trialOutcome(saved, record.contentVersion);
+  return Date.parse(saved.started_at) > scored.run.startedAt.getTime() ? trialOutcome(saved, record.contentVersion) : fromRun;
 }
 
 /** Sum of the known costs; `null` when none is known; incomplete when one is missing (D-P11). */
@@ -303,6 +336,10 @@ export function mapCase(record: EvalCaseRecord, ownerKind: 'agent' | 'skill', la
     notes: record.notes,
     last_outcome: last,
   };
+}
+
+export function mapTrial(entry: CaseTrialEntry): EvalCaseTrial {
+  return { id: entry.id, agent_id: entry.agentId, model: entry.model, status: entry.status, result: entry.result };
 }
 
 export function mapRunSummary(r: EvalRunRecord): EvalRunSummary {

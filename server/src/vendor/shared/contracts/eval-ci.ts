@@ -69,6 +69,10 @@ export const EvalCaseInput = z.object({
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 
+/** A save: the case, and the test run whose result should be stored with it (AC-58). */
+export const SaveEvalCaseInput = EvalCaseInput.extend({ trial_id: z.string().uuid().nullish() });
+export type SaveEvalCaseInput = z.infer<typeof SaveEvalCaseInput>;
+
 export const EvalCaseDraft = z.object({
   agent_id: z.string(),
   agent_name: z.string(),
@@ -81,7 +85,9 @@ export const EvalOutcome = z.enum(['passed', 'failed', 'error']);
 export type EvalOutcome = z.infer<typeof EvalOutcome>;
 
 export const EvalLastOutcome = z.object({
-  run_id: z.string(),
+  /** `trial`: the test run saved with the case; it belongs to no run. */
+  source: z.enum(['run', 'trial']),
+  run_id: z.string().nullable(),
   outcome: EvalOutcome,
   trials: z.number().int(),
   trials_passed: z.number().int(),
@@ -191,6 +197,16 @@ export const EvalTrialResult = z.object({
   cost_usd: z.number().nullable(),
 });
 export type EvalTrialResult = z.infer<typeof EvalTrialResult>;
+
+/** A test run of one unsaved case (AC-55 to AC-60); `result` is null while it runs. */
+export const EvalCaseTrial = z.object({
+  id: z.string(),
+  agent_id: z.string(),
+  model: z.string(),
+  status: z.enum(['running', 'finished']),
+  result: EvalTrialResult.nullable(),
+});
+export type EvalCaseTrial = z.infer<typeof EvalCaseTrial>;
 
 export const EvalRunDetail = EvalRunSummary.extend({
   config: EvalRunConfig,

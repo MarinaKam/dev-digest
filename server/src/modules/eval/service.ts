@@ -3,32 +3,38 @@ import type {
   EvalCaseDraft,
   EvalCaseInput,
   EvalCaseList,
+  EvalCaseTrial,
   EvalDashboard,
   EvalRunDetail,
   EvalRunSummary,
   Finding,
+  EvalTrialResult,
+  SaveEvalCaseInput,
   StartEvalRunInput,
 } from '@devdigest/shared';
 import type { Container } from '../../platform/container.js';
 import { AppError, NotFoundError } from '../../platform/errors.js';
 import { loadDiff } from '../_shared/diff-loader.js';
 import type { Logger } from '../_shared/logger.js';
-import { EVAL_FEED_LIMIT, EVAL_HISTORY_LIMIT, EVAL_RESTART_REASON } from './constants.js';
+import { EVAL_FEED_LIMIT, EVAL_HISTORY_LIMIT, EVAL_RESTART_REASON, EVAL_TRIAL_BUSY_CODE } from './constants.js';
 import {
+  chooseOutcome,
   coveredLines,
   draftCase,
   endOfRunLog,
-  lastOutcome,
+  isContentChange,
   mapCase,
   mapRunDetail,
   mapRunSummary,
-  outcomeTrial,
+  mapTrial,
   sliceFile,
   validateCase,
 } from './helpers.js';
 import { EvalRepository } from './repository.js';
+import { errorResult, reviewCase } from './review-case.js';
 import { EvalRunExecutor } from './run-executor.js';
-import type { EvalCaseRecord } from './types.js';
+import { EvalTrialStore } from './trial-store.js';
+import type { CaseTrialEntry, CaseTrialSave, EvalCaseRecord } from './types.js';
 
 const conflict = (code: string, message: string) => new AppError(code, message, 409);
 
@@ -47,6 +53,7 @@ export interface CuratedLoad {
 export class EvalService {
   private repo: EvalRepository;
   private executor: EvalRunExecutor;
+  private trials = new EvalTrialStore();
 
   constructor(
     private container: Container,
@@ -69,19 +76,21 @@ export class EvalService {
     const scored = await this.repo.latestScoredRun(workspaceId, agentId);
     return {
       dataset_version: datasetVersion,
-      cases: cases.map((c) => mapCase(c, 'agent', this.outcomeOf(scored, c))),
+      cases: cases.map((c) => mapCase(c, 'agent', chooseOutcome(c, scored))),
     };
   }
 
   /** Throws `not_found` (agent or `source_finding_id` of another workspace), `eval_case_invalid` (422), `eval_case_name_taken` (409). */
-  async createCase(workspaceId: string, agentId: string, input: EvalCaseInput): Promise<EvalCase> {
+  async createCase(workspaceId: string, agentId: string, input: SaveEvalCaseInput): Promise<EvalCase> {
     await this.requireAgent(workspaceId, agentId);
     if (input.source_finding_id) await this.resolveFinding(workspaceId, input.source_finding_id);
-    const valid = this.validated(input);
-    const res = await this.repo.createCase(workspaceId, agentId, valid);
+    const { trial_id: trialId, ...caseInput } = input;
+    const valid = this.validated(caseInput);
+    const res = await this.repo.createCase(workspaceId, agentId, valid, this.usableTrial(workspaceId, agentId, trialId, valid));
     if (res.kind === 'not_found') throw new NotFoundError('Agent not found');
     if (res.kind === 'name_taken') throw conflict('eval_case_name_taken', 'A case with this name exists');
-    return mapCase(res.case, 'agent', null);
+    // A new case is in no run, so only its saved test run can give an outcome.
+    return mapCase(res.case, 'agent', chooseOutcome(res.case, null));
   }
 
   /**
@@ -89,16 +98,18 @@ export class EvalService {
    * `source_finding_id` is resolved only when it differs from the stored one,
    * so a finding deleted since does not block an edit (AC-51).
    */
-  async updateCase(workspaceId: string, caseId: string, input: EvalCaseInput): Promise<EvalCase> {
+  async updateCase(workspaceId: string, caseId: string, input: SaveEvalCaseInput): Promise<EvalCase> {
     const existing = await this.requireCase(workspaceId, caseId);
-    const given = input.source_finding_id;
+    const { trial_id: trialId, ...caseInput } = input;
+    const given = caseInput.source_finding_id;
     if (given && given !== existing.sourceFindingId) await this.resolveFinding(workspaceId, given);
-    const valid = this.validated(input);
-    const res = await this.repo.updateCase(workspaceId, existing.ownerId, caseId, valid);
+    const valid = this.validated(caseInput);
+    const trial = this.usableTrial(workspaceId, existing.ownerId, trialId, valid);
+    const res = await this.repo.updateCase(workspaceId, existing.ownerId, caseId, valid, trial);
     if (res.kind === 'not_found') throw new NotFoundError('Case not found');
     if (res.kind === 'name_taken') throw conflict('eval_case_name_taken', 'A case with this name exists');
     const scored = await this.repo.latestScoredRun(workspaceId, existing.ownerId);
-    return mapCase(res.case, 'agent', this.outcomeOf(scored, res.case));
+    return mapCase(res.case, 'agent', chooseOutcome(res.case, scored));
   }
 
   /** Throws `not_found`. Past runs keep the case in their snapshot. */
@@ -119,6 +130,80 @@ export class EvalService {
     const res = await this.repo.createMany(workspaceId, agentId, valid);
     if (res.kind === 'not_found') throw new NotFoundError('Agent not found');
     return { added: res.added.length, skipped: res.skipped, dataset_version: res.datasetVersion };
+  }
+
+  // ------------------------------------------------------------ test run of one case
+
+  /**
+   * Check the case by the rules of a save, then review it once in the background
+   * with the agent's current prompt, model and skills; nothing is stored (AC-56).
+   * Throws `not_found`, `eval_case_invalid` (422), `eval_trial_busy` (409).
+   */
+  async startTrial(workspaceId: string, agentId: string, input: EvalCaseInput): Promise<EvalCaseTrial> {
+    const agent = await this.requireAgent(workspaceId, agentId);
+    // `source_finding_id` is not read here, so a case outlives its finding (AC-51); a save checks it.
+    const valid = this.validated(input);
+    const skills = await this.container.agentsRepo.promptSkills(workspaceId, agentId);
+    // No await between the check of the limit and the insert (inside `tryStart`).
+    const entry = this.trials.tryStart({ workspaceId, agentId, input: valid, agentVersion: agent.version, model: agent.model });
+    if (!entry) throw conflict(EVAL_TRIAL_BUSY_CODE, 'Too many test runs are running; try again shortly');
+    const config = {
+      system_prompt: agent.systemPrompt,
+      strategy: agent.strategy,
+      skills: skills.map((s) => ({ name: s.name, version: s.version, description: s.description, body: s.body })),
+    };
+    void this.executeTrial(entry, agent.provider, config).catch((err) => {
+      this.logger?.error({ trial_id: entry.id, err: err instanceof Error ? err.message : String(err) }, 'eval: test run crashed');
+    });
+    return mapTrial(entry);
+  }
+
+  /** Throws `not_found` for an unknown id or one of another workspace. */
+  getTrial(workspaceId: string, trialId: string): EvalCaseTrial {
+    const entry = this.trials.get(workspaceId, trialId);
+    if (!entry) throw new NotFoundError('Test run not found');
+    return mapTrial(entry);
+  }
+
+  /** Always ends the entry: a provider that is not configured is a result with status `error`. */
+  private async executeTrial(
+    entry: CaseTrialEntry,
+    provider: Parameters<Container['llm']>[0],
+    config: Parameters<typeof reviewCase>[0]['config'],
+  ): Promise<void> {
+    const started = Date.now();
+    const snapshotCase = { id: entry.id, name: entry.input.name, input_diff: entry.input.input_diff, input_meta: entry.input.input_meta, expectation: entry.input.expectation };
+    let result: EvalTrialResult;
+    try {
+      const llm = await this.container.llm(provider);
+      result = (await reviewCase({ llm, config, model: entry.model, snapshotCase, trial: 1 })).result;
+    } catch (err) {
+      result = errorResult(snapshotCase, 1, started, err);
+    }
+    this.trials.finish(entry.id, result);
+    this.logger?.info(
+      {
+        trial_id: entry.id,
+        agent_id: entry.agentId,
+        status: result.status,
+        tokens_in: result.tokens_in,
+        tokens_out: result.tokens_out,
+        duration_ms: result.duration_ms,
+        cost_usd: result.cost_usd,
+      },
+      'eval: test run finished',
+    );
+  }
+
+  /**
+   * The test run to store with a save, or null (AC-58 to AC-60): it must be in
+   * memory, ended, of this workspace and agent, and of the same content.
+   */
+  private usableTrial(workspaceId: string, agentId: string, trialId: string | null | undefined, valid: EvalCaseInput): CaseTrialSave | null {
+    if (!trialId) return null;
+    const entry = this.trials.finishedFor(workspaceId, agentId, trialId);
+    if (!entry?.result || isContentChange(entry.input, valid)) return null;
+    return { started_at: entry.startedAt.toISOString(), agent_version: entry.agentVersion, model: entry.model, result: entry.result };
   }
 
   // ------------------------------------------------------------ draft
@@ -276,14 +361,5 @@ export class EvalService {
       );
     }
     return res.case;
-  }
-
-  private outcomeOf(
-    scored: Awaited<ReturnType<EvalRepository['latestScoredRun']>>,
-    record: EvalCaseRecord,
-  ) {
-    if (!scored) return null;
-    const trials = scored.results.filter((r) => r.case_id === record.id).map(outcomeTrial);
-    return lastOutcome(scored.run, record.contentVersion, trials);
   }
 }

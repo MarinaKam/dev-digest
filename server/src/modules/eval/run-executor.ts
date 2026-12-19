@@ -3,15 +3,12 @@
  * sends comes from the stored snapshot of the run (AC-22): the live agent, skills
  * and cases are never read. No retry of a trial (NFR-2), no `container.jobs`.
  */
-import { parseUnifiedDiff, reviewPullRequest } from '@devdigest/reviewer-core';
-import type { EvalSnapshotCase, EvalTrialResult, LLMProvider, Provider } from '@devdigest/shared';
-import { redactSecrets } from '../_shared/redact.js';
-import { oneLine } from '../_shared/one-line.js';
-import { evalTaskLine, usageOfFailure } from '../_shared/review-task.js';
+import type { EvalSnapshotCase, LLMProvider, Provider } from '@devdigest/shared';
 import type { Logger } from '../_shared/logger.js';
 import { EVAL_CONCURRENCY } from './constants.js';
-import { endOfRunLog, mapPool, stripUnstorable, sumCost } from './helpers.js';
-import { labelFinding, runMetrics, runStatus, scoreTrial, type ScoredTrial } from './scoring.js';
+import { endOfRunLog, mapPool, sumCost } from './helpers.js';
+import { reasonOf, reviewCase, type ReviewedTrial } from './review-case.js';
+import { runMetrics, runStatus, type ScoredTrial } from './scoring.js';
 import type { EvalRunFinish, EvalRunRecord, EvalRunSnapshot, EvalRunStore } from './types.js';
 
 export interface EvalRunExecutorDeps {
@@ -21,12 +18,7 @@ export interface EvalRunExecutorDeps {
   logger?: Logger;
 }
 
-/** One finished trial and whether a model call was made for it (D-P11). */
-interface Trial {
-  result: EvalTrialResult;
-  type: EvalSnapshotCase['expectation']['type'];
-  called: boolean;
-}
+type Trial = ReviewedTrial;
 
 /** Shared by the pool workers: once set, no further trial starts. */
 interface RunState {
@@ -40,8 +32,6 @@ interface RunState {
 }
 
 class StopTrial extends Error {}
-
-const reasonOf = (err: unknown): string => oneLine(redactSecrets(stripUnstorable(err instanceof Error ? err.message : String(err))));
 
 export class EvalRunExecutor {
   constructor(private deps: EvalRunExecutorDeps) {}
@@ -181,64 +171,16 @@ export class EvalRunExecutor {
     trial: number,
     stopped: () => boolean,
   ): Promise<Trial> {
-    const started = Date.now();
-    const { expectation } = snapshotCase;
-    let called = false;
-    try {
-      const diff = parseUnifiedDiff(snapshotCase.input_diff);
-      called = true;
-      const outcome = await reviewPullRequest({
-        systemPrompt: snapshot.config.system_prompt,
-        model: snapshot.model,
-        diff,
-        llm,
-        strategy: snapshot.config.strategy,
-        ...(snapshot.config.skills.length > 0 ? { skills: snapshot.config.skills } : {}),
-        ...(snapshotCase.input_meta.body ? { prDescription: snapshotCase.input_meta.body } : {}),
-        task: evalTaskLine(snapshotCase.input_meta.title),
-        checkCancelled: () => {
-          if (stopped()) throw new StopTrial('stopped');
-        },
-      });
-      const findings = outcome.review.findings;
-      const labels = findings.map((f) => labelFinding(f, expectation));
-      return {
-        type: expectation.type,
-        called,
-        result: {
-          case_id: snapshotCase.id,
-          trial,
-          status: 'answered',
-          error: null,
-          pass: scoreTrial(labels, expectation),
-          kept: stripUnstorable(findings.map((finding, i) => ({ finding, label: labels[i] ?? 'unlabelled' }))),
-          dropped: stripUnstorable(outcome.dropped),
-          duration_ms: Date.now() - started,
-          tokens_in: outcome.tokensIn,
-          tokens_out: outcome.tokensOut,
-          cost_usd: outcome.costUsd ?? null,
-        },
-      };
-    } catch (err) {
-      const usage = usageOfFailure(err);
-      return {
-        type: expectation.type,
-        called,
-        result: {
-          case_id: snapshotCase.id,
-          trial,
-          status: 'error',
-          error: reasonOf(err),
-          pass: null,
-          kept: [],
-          dropped: [],
-          duration_ms: Date.now() - started,
-          tokens_in: usage?.tokensIn ?? 0,
-          tokens_out: usage?.tokensOut ?? 0,
-          cost_usd: usage?.costUsd ?? null,
-        },
-      };
-    }
+    return reviewCase({
+      llm,
+      config: snapshot.config,
+      model: snapshot.model,
+      snapshotCase,
+      trial,
+      checkCancelled: () => {
+        if (stopped()) throw new StopTrial('stopped');
+      },
+    });
   }
 
   /** The end state: status by AC-28, metrics and cost by D-P11 / D-P12. */
