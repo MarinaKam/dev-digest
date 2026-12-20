@@ -6,6 +6,7 @@ import {
   EvalCase,
   EvalCaseDraft,
   EvalCaseList,
+  EvalCaseTrial,
   EvalDashboard,
   EvalRunDetail,
   EvalRunSummary,
@@ -101,6 +102,19 @@ export function makeEvalTrialResult(overrides: Partial<EvalTrialResult> = {}): E
     tokens_in: 12000,
     tokens_out: 1500,
     cost_usd: 0.0123,
+    ...overrides,
+  });
+}
+
+export const EVAL_TRIAL_ID = "4b1d2c3e-6f7a-4e8b-9c0d-1a2b3c4d5e6f";
+
+export function makeEvalCaseTrial(overrides: Partial<EvalCaseTrial> = {}): EvalCaseTrial {
+  return EvalCaseTrial.strict().parse({
+    id: EVAL_TRIAL_ID,
+    agent_id: EVAL_AGENT_ID,
+    model: "gpt-4.1",
+    status: "finished",
+    result: makeEvalTrialResult(),
     ...overrides,
   });
 }

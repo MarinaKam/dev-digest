@@ -29,6 +29,48 @@ text. Change the instructions in `AGENTS.md`.
 - Whole stack: `./scripts/dev.sh` (`--db-only` for Postgres + migrate + seed)
 - There is no root `package.json`. Run package commands inside the package.
 
+### Eval commands
+Run the first group in `evals/`, the last two rows in `server/`.
+
+| Command | What it does | Cost |
+|---|---|---|
+| `pnpm eval:quality` | structure, frontmatter and links of every `SKILL.md` | free |
+| `pnpm exec vitest run src --reporter=default` | unit tests of the eval engine | free |
+| `pnpm eval:log` · `pnpm eval:log --check` · `pnpm eval:log --stale` | write the log of the last run to `evals/logs/` · check the logs · list the artifacts without a fresh log | free |
+| `pnpm exec vitest run skills/<name>/<name>.eval.ts` | evals of one skill | model sessions |
+| `pnpm exec vitest run agents/<name>/<name>.eval.ts` | evals of one agent | model sessions |
+| `pnpm eval:workflow` | does this file route to the right docs, skills and subagents | 6 model sessions |
+| `pnpm eval:repeat <path> -n 5 --label <label>`, then `pnpm eval:delta <label> <label>` | a series of one eval, then the difference of two series | model sessions × n |
+| `pnpm eval` · `pnpm eval:skills` · `pnpm eval:agents` · `pnpm eval:benchmark` | everything · all skills · all agents · with and without the artifact | model sessions, many |
+| `pnpm verify:l06` (`server/`) | the Eval Pipeline of the app: scoring, snapshot, contracts, curated cases, routes | free |
+| `pnpm eval:load-cases --agent "Security Reviewer"` (`server/`) | adds the curated cases to the development database; the user runs it | free |
+
+### Which eval run a change needs
+Find the changed path, run that row on the finished version, before the push.
+
+| Changed | Run | Who starts it |
+|---|---|---|
+| `.claude/skills/<name>/**` or `evals/skills/<name>/**` | `pnpm eval:quality`; then the evals of that skill when `evals/skills/<name>/` exists | the agent, without asking |
+| `.claude/agents/<name>.md` or `evals/agents/<name>/**` | the evals of that agent when `evals/agents/<name>/` exists; `pnpm eval:workflow` when its `description` or its name changed | the agent; the workflow run needs the user's yes |
+| `AGENTS.md` / `CLAUDE.md` in the root, `evals/workflow/**` | `pnpm eval:workflow` | the user's yes |
+| `evals/src/**` | `pnpm typecheck` and the engine unit tests | the agent |
+| The system prompt, model or linked skills of a reviewer agent in the app (`docs/agent-prompts/**`) | "Run all evals" on the Evals tab of that agent, before and after, then Compare | the user's yes, it costs money |
+| `server/src/modules/eval/**`, the eval contracts | `pnpm verify:l06` | the agent |
+
+- A skill or an agent without a folder in `evals/` has no eval: say so in the report
+  instead of running another one.
+- A model session uses the Claude subscription, or bills tokens with
+  `EVAL_BACKEND=openrouter`. Where the table says "the user's yes", ask first and name
+  the number of sessions. The same holds for every `vitest run` without the `src`
+  filter, a series, a benchmark and the whole suite.
+- "Without asking" is an exception the user approved: the main session runs the evals of
+  only the changed artifact, once, on the subscription. Then it writes the log with
+  `pnpm eval:log`, commits `evals/logs/` and reports the numbers, a failed case too. It
+  does not repeat a run to get a better number.
+- With a fresh log the pull request costs nothing. Without one `.github/workflows/evals.yml`
+  runs the changed evals itself through OpenRouter and costs money on every push. The
+  workflow evals run on GitHub only by hand.
+
 ## Verify a change
 Run the checks of every package you touched, inside that package. A change is
 not done until they pass; quote the output, do not summarise it.
@@ -57,19 +99,8 @@ not done until they pass; quote the output, do not summarise it.
 - A change to a route or a query needs the integration tests, not only the
   unit tests.
 - A UI change is also checked in the running app; reload the tab first.
-- In `evals/`, `pnpm eval`, `eval:skills`, `eval:agents`, `eval:workflow`, `eval:repeat`,
-  `eval:benchmark` and any `vitest run` without the `src` filter start real model sessions: they use the Claude subscription, or bill
-  tokens with `EVAL_BACKEND=openrouter`. Run them only with the user's yes, and name the
-  number of sessions first.
-- One exception, approved by the user: a skill or an agent with a folder in `evals/`, or its cases,
-  changed. Before the push the main session runs the evals of only that artifact without asking, once
-  on the finished version and on the subscription:
-  `pnpm exec vitest run <skills|agents>/<name>/<name>.eval.ts`. Then it writes the log with
-  `pnpm eval:log` (free), commits `evals/logs/` and reports the numbers, a failed case too. It does not
-  repeat a run to get a better number. Everything else in the list above still needs the user's yes.
-- With a fresh log the pull request costs nothing. Without one `.github/workflows/evals.yml` runs the
-  changed evals itself through OpenRouter and costs money on every push. The workflow evals run on
-  GitHub only by hand.
+- A change to a skill, an agent, this file or a product prompt also needs its eval run:
+  "Which eval run a change needs" above.
 
 ## UI check
 A change in `client/src/**`, or in a route the UI calls, is tried in the running

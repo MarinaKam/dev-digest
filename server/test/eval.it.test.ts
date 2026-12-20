@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import type {
   EvalCaseDraft,
   EvalCaseInput,
   EvalCaseList,
+  EvalCaseTrial,
   EvalDashboard,
   EvalRunConfig,
   EvalRunDetail,
@@ -378,7 +379,7 @@ d('eval repository', () => {
       await repo.finishRun(second.run.id, finish({ status: 'failed', error: 'x' }));
 
       const scored = await repo.latestScoredRun(ws, agent);
-      expect(scored?.run).toEqual({ id: first.run.id, datasetVersion: 1 });
+      expect(scored?.run).toEqual({ id: first.run.id, datasetVersion: 1, startedAt: expect.any(Date) });
       expect(scored?.results.map((r) => r.case_id)).toEqual([c.id]);
       expect(await repo.latestScoredRun(otherWs, agent)).toBeNull();
 
@@ -500,6 +501,8 @@ class GatedLLM extends MockLLMProvider {
   private open: () => void = () => {};
   /** When set, the model answers this instead of REVIEW. */
   dirty: unknown = null;
+  /** When set, every call fails with it (after the request is recorded). */
+  failWith: Error | null = null;
   constructor() {
     super('openai', { structured: REVIEW });
   }
@@ -517,6 +520,11 @@ class GatedLLM extends MockLLMProvider {
   override async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     // Record and compute first, so a test sees the request before it opens the gate.
     let result: Promise<StructuredResult<T>>;
+    if (this.failWith) {
+      this.calls.push({ method: 'completeStructured', req });
+      await this.gate;
+      throw this.failWith;
+    }
     if (this.dirty === null) result = super.completeStructured(req);
     else {
       this.calls.push({ method: 'completeStructured', req });
@@ -1115,8 +1123,8 @@ d('eval routes (Testcontainers pg)', () => {
       const outcomes = async () => new Map((await listOf(agent)).cases.map((c) => [c.name, c.last_outcome]));
       expect(await outcomes()).toEqual(
         new Map([
-          ['finds-b', { run_id: run.id, outcome: 'failed', trials: 1, trials_passed: 0, matched: 0, outdated: false }],
-          ['no-flag', { run_id: run.id, outcome: 'passed', trials: 1, trials_passed: 1, matched: 0, outdated: false }],
+          ['finds-b', { source: 'run', run_id: run.id, outcome: 'failed', trials: 1, trials_passed: 0, matched: 0, outdated: false }],
+          ['no-flag', { source: 'run', run_id: run.id, outcome: 'passed', trials: 1, trials_passed: 1, matched: 0, outdated: false }],
         ]),
       );
 
@@ -1349,6 +1357,240 @@ d('eval routes (Testcontainers pg)', () => {
     });
   });
 
+  // ---- test run of one unsaved case (AC-55 to AC-60)
+
+  describe('test run of one case', () => {
+    const startTrial = (agentId: string, payload: unknown = payloadOf('probe')) =>
+      call('POST', `/agents/${agentId}/eval-case-trials`, payload);
+    const trialOf = async (id: string) => {
+      const res = await call('GET', `/eval/case-trials/${id}`);
+      expect(res.statusCode).toBe(200);
+      return body<EvalCaseTrial>(res);
+    };
+    const settleTrial = async (id: string) => {
+      await waitFor(async () => (await trialOf(id)).status === 'finished');
+      return trialOf(id);
+    };
+    /** Starts a test run and waits until it ended. */
+    async function ranTrial(agentId: string, payload: EvalCaseInput = payloadOf('probe')) {
+      const res = await startTrial(agentId, payload);
+      expect(res.statusCode).toBe(202);
+      return settleTrial(body<EvalCaseTrial>(res).id);
+    }
+    const save = (agentId: string, payload: EvalCaseInput, trialId: string | null) =>
+      call('POST', `/agents/${agentId}/eval-cases`, { ...payload, trial_id: trialId });
+    const rows = async () => ({
+      cases: (await pg.handle.db.select().from(t.evalCases)).length,
+      runs: (await pg.handle.db.select().from(t.evalRuns)).length,
+      results: (await pg.handle.db.select().from(t.evalRunResults)).length,
+      datasets: await pg.handle.db.select().from(t.evalDatasets),
+    });
+    const TRIAL_OUTCOME = { source: 'trial', run_id: null, outcome: 'failed', trials: 1, trials_passed: 0, matched: 0, outdated: false };
+
+    it('reviews once with the agent, shows running then finished, and stores nothing (AC-56, AC-57)', async () => {
+      const agent = await newAgent();
+      await addCase(agent, 'existing');
+      const before = { list: await listOf(agent), runs: await call('GET', `/agents/${agent}/eval-runs`), board: await call('GET', '/eval/dashboard'), rows: await rows() };
+      const calls = llm.requests.length;
+      await gated(async () => {
+        const res = await startTrial(agent);
+        expect(res.statusCode).toBe(202);
+        expect(body<EvalCaseTrial>(res)).toMatchObject({ agent_id: agent, model: 'gpt-4.1', status: 'running', result: null });
+        expect(await trialOf(body<EvalCaseTrial>(res).id)).toMatchObject({ status: 'running', result: null });
+      });
+      await waitFor(() => llm.requests.length > calls);
+      const last = await ranTrial(agent);
+      expect(last.result).toMatchObject({ status: 'answered', pass: false, trial: 1 });
+      expect(JSON.stringify(llm.requests.at(-1)?.messages)).toContain('Original prompt.');
+      expect(await listOf(agent)).toEqual(before.list);
+      expect((await call('GET', `/agents/${agent}/eval-runs`)).payload).toBe(before.runs.payload);
+      expect((await call('GET', '/eval/dashboard')).payload).toBe(before.board.payload);
+      expect(await rows()).toEqual(before.rows);
+    });
+
+    it('refuses an invalid case with 422 at its field and makes no model call (AC-56)', async () => {
+      const agent = await newAgent();
+      const calls = llm.requests.length;
+      for (const bad of [
+        payloadOf('probe', { expectation: { type: 'must_find', file: 'src/missing.ts', start_line: 2, end_line: 2 } }),
+        payloadOf('probe', { expectation: { type: 'must_find', file: 'src/a.ts', start_line: 40, end_line: 41 } }),
+        payloadOf('probe', { input_diff: 'not a diff' }),
+      ]) {
+        const res = await startTrial(agent, bad);
+        expect([res.statusCode, code(res)]).toEqual([422, 'eval_case_invalid']);
+      }
+      expect(llm.requests.length).toBe(calls);
+    });
+
+    it('answers 429 to the 11th request in a minute', async () => {
+      const agent = await newAgent();
+      const limited = await buildApp({ config: configOf({ nodeEnv: 'development' }), db: pg.handle.db, overrides: overrides() });
+      try {
+        const codes: number[] = [];
+        for (let i = 0; i < 11; i++) {
+          const res = await limited.inject({ method: 'POST', url: `/agents/${agent}/eval-case-trials`, payload: payloadOf('probe', { input_diff: 'x' }) });
+          codes.push(res.statusCode);
+        }
+        expect(codes.slice(0, 10)).toEqual(Array(10).fill(422));
+        expect(codes[10]).toBe(429);
+      } finally {
+        await limited.close();
+      }
+    });
+
+    it('stores the result with the saved case as outcome source trial, for a new and for a saved case (AC-58)', async () => {
+      const agent = await newAgent();
+      const runsBefore = body<EvalRunSummary[]>(await call('GET', `/agents/${agent}/eval-runs`));
+      const trial = await ranTrial(agent, payloadOf('with-trial'));
+      const created = await save(agent, payloadOf('with-trial'), trial.id);
+      expect(created.statusCode).toBe(201);
+      expect(body<EvalCase>(created).last_outcome).toEqual(TRIAL_OUTCOME);
+      expect((await listOf(agent)).cases[0]?.last_outcome).toEqual(TRIAL_OUTCOME);
+      expect(body<EvalRunSummary[]>(await call('GET', `/agents/${agent}/eval-runs`))).toEqual(runsBefore);
+
+      const plain = await addCase(agent, 'saved-plain');
+      expect(plain.last_outcome).toBeNull();
+      const second = await ranTrial(agent, payloadOf('saved-plain'));
+      const put = await call('PUT', `/eval/cases/${plain.id}`, { ...payloadOf('saved-plain'), trial_id: second.id });
+      expect(put.statusCode).toBe(200);
+      expect(body<EvalCase>(put).last_outcome).toEqual(TRIAL_OUTCOME);
+    });
+
+    it('saves normally without the result when the content changed, the run is unfinished, or the id is unknown or of another agent (AC-59, AC-60)', async () => {
+      const agent = await newAgent();
+      const ran = await ranTrial(agent, payloadOf('x'));
+      const changed = await save(agent, payloadOf('changed', { input_meta: { title: 'Other title', body: 'Adds b.', head_sha: null } }), ran.id);
+      expect([changed.statusCode, body<EvalCase>(changed).last_outcome]).toEqual([201, null]);
+      const unknown = await save(agent, payloadOf('unknown'), randomUUID());
+      expect([unknown.statusCode, body<EvalCase>(unknown).last_outcome]).toEqual([201, null]);
+
+      const otherAgent = await newAgent();
+      const foreignTrial = await ranTrial(otherAgent, payloadOf('agent-scope'));
+      const crossed = await save(agent, payloadOf('agent-scope'), foreignTrial.id);
+      expect([crossed.statusCode, body<EvalCase>(crossed).last_outcome]).toEqual([201, null]);
+      // The same trial does count for its own agent.
+      expect(body<EvalCase>(await save(otherAgent, payloadOf('agent-scope'), foreignTrial.id)).last_outcome).toEqual(TRIAL_OUTCOME);
+
+      let unfinishedId = '';
+      await gated(async () => {
+        unfinishedId = body<EvalCaseTrial>(await startTrial(agent, payloadOf('later'))).id;
+        const early = await save(agent, payloadOf('later'), unfinishedId);
+        expect([early.statusCode, body<EvalCase>(early).last_outcome]).toEqual([201, null]);
+      });
+      await settleTrial(unfinishedId);
+      expect((await listOf(agent)).cases.map((c) => [c.name, c.last_outcome])).toEqual([
+        ['changed', null],
+        ['unknown', null],
+        ['agent-scope', null],
+        ['later', null],
+      ]);
+      // An update with an unusable id leaves the case outcome as it is: still none.
+      const stale = await call('PUT', `/eval/cases/${body<EvalCase>(changed).id}`, { ...payloadOf('changed'), trial_id: randomUUID() });
+      expect([stale.statusCode, body<EvalCase>(stale).last_outcome]).toEqual([200, null]);
+    });
+
+    it('ignores the test run of another workspace even with its id (AC-60)', async () => {
+      const [foreignAgent] = await pg.handle.db
+        .insert(t.agents)
+        .values({ workspaceId: otherWs, name: `trial-foreign-${++n}`, provider: 'openai', model: 'm', systemPrompt: 'p' })
+        .returning();
+      if (!foreignAgent) throw new Error('no agent');
+      const service = new EvalService(app.container);
+      const started = await service.startTrial(otherWs, foreignAgent.id, payloadOf('shared-name'));
+      await waitFor(() => service.getTrial(otherWs, started.id).status === 'finished');
+      expect(() => service.getTrial(ws, started.id)).toThrow(/not found/i);
+      // Same agent id and id of the trial, but the wrong workspace: nothing is taken over.
+      const own = await service.createCase(ws, await newAgent(), { ...payloadOf('shared-name'), trial_id: started.id });
+      expect(own.last_outcome).toBeNull();
+      const control = await service.createCase(otherWs, foreignAgent.id, { ...payloadOf('shared-name'), trial_id: started.id });
+      expect(control.last_outcome).toMatchObject({ source: 'trial' });
+    });
+
+    it('is replaced by a later run, and replaces an earlier run (AC-58)', async () => {
+      const agent = await newAgent();
+      const trial = await ranTrial(agent, payloadOf('order'));
+      const created = body<EvalCase>(await save(agent, payloadOf('order'), trial.id));
+      expect(created.last_outcome?.source).toBe('trial');
+      await wait(5);
+      const run = body<EvalRunSummary>(await startRun(agent));
+      expect((await settle(run.id)).status).toBe('done');
+      expect((await listOf(agent)).cases[0]?.last_outcome).toMatchObject({ source: 'run', run_id: run.id });
+
+      await wait(5);
+      const later = await ranTrial(agent, payloadOf('order'));
+      const put = await call('PUT', `/eval/cases/${created.id}`, { ...payloadOf('order'), trial_id: later.id });
+      expect(body<EvalCase>(put).last_outcome).toEqual(TRIAL_OUTCOME);
+      expect((await listOf(agent)).cases[0]?.last_outcome).toEqual(TRIAL_OUTCOME);
+    });
+
+    it('tests a case whose source finding no longer exists (AC-51, AC-55)', async () => {
+      const agent = await newAgent();
+      const trial = await ranTrial(agent, payloadOf('finding-gone', { source_finding_id: randomUUID() }));
+      expect(trial.result?.status).toBe('answered');
+    });
+
+    it('does not replace a newer saved test run with an older one of the same content', async () => {
+      const agent = await newAgent();
+      const older = await ranTrial(agent, payloadOf('two-tabs'));
+      await wait(5);
+      const newer = await ranTrial(agent, payloadOf('two-tabs'));
+      const created = body<EvalCase>(await save(agent, payloadOf('two-tabs'), newer.id));
+      await call('PUT', `/eval/cases/${created.id}`, { ...payloadOf('two-tabs'), trial_id: older.id });
+      const [row] = await pg.handle.db.select().from(t.evalCases).where(eq(t.evalCases.id, created.id));
+      expect(row?.lastTrial).toMatchObject({ result: { case_id: newer.id } });
+    });
+
+    it('is outdated after a content edit and stays current after a rename (AC-14, AC-58)', async () => {
+      const agent = await newAgent();
+      const trial = await ranTrial(agent, payloadOf('edit-me'));
+      const created = body<EvalCase>(await save(agent, payloadOf('edit-me'), trial.id));
+      const renamed = await call('PUT', `/eval/cases/${created.id}`, payloadOf('renamed', { notes: 'n' }));
+      expect(body<EvalCase>(renamed).last_outcome).toEqual(TRIAL_OUTCOME);
+      const edited = await call('PUT', `/eval/cases/${created.id}`, payloadOf('renamed', { input_meta: { title: 'New title', body: 'Adds b.', head_sha: null } }));
+      expect(body<EvalCase>(edited).last_outcome).toEqual({ ...TRIAL_OUTCOME, outdated: true });
+      expect((await listOf(agent)).cases[0]?.last_outcome).toEqual({ ...TRIAL_OUTCOME, outdated: true });
+    });
+
+    it('ends as error when the model fails or the provider is not configured, never stuck running (AC-56)', async () => {
+      const agent = await newAgent();
+      llm.failWith = new Error('model exploded');
+      try {
+        const failed = await ranTrial(agent, payloadOf('boom'));
+        expect(failed.result).toMatchObject({ status: 'error', pass: null });
+        expect(failed.result?.error).toContain('model exploded');
+      } finally {
+        llm.failWith = null;
+      }
+      const spy = vi.spyOn(app.container, 'llm').mockRejectedValueOnce(new Error('provider openai is not configured'));
+      try {
+        const missing = await ranTrial(agent, payloadOf('no-provider'));
+        expect(missing.status).toBe('finished');
+        expect(missing.result).toMatchObject({ status: 'error', pass: null, tokens_in: 0 });
+        expect(missing.result?.error).toContain('not configured');
+        const saved = await save(agent, payloadOf('no-provider'), missing.id);
+        expect(body<EvalCase>(saved).last_outcome).toMatchObject({ source: 'trial', outcome: 'error' });
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('refuses the 4th test run at once with 409 eval_trial_busy, and accepts one when they ended', async () => {
+      const agent = await newAgent();
+      const ids: string[] = [];
+      await gated(async () => {
+        for (let i = 0; i < 3; i++) {
+          const res = await startTrial(agent);
+          expect(res.statusCode).toBe(202);
+          ids.push(body<EvalCaseTrial>(res).id);
+        }
+        const fourth = await startTrial(await newAgent());
+        expect([fourth.statusCode, code(fourth)]).toEqual([409, 'eval_trial_busy']);
+      });
+      for (const id of ids) await settleTrial(id);
+      expect((await startTrial(agent)).statusCode).toBe(202);
+    });
+  });
+
   describe('unknown and foreign ids', () => {
     it('are 404 on every route with an id, and a foreign row stays untouched', async () => {
       const [foreignAgent] = await pg.handle.db
@@ -1381,6 +1623,8 @@ d('eval routes (Testcontainers pg)', () => {
         ['POST', `/agents/${agentId}/eval-runs`, {}],
         ['GET', `/agents/${agentId}/eval-runs`, undefined],
         ['GET', `/eval/runs/${runId}`, undefined],
+        ['POST', `/agents/${agentId}/eval-case-trials`, payloadOf('probe')],
+        ['GET', `/eval/case-trials/${runId}`, undefined],
       ] as const;
       const unknown = routes(randomUUID(), randomUUID(), randomUUID(), randomUUID());
       const foreign = routes(foreignAgent.id, made.case.id, run.run.id, foreignFinding.findingId);
@@ -1409,7 +1653,7 @@ d('eval routes (Testcontainers pg)', () => {
     });
 
     it('a malformed id is 422, not a server error', async () => {
-      for (const url of ['/agents/nope/eval-cases', '/eval/runs/nope', '/findings/nope/eval-case-draft']) {
+      for (const url of ['/agents/nope/eval-cases', '/eval/runs/nope', '/findings/nope/eval-case-draft', '/eval/case-trials/nope']) {
         expect((await call('GET', url)).statusCode).toBe(422);
       }
     });

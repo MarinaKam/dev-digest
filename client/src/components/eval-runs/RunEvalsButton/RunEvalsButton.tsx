@@ -15,6 +15,8 @@ export interface RunEvalsButtonProps {
   caseCount: number;
   /** A run of this agent is running now. */
   running?: boolean;
+  /** A small secondary button for a list header; the default is the primary button. */
+  compact?: boolean;
   onStarted?: (run: EvalRunSummary) => void;
 }
 
@@ -31,7 +33,7 @@ function errorKey(error: unknown): "errorInProgress" | "errorTooMany" | "errorNo
 }
 
 /** Run button: disabled with a hint without cases or during a run; starts only after the dialog is confirmed. */
-export function RunEvalsButton({ agentId, agentName, model, caseCount, running, onStarted }: RunEvalsButtonProps) {
+export function RunEvalsButton({ agentId, agentName, model, caseCount, running, compact, onStarted }: RunEvalsButtonProps) {
   const t = useTranslations("eval.runButton");
   const hintId = useId();
   const [open, setOpen] = useState(false);
@@ -61,7 +63,8 @@ export function RunEvalsButton({ agentId, agentName, model, caseCount, running, 
     <>
       <span style={WRAP_STYLE} title={hint ?? undefined}>
         <Button
-          kind="primary"
+          kind={compact ? "secondary" : "primary"}
+          size={compact ? "sm" : "md"}
           icon="Play"
           disabled={hint !== null}
           aria-describedby={hint ? hintId : undefined}

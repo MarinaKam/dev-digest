@@ -66,7 +66,8 @@ describe("EvalAgentView", () => {
     expect(screen.getByRole("status", { name: "Loading…" })).toBeInTheDocument();
     expect(await screen.findByText("No finished run yet, so there are no metrics.")).toBeInTheDocument();
     expect(screen.getByText("No finished run to plot yet.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run evals" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Run (all )?evals/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Run all evals" })).toBeInTheDocument();
   });
 
   it("shows an error state and a not-found state for an unknown agent", async () => {

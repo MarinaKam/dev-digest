@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { Badge, Button } from "@devdigest/ui";
 import type { Agent, EvalCase } from "@devdigest/shared";
 import { CaseEditorModal, CaseList } from "@/components/eval-case";
-import { EvalMetricCards, EvalRunsPanel } from "@/components/eval-runs";
+import { EvalMetricCards, EvalRunsPanel, RunEvalsButton } from "@/components/eval-runs";
 import { useEvalCases, useEvalRuns } from "@/lib/hooks/evals";
 import { hasMetrics } from "@/lib/eval-metrics";
 
@@ -50,13 +50,18 @@ function EvalsContent({ agent, cases, runs, onEditing }: ContentProps) {
         cases={cases.data?.cases ?? []}
         onNew={() => onEditing({ kind: "create" })}
         onEdit={(evalCase) => onEditing({ kind: "edit", evalCase })}
+        actions={
+          <RunEvalsButton
+            agentId={agent.id}
+            agentName={agent.name}
+            model={agent.model}
+            caseCount={cases.data?.cases.length ?? 0}
+            running={runs.data?.some((r) => r.status === "running")}
+            compact
+          />
+        }
       />
-      <EvalRunsPanel
-        agentId={agent.id}
-        agentName={agent.name}
-        model={agent.model}
-        caseCount={cases.data?.cases.length ?? 0}
-      />
+      <EvalRunsPanel agentId={agent.id} />
     </>
   );
 }
@@ -73,7 +78,7 @@ export function EvalsTab({ agent }: { agent: Agent }) {
         <h2 style={{ fontSize: 16, margin: 0 }}>{t("title")}</h2>
         {cases.data && <Badge>{t("datasetVersion", { version: cases.data.dataset_version })}</Badge>}
         <Link href={`/eval/${agent.id}`} style={{ marginLeft: "auto", fontSize: 13 }}>
-          {t("dashboardLink")}
+          {t("dashboardLink")} <span aria-hidden="true">→</span>
         </Link>
       </div>
       <EvalsContent agent={agent} cases={cases} runs={runs} onEditing={setEditing} />

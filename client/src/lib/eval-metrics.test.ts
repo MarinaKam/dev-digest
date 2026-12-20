@@ -47,7 +47,7 @@ describe("deltaPoints", () => {
 describe("passingCount", () => {
   it("counts only cases with an outcome (3 passed, 2 failed, 1 never run)", () => {
     const out = (outcome: "passed" | "failed") => ({
-      run_id: "r", outcome, trials: 1, trials_passed: outcome === "passed" ? 1 : 0, matched: 0, outdated: false,
+      source: "run" as const, run_id: "r", outcome, trials: 1, trials_passed: outcome === "passed" ? 1 : 0, matched: 0, outdated: false,
     });
     const cases = [
       ...[1, 2, 3].map((i) => makeEvalCase({ id: `p${i}`, last_outcome: out("passed") })),

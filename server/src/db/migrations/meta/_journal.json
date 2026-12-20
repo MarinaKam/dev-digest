@@ -134,6 +134,13 @@
       "when": 1797143403549,
       "tag": "0018_striped_talon",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797705637291,
+      "tag": "0019_same_boomerang",
+      "breakpoints": true
     }
   ]
 }

@@ -38,7 +38,10 @@
     "types": {
       "must_find": "Must find a finding",
       "must_not_flag": "Must not flag"
-    }
+    },
+    "run": "Run case",
+    "running": "Running…",
+    "runHint": "Run case sends this case to the agent's model, makes at least one model call, and saves nothing."
   },
   "errors": {
     "required": "This field is required.",
@@ -49,7 +52,10 @@
     "lineOrder": "The first line must not be after the last line.",
     "nameTaken": "This agent already has a case with that name.",
     "invalid": "This value was refused.",
-    "general": "The case could not be saved."
+    "general": "The case could not be saved.",
+    "trialBusy": "A test run is already in progress. Wait for it to finish.",
+    "trialTooMany": "Too many test runs were started. Wait a moment and try again.",
+    "trialFailed": "The test run could not be started."
   },
   "list": {
     "title": "Eval cases",
@@ -79,6 +85,16 @@
     "confirmYes": "Delete case",
     "confirmNo": "Keep",
     "deleting": "Deleting…",
-    "deleteFailed": "The case could not be deleted."
+    "deleteFailed": "The case could not be deleted.",
+    "testRun": "test run"
+  },
+  "trial": {
+    "running": "The test run is running. A save now stores the case without its result.",
+    "willSave": "Saving now stores this result with the case.",
+    "stale": "This result belongs to the earlier content of the case and will not be saved. Run the case again to test the current content.",
+    "lostGone": "This test run is gone (the server restarted). Run the case again.",
+    "lostError": "The result of the test run could not be read. Run the case again.",
+    "resultTitle": "Result of the test run",
+    "model": "Tested with {model}."
   }
 }

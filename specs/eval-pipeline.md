@@ -14,6 +14,10 @@ there), the design screens, and the code at `6ef6635c` cited as `path:line`.
 Scope rule (user, 2026-12-12): what a homework screenshot shows but the
 homework text does not ask for is not built.
 
+Amended 2026-12-19 after the mentor review of the homework: "Run case" moves from
+the non-goals into the scope (AC-55 to AC-60), and the Evals tab names its run
+button and its dashboard link as the design does (AC-40, AC-61).
+
 ## Problem and user
 
 **Who.** A DevDigest user who maintains a reviewer agent and changes its system
@@ -49,8 +53,7 @@ worse.
 ### Non-goals
 - Shown on a screenshot or in the mock, not asked for in the text, so not built:
   Promote in the compare window, the Evals tab on the Skill page and any
-  skill-owned case, Run all agents, Run case, Run on save, the 30 days filter,
-  the Files tab, Linked issue, the raw JSON editor with "Finding skeleton", the
+  skill-owned case, Run all agents, Run on save, the 30 days filter, the Files tab, Linked issue, the raw JSON editor with "Finding skeleton", the
   agent switcher and the precision alert on the dashboard.
 - Own-skill evals in `evals/` (P3.1–P3.3) and the `git push` hook (P3.8–P3.10) are
   not part of this product feature. They ship in the same branch (user, 2026-12-12)
@@ -73,6 +76,7 @@ worse.
 | Trial | One review of one case inside a run |
 | Run | One agent configuration over the whole case set, 1 to 5 trials per case |
 | Kept / dropped finding | A finding that passed / failed the grounding gate |
+| Test run | One review of one unsaved case, started from the case dialog. Not a run: it has no metrics and no place in the history |
 | Prompt version | The agent's version number at the start of the run |
 | Grounding pass rate | The metric the design labels "Citation accuracy" |
 
@@ -148,8 +152,9 @@ worse.
   Observable: after a save, the list and a new opening show the new values.
   Covers: US-2
 - AC-13: The system shall show for each case its name, its type, its location, the
-  severity and category when known, and its outcome in the agent's latest
-  `done` or `partial` run: passed, failed, error, or "never run".
+  severity and category when known, and its outcome: passed, failed, error, or
+  "never run". The outcome comes from the agent's latest `done` or `partial` run, or
+  from the test run saved with the case, whichever started later (AC-58).
   Observable: rows such as "expected 1 finding, got 0"; icon plus text for the
   outcome. "Got" is the number of kept findings that overlap the expected lines;
   with several trials the row shows "passed 2 of 3 trials". Covers: US-2, US-4
@@ -273,7 +278,8 @@ A number is never reused: undoing an edit gives a new version, not the old one.
   Observable: a failed case shows what was expected and what came. Covers: US-4
 - AC-40: The system shall show in a new tab "Evals" of the agent editor the metrics
   of the latest run that has metrics, the case list, and the run history, newest
-  first, with the comparison.
+  first, with the comparison. "Run all evals" stands next to the case list and
+  "View full dashboard" next to the metrics.
   Observable: the tab opens by URL; states for loading, error, no cases, no runs.
   Covers: US-5
 - AC-41: The system shall enable Compare only when exactly two runs that have
@@ -315,6 +321,41 @@ A number is never reused: undoing an edit gives a new version, not the old one.
   metrics only when both runs are `done`, with the same dataset version and the
   same trials.
   Observable: otherwise no arrow, and a short reason. Covers: US-6
+
+### Test run of one case
+- AC-55: The system shall offer "Run case" in the case dialog next to Save, for a
+  case from a finding, a new case and a saved one, and say before the press that it
+  makes at least one model call and saves nothing.
+  Observable: the button and the sentence in the dialog. Covers: US-1, US-2
+- AC-56: WHEN the user presses "Run case", the system shall check the case by the
+  rules of a save, then review it once with the agent's current prompt, model and
+  skills, under the rules of AC-24 and AC-32 to AC-34, and store nothing.
+  A taken name is refused only by the save: the result stays valid after a rename.
+  Observable: an invalid case is refused at its field without a model call; the case
+  list, the dataset version, the run history and the dashboard are unchanged.
+  Covers: US-1, US-2
+- AC-57: WHILE a test run is running, the system shall show that in the dialog and
+  keep Save and Cancel usable. WHEN it ends, the system shall show passed, failed or
+  error, the kept findings with their label and the dropped ones with the reason.
+  Observable: the states in the dialog, without a page reload. Covers: US-4
+- AC-58: WHEN the user saves a case whose test run has ended and whose content
+  (AC-18) is still the one that ran, the system shall store that result with the case
+  as its outcome.
+  Observable: the case appears in the list at once with the outcome and the mark
+  "test run"; it counts in "N / M passing"; a later run of the agent replaces it; a
+  later content change marks it as outdated (AC-14). Covers: US-2, US-4
+- AC-59: IF the content changed after the test run, the test run has not ended, or
+  its result is no longer known, THEN the system shall save the case without that
+  result.
+  Observable: the dialog says so before the save; the case reads "never run".
+  Covers: US-2
+- AC-60: The system shall take the result of a test run only from its own memory,
+  never from the request.
+  Observable: the save sends an id; an unknown id, or one of another agent or
+  workspace, changes no outcome. Covers: US-2
+- AC-61: The system shall start "Run all evals" under the rules of AC-20, AC-25 and
+  AC-26, from the Evals tab and from the agent's dashboard page.
+  Observable: one button on each page. Covers: US-3
 
 ### Deletion and curated set
 - AC-50: WHEN the user deletes an agent, the system shall delete its cases, its runs
@@ -425,11 +466,13 @@ review of the same pull request.
 
 ## Non-functional requirements
 - NFR-1 (cost): `POST /agents/:id/eval-runs` accepts at most 10 requests a minute,
-  as `POST /pulls/:id/review` does.
+  as `POST /pulls/:id/review` does. `POST /agents/:id/eval-case-trials` has the
+  same limit.
 - NFR-2 (cost): a trial is never started again after it ended. The engine's own
   limits inside a trial stay as they are (2 repeated questions after an invalid
   answer, 12 minutes per call; `reviewer-core/src/review/run.ts:40-50`).
-- NFR-3 (load): one run has at most 3 model calls in flight.
+- NFR-3 (load): one run has at most 3 model calls in flight. At most 3 test runs
+  are running at once; a further one is refused.
 - NFR-4 (limits): diff up to 200,000 characters, name 80, PR title 300, PR
   description 20,000, notes 2,000. Above a limit: HTTP 422. The review prompt
   itself uses the first 4,000 characters of the description, as today.
@@ -535,18 +578,23 @@ status: answered | error, error?, pass?, kept: [finding + label], dropped: [find
 |---|---|---|
 | `GET /findings/:id/eval-case-draft` | Preview; stores nothing | 404; 409 `finding_not_decided`, `finding_without_agent`, `finding_not_in_diff` |
 | `GET /agents/:id/eval-cases` | `{ dataset_version, cases }` | 404 |
-| `POST /agents/:id/eval-cases` | Create | 404; 409 `eval_case_name_taken`; 422 `eval_case_invalid` |
-| `PUT /eval/cases/:id` | Edit | as above |
+| `POST /agents/:id/eval-cases` | Create; optional `trial_id` of a test run (AC-58) | 404; 409 `eval_case_name_taken`; 422 `eval_case_invalid` |
+| `PUT /eval/cases/:id` | Edit; optional `trial_id` | as above |
 | `DELETE /eval/cases/:id` | Delete | 404 |
 | `POST /agents/:id/eval-runs` | Body `{ trials }`; starts a run, answers with its summary at once | 404; 409 `eval_no_cases`, `eval_run_in_progress`; 429 |
 | `GET /agents/:id/eval-runs` | Summaries, newest first, at most 100 | 404 |
 | `GET /eval/runs/:id` | Detail | 404 |
+| `POST /agents/:id/eval-case-trials` | Body: a case; starts a test run, stores nothing | 404; 409 `eval_trial_busy`; 422 `eval_case_invalid`; 429 |
+| `GET /eval/case-trials/:id` | State and result of a test run | 404 (unknown, or lost with a restart) |
 | `GET /eval/dashboard` | `{ agents: [{ id, name, model, latest_run? }], recent_runs }` | — |
 
 Stored data: `eval_cases` gains the typed expectation; `eval_runs` becomes one row
 per run; new `eval_run_results` holds one row per case and trial. This is a new
 migration. Existing migrations are untouched. No code has ever written the two
 template tables, so no data is carried over. The user applies the migration.
+A second migration adds one empty column to `eval_cases` for the saved test run. A
+test run that is not saved lives only in the memory of the API process, as the state
+of a running review does; a restart loses it.
 
 ## Untrusted inputs
 | Input | Rule |

@@ -6,6 +6,8 @@ export { RunStatus } from "./RunStatus";
 export type { RunStatusProps } from "./RunStatus";
 export { RunDetailModal } from "./RunDetailModal";
 export type { RunDetailModalProps } from "./RunDetailModal";
+export { TrialBlock } from "./RunDetailModal";
+export type { TrialBlockProps } from "./RunDetailModal";
 export { CompareRunsModal } from "./CompareRunsModal";
 export type { CompareRunsModalProps } from "./CompareRunsModal";
 export { EvalRunsPanel, EvalMetricCards } from "./EvalRunsPanel";

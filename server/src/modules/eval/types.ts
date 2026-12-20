@@ -23,6 +23,38 @@ export interface EvalCaseRecord {
   sourceFindingId: string | null;
   notes: string | null;
   contentVersion: number;
+  /** The test run saved with the case, or null (AC-58). */
+  lastTrial: SavedCaseTrial | null;
+}
+
+/** The test run kept with a case: what the outcome of the case is read from (AC-58). */
+export interface SavedCaseTrial {
+  /** ISO time the test run started; compared with the start of the latest run. */
+  started_at: string;
+  agent_version: number;
+  model: string;
+  /** The case's `contentVersion` right after the save that stored this result. */
+  content_version: number;
+  result: EvalTrialResult;
+}
+
+/** What a save takes over from an ended test run (`content_version` is set by the save). */
+export type CaseTrialSave = Omit<SavedCaseTrial, 'content_version'>;
+
+/** A test run of one unsaved case, kept in memory only (AC-56, AC-60). */
+export interface CaseTrialEntry {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  /** The validated case that ran; a save compares its content with it (AC-59). */
+  input: EvalCaseInput;
+  agentVersion: number;
+  model: string;
+  startedAt: Date;
+  /** Set when the run ended; the entry expires from here. */
+  finishedAt: Date | null;
+  status: 'running' | 'finished';
+  result: EvalTrialResult | null;
 }
 
 /** The numbers a finished run stores (metrics of "Metrics" in the spec, cost of D-P11). */

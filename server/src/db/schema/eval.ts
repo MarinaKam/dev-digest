@@ -52,6 +52,8 @@ export const evalCases = pgTable(
     sourceFindingId: uuid('source_finding_id'),
     // Dataset version at the last change of the case's content.
     contentVersion: integer('content_version').notNull(),
+    // The test run saved with the case (`SavedCaseTrial`); null when there was none.
+    lastTrial: jsonb('last_trial'),
     createdAt: now(),
   },
   (t) => ({ ownerNameUq: uniqueIndex('eval_cases_owner_name_uq').on(t.ownerKind, t.ownerId, t.name) }),

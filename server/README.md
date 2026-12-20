@@ -84,7 +84,7 @@ flowchart TB
     conventions["conventions<br/>/repos/:id/conventions · /extract<br/>/repos/:id/conventions/:conventionId · /skill"]
   end
   subgraph Evals["Evals"]
-    eval["eval<br/>/findings/:id/eval-case-draft · /agents/:id/eval-cases<br/>/eval/cases/:id · /agents/:id/eval-runs<br/>/eval/runs/:id · /eval/dashboard"]
+    eval["eval<br/>/findings/:id/eval-case-draft · /agents/:id/eval-cases<br/>/eval/cases/:id · /agents/:id/eval-case-trials<br/>/eval/case-trials/:id · /agents/:id/eval-runs<br/>/eval/runs/:id · /eval/dashboard"]
   end
   subgraph Intel["Repo intelligence"]
     repoIntel["repo-intel<br/>/repos/:id/index-state · /resync"]
@@ -335,6 +335,17 @@ the zone. Spec: [`../specs/eval-pipeline.md`](../specs/eval-pipeline.md).
   eval_no_cases` or `eval_run_in_progress`; 10 requests a minute),
   `GET /eval/runs/:id`, `GET /eval/dashboard`. A name taken is `409
   eval_case_name_taken`; a case that breaks a rule is `422 eval_case_invalid`.
+- **Test run of one case** (`POST /agents/:id/eval-case-trials`, `GET
+  /eval/case-trials/:id`). The body is a case; it is checked by the rules of a save
+  and reviewed once with the agent's current prompt, model and skills (`202`, 10
+  requests a minute). Nothing is written to the database: the state is in memory
+  (`trial-store.ts`), at most 3 running at once (`409 eval_trial_busy`), an ended one
+  is kept for an hour, 50 at most. A save (`POST` or `PUT` of a case) may carry
+  `trial_id`: the result is stored with the case (`eval_cases.last_trial`) only when
+  that run ended, is of the same agent and workspace, and ran the same content;
+  otherwise the case is saved without it, with no error. The outcome of a case is the
+  latest scored run or the saved test run, whichever started later (`source` `run` or
+  `trial`). `review-case.ts` is the one review of a case, shared with the runs.
 - **Where a run lives.** In the API process, like a review run (`run-executor.ts`,
   3 trials at a time). A restart ends it: on boot every run still `running` becomes
   `failed` with the reason `interrupted by a server restart`.

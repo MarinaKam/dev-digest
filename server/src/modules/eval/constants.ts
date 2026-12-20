@@ -14,3 +14,11 @@ export const EVAL_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
 export const EVAL_RESTART_REASON = 'interrupted by a server restart';
 /** Most files of one pasted diff: the engine makes one model call per file in map-reduce mode. */
 export const EVAL_DIFF_FILES_MAX = 100;
+/** Test runs of one unsaved case that may run at the same time over the whole process (AC-56). */
+export const EVAL_TRIAL_MAX_RUNNING = 3;
+/** The code of the 409 when that many test runs are running. */
+export const EVAL_TRIAL_BUSY_CODE = 'eval_trial_busy';
+/** How long an ended test run can still be saved with its case. */
+export const EVAL_TRIAL_TTL_MS = 60 * 60 * 1000;
+/** Most ended test runs kept in memory; the oldest leaves first. */
+export const EVAL_TRIAL_KEEP_FINISHED = 50;

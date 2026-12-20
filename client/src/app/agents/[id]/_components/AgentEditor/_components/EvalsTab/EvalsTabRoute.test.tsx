@@ -41,7 +41,7 @@ describe("AgentEditor tab=evals", () => {
         </NextIntlClientProvider>
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("link", { name: "Open dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View full dashboard" })).toBeInTheDocument();
     expect(screen.queryByText("Save agent")).not.toBeInTheDocument();
     expect(screen.queryByText("Configuration")).not.toBeInTheDocument();
   });

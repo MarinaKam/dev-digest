@@ -7,6 +7,7 @@ import {
   draftCase,
   endOfRunLog,
   isContentChange,
+  chooseOutcome,
   lastOutcome,
   mapPool,
   sliceFile,
@@ -160,7 +161,7 @@ describe('lastOutcome (AC-13)', () => {
   });
   it('counts trials, passed trials and matched findings', () => {
     const o = lastOutcome({ id: 'r1', datasetVersion: 3 }, 2, [t(true, 'match'), t(true, 'match'), t(false, 'unlabelled')]);
-    expect(o).toEqual({ run_id: 'r1', outcome: 'failed', trials: 3, trials_passed: 2, matched: 2, outdated: false });
+    expect(o).toEqual({ source: 'run', run_id: 'r1', outcome: 'failed', trials: 3, trials_passed: 2, matched: 2, outdated: false });
   });
   it('marks a case changed after the run as outdated', () => {
     expect(lastOutcome({ id: 'r1', datasetVersion: 3 }, 4, [t(true, 'in_zone')])?.outdated).toBe(true);
@@ -168,6 +169,41 @@ describe('lastOutcome (AC-13)', () => {
   it('is error for an error trial and null without results', () => {
     expect(lastOutcome({ id: 'r', datasetVersion: 1 }, 1, [t(true, 'match'), t(null, 'match', 'error')])?.outcome).toBe('error');
     expect(lastOutcome({ id: 'r', datasetVersion: 1 }, 1, [])).toBeNull();
+  });
+});
+
+describe('chooseOutcome (AC-13, AC-58)', () => {
+  const answered = (caseId: string, pass: boolean) => ({
+    case_id: caseId, trial: 1, status: 'answered' as const, error: null, pass, kept: [], dropped: [],
+    duration_ms: 1, tokens_in: 0, tokens_out: 0, cost_usd: null,
+  });
+  const run = (startedAt: string, datasetVersion = 3) => ({ id: 'run-1', datasetVersion, startedAt: new Date(startedAt) });
+  const saved = (startedAt: string, pass: boolean, contentVersion = 3) => ({
+    started_at: startedAt, agent_version: 1, model: 'm', content_version: contentVersion, result: answered('c1', pass),
+  });
+  const record = (lastTrial: ReturnType<typeof saved> | null, contentVersion = 3) => ({ id: 'c1', contentVersion, lastTrial });
+
+  it('is null without a run result and without a saved test run', () => {
+    expect(chooseOutcome(record(null), null)).toBeNull();
+    expect(chooseOutcome(record(null), { run: run('2026-01-01T00:00:00Z'), results: [answered('other', true)] })).toBeNull();
+  });
+  it('reads the saved test run alone as source trial with no run id', () => {
+    expect(chooseOutcome(record(saved('2026-01-01T00:00:00Z', true)), null)).toEqual({
+      source: 'trial', run_id: null, outcome: 'passed', trials: 1, trials_passed: 1, matched: 0, outdated: false,
+    });
+  });
+  it('takes the later start: a newer run beats an older test run and the reverse', () => {
+    const scored = { run: run('2026-01-02T00:00:00Z'), results: [answered('c1', false)] };
+    expect(chooseOutcome(record(saved('2026-01-01T00:00:00Z', true)), scored)).toMatchObject({ source: 'run', run_id: 'run-1', outcome: 'failed' });
+    expect(chooseOutcome(record(saved('2026-01-03T00:00:00Z', true)), scored)).toMatchObject({ source: 'trial', run_id: null, outcome: 'passed' });
+  });
+  it('falls back to the run when the test run is older, and to the test run when the run lacks the case', () => {
+    const lacking = { run: run('2026-01-05T00:00:00Z'), results: [answered('other', true)] };
+    expect(chooseOutcome(record(saved('2026-01-01T00:00:00Z', true)), lacking)).toMatchObject({ source: 'trial' });
+  });
+  it('marks a test run outdated only when the content version rose after it', () => {
+    expect(chooseOutcome(record(saved('2026-01-01T00:00:00Z', true, 3), 3), null)?.outdated).toBe(false);
+    expect(chooseOutcome(record(saved('2026-01-01T00:00:00Z', true, 3), 4), null)?.outdated).toBe(true);
   });
 });
 

@@ -57,7 +57,7 @@
   "evalsTab": {
     "title": "Evals",
     "datasetVersion": "Dataset v{version}",
-    "dashboardLink": "Open dashboard",
+    "dashboardLink": "View full dashboard",
     "loading": "Loading evals…",
     "error": "Could not load the eval cases.",
     "retry": "Retry",

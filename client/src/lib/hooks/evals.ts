@@ -1,4 +1,4 @@
-/* hooks/evals.ts — React Query hooks for the Eval Pipeline (nine routes). Opening a screen sends GETs only. */
+/* hooks/evals.ts — React Query hooks for the Eval Pipeline (eleven routes). Opening a screen sends GETs only. */
 "use client";
 
 import { useEffect, useRef } from "react";
@@ -7,12 +7,14 @@ import type {
   EvalCaseDraft,
   EvalCaseInput,
   EvalCaseList,
+  EvalCaseTrial,
   EvalDashboard,
   EvalRunDetail,
   EvalRunSummary,
+  SaveEvalCaseInput,
   StartEvalRunInput,
 } from "@devdigest/shared";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 type Id = string | null | undefined;
 
@@ -23,6 +25,7 @@ export const evalKeys = {
   runsAll: ["eval", "runs"],
   runs: (agentId: Id) => ["eval", "runs", agentId],
   run: (runId: Id) => ["eval", "run", runId],
+  caseTrial: (trialId: Id) => ["eval", "case-trial", trialId],
   dashboard: ["eval", "dashboard"],
   draft: (findingId: Id) => ["eval", "draft", findingId],
 } as const;
@@ -109,7 +112,7 @@ function useInvalidateCases() {
 export function useCreateEvalCase(agentId: Id) {
   const invalidate = useInvalidateCases();
   return useMutation({
-    mutationFn: (input: EvalCaseInput) => api.post(`/agents/${agentId}/eval-cases`, input),
+    mutationFn: (input: SaveEvalCaseInput) => api.post(`/agents/${agentId}/eval-cases`, input),
     onSuccess: invalidate,
     meta: { toastErrors: false },
   });
@@ -118,7 +121,7 @@ export function useCreateEvalCase(agentId: Id) {
 export function useUpdateEvalCase() {
   const invalidate = useInvalidateCases();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: EvalCaseInput }) => api.put(`/eval/cases/${id}`, input),
+    mutationFn: ({ id, input }: { id: string; input: SaveEvalCaseInput }) => api.put(`/eval/cases/${id}`, input),
     onSuccess: invalidate,
     meta: { toastErrors: false },
   });
@@ -143,5 +146,25 @@ export function useStartEvalRun(agentId: Id) {
       qc.invalidateQueries({ queryKey: evalKeys.dashboard });
     },
     meta: { toastErrors: false },
+  });
+}
+
+/** Starts the test run of one unsaved case; it stores nothing. The dialog words every error itself: no global toast. */
+export function useStartEvalCaseTrial(agentId: Id) {
+  return useMutation({
+    mutationFn: (input: EvalCaseInput) => api.post<EvalCaseTrial>(`/agents/${agentId}/eval-case-trials`, input),
+    meta: { toastErrors: false },
+  });
+}
+
+/** State of a test run; polls only while it is `running` and stops on an error (a 404 means it is lost). */
+export function useEvalCaseTrial(trialId: Id) {
+  return useQuery({
+    queryKey: evalKeys.caseTrial(trialId),
+    queryFn: () => api.get<EvalCaseTrial>(`/eval/case-trials/${trialId}`),
+    enabled: !!trialId,
+    // One failed read must not lose a paid result; a 404 is final.
+    retry: (failures, error) => failures < 3 && !(error instanceof ApiError && error.status === 404),
+    refetchInterval: (q) => (q.state.status !== "error" && q.state.data?.status === "running" ? EVAL_POLL_MS : false),
   });
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Agent } from "@devdigest/shared";
@@ -65,9 +65,37 @@ describe("EvalsTab", () => {
   it("shows the dataset version, the dashboard link, the metrics and the cases", () => {
     renderTab();
     expect(screen.getByText("Dataset v3")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open dashboard" })).toHaveAttribute("href", `/eval/${EVAL_AGENT_ID}`);
+    const link = screen.getByRole("link", { name: "View full dashboard" });
+    expect(link).toHaveAttribute("href", `/eval/${EVAL_AGENT_ID}`);
+    expect(link).toHaveTextContent("View full dashboard →");
     expect(screen.getByLabelText(evalMessages.metrics.label)).toBeInTheDocument();
     expect(screen.queryByText(/No run with metrics yet/)).not.toBeInTheDocument();
+  });
+
+  it("has exactly one Run all evals button, in the case list header left of New eval case", () => {
+    renderTab();
+    expect(screen.getAllByRole("button", { name: /Run (all )?evals/ })).toHaveLength(1);
+    const run = screen.getByRole("button", { name: "Run all evals" });
+    expect(run).toBeEnabled();
+    const header = run.closest("section") as HTMLElement;
+    const order = within(header).getAllByRole("button").map((b) => b.textContent);
+    expect(order.indexOf("Run all evals")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("Run all evals")).toBeLessThan(order.indexOf("New eval case"));
+  });
+
+  it("disables the run button with its hint without cases and during a run", () => {
+    hooks.cases = query(makeEvalCaseList({ cases: [] }));
+    const { unmount } = renderTab();
+    const none = screen.getByRole("button", { name: "Run all evals" });
+    expect(none).toBeDisabled();
+    expect(none).toHaveAccessibleDescription(/Add at least one eval case/);
+    unmount();
+    hooks.cases = query(makeEvalCaseList());
+    hooks.runs = query([makeEvalRun({ status: "running" })]);
+    renderTab();
+    const busy = screen.getByRole("button", { name: "Running…" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAccessibleDescription(/already in progress/);
   });
 
   it("shows the loading state", () => {

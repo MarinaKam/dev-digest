@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
 import type { EvalDashboardAgent } from "@devdigest/shared";
 import { Button } from "@devdigest/ui";
-import { EvalMetricCards, EvalRunsPanel } from "@/components/eval-runs";
+import { EvalMetricCards, EvalRunsPanel, RunEvalsButton } from "@/components/eval-runs";
 import { useEvalCases, useEvalRuns } from "@/lib/hooks/evals";
 import { latestAndPrevious, trendRuns } from "../helpers";
 import { TrendChart } from "./TrendChart";
@@ -37,12 +37,16 @@ export function AgentBody({ agent }: { agent: EvalDashboardAgent }) {
     <>
       {latest ? <EvalMetricCards run={latest} previous={previous} /> : <p>{t("noMetrics")}</p>}
       <TrendArea runs={runs} trend={trend} />
-      <EvalRunsPanel
-        agentId={agent.id}
-        agentName={agent.name}
-        model={agent.model}
-        caseCount={cases.data?.cases.length ?? 0}
-      />
+      <div>
+        <RunEvalsButton
+          agentId={agent.id}
+          agentName={agent.name}
+          model={agent.model}
+          caseCount={cases.data?.cases.length ?? 0}
+          running={list.some((r) => r.status === "running")}
+        />
+      </div>
+      <EvalRunsPanel agentId={agent.id} />
     </>
   );
 }
