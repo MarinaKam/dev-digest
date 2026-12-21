@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { RunEvent, RunStatus, RunSummary, RunTrace } from "@devdigest/shared";
 import { makeRun, makeRunTrace } from "@/test/fixtures/runs";
-import messages from "../../../../../../../../messages/en/runs.json"; // apps/web/messages/en/runs.json
+import messages from "../../../../messages/en/runs.json"; // apps/web/messages/en/runs.json
 
 // Mock the trace hooks so the drawer renders without a query client / SSE.
 const TRACE: RunTrace = makeRunTrace();
@@ -13,12 +13,20 @@ const TRACE: RunTrace = makeRunTrace();
 // a disabled trace query returns no data; every call records whether it was enabled.
 let traceData: RunTrace | null = TRACE;
 const traceEnabled: boolean[] = [];
-vi.mock("@/lib/hooks/trace", () => ({
-  useRunTrace: (_runId: string, enabled = true) => {
-    traceEnabled.push(enabled);
-    return { data: enabled ? traceData : undefined, isLoading: false };
-  },
-}));
+const refetchTrace = vi.fn();
+vi.mock("@/lib/hooks/trace", async () => {
+  const { useReducer } = await import("react");
+  return {
+    useRunTrace: (_runId: string, enabled = true) => {
+      const [, refresh] = useReducer((value: number) => value + 1, 0);
+      traceEnabled.push(enabled);
+      return { data: enabled ? traceData : undefined, isLoading: false, refetch: () => {
+        refetchTrace();
+        refresh();
+      } };
+    },
+  };
+});
 // Overridable per test: the PR's run history (status and error of each run),
 // and the run's SSE stream. Like the real hook, the events received stay after
 // the stream closes; `running` is true only while a run id is subscribed.
@@ -51,6 +59,7 @@ afterEach(() => {
   subscribed.length = 0;
   traceEnabled.length = 0;
   refreshRuns.mockClear();
+  refetchTrace.mockReset();
 });
 
 function renderWithIntl(ui: ReactElement) {
@@ -62,6 +71,27 @@ function renderWithIntl(ui: ReactElement) {
 }
 
 describe("A5 Run Trace drawer (smoke)", () => {
+  it("offers an explicit read retry when a completed run has no trace yet", () => {
+    runsData = [run("done")];
+    traceData = null;
+    refetchTrace.mockImplementationOnce(() => { traceData = TRACE; });
+    renderWithIntl(<RunTraceDrawer runId="r1" prId="p1" onClose={() => {}} />);
+    // Missing evidence is explicit, and raw output cannot be copied yet.
+    expect(screen.getByText("No trace available yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy raw output/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading trace" }));
+    // The read retry makes the stored trace visible and enables its output.
+    expect(screen.getByText("Configuration")).toBeInTheDocument();
+    expect(screen.getByText("2/2 passed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy raw output/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Retry loading trace" })).not.toBeInTheDocument();
+    // Missing trace evidence must not change the persisted outcome.
+    expect(screen.getByText("completed")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("log"));
+    // The recovered trace supplies the persisted log too.
+    expect(screen.getByText("Citation grounding: 2/2 passed")).toBeInTheDocument();
+  });
+
   it("renders the trace tabs and stats", () => {
     renderWithIntl(<RunTraceDrawer runId="r1" agentName="Security" prNumber={482} onClose={() => {}} />);
     expect(screen.getByText("Configuration")).toBeInTheDocument();
@@ -179,10 +209,10 @@ describe("Run Trace drawer — run status", () => {
     expect(screen.getByText("PR #4 · running")).toBeInTheDocument();
   });
 
-  it("shows a run without a status as completed", () => {
+  it("shows a run without a status as unavailable", () => {
     runsData = [makeRun({ run_id: "r1", status: null })];
     open();
-    expect(screen.getByText("PR #4 · completed")).toBeInTheDocument();
+    expect(screen.getByText("PR #4 · unavailable")).toBeInTheDocument();
   });
 
   it("shows a done run as completed", () => {

@@ -176,7 +176,7 @@ export class ReviewRunExecutor {
       jobs[0]?.runId ?? pull.id,
     );
 
-    for (const { agent, runId } of jobs) {
+    await Promise.allSettled(jobs.map(async ({ agent, runId }) => {
       const agentStart = Date.now();
       logger?.info(
         { runId, agent: agent.name, provider: agent.provider, model: agent.model, prId: pull.id },
@@ -214,7 +214,7 @@ export class ReviewRunExecutor {
           `review: agent "${agent.name}" ${cancelled ? 'cancelled' : superseded ? 'result discarded' : 'failed'}`,
         );
       }
-    }
+    }));
   }
 
   /** Execute a single agent's review against a PR, streaming progress. */

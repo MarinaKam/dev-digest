@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { Button, Modal } from "@devdigest/ui";
 import type { FindingRecord } from "@devdigest/shared";
 import { ApiError } from "@/lib/api";
-import { CaseEditorModal } from "@/components/eval-case";
+import { CaseEditorModal } from "./CaseEditorModal";
 import { useEvalCaseDraft } from "@/lib/hooks/evals";
 
 /** Keys pressed in the dialog must not reach the window shortcuts of the findings panel. */

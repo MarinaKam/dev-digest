@@ -35,5 +35,5 @@ export const DRAWER_STATUS = {
   cancelled: "cancelled",
 } as const satisfies Record<RunStatus, DrawerRunStatus>;
 
-/** A run row without a status (or one this client does not know) reads as completed. */
-export const DRAWER_STATUS_FALLBACK: DrawerRunStatus = "completed";
+/** A run row without a status (or one this client does not know) reads as unavailable. */
+export const DRAWER_STATUS_FALLBACK: DrawerRunStatus = "unavailable";

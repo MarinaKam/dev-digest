@@ -99,6 +99,7 @@ export function useDeleteRun(prId: string | null | undefined) {
     // Deleting a run also deletes the review it produced (server-side), so drop
     // both the timeline and the Review Runs list from cache.
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["multi-agent"] });
       qc.invalidateQueries({ queryKey: reviewKeys.runs(prId) });
       qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
       qc.invalidateQueries({ queryKey: reviewKeys.smartDiff(prId) });
@@ -147,6 +148,7 @@ export function useDeleteReview(prId: string | null | undefined) {
   return useMutation({
     mutationFn: (reviewId: string) => api.del<{ ok: boolean }>(`/reviews/${reviewId}`),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["multi-agent"] });
       qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
       qc.invalidateQueries({ queryKey: reviewKeys.smartDiff(prId) });
     },
@@ -211,6 +213,7 @@ export function useRunReview() {
         ...(all ? { all } : {}),
       }),
     onSuccess: (_d, { prId }) => {
+      qc.invalidateQueries({ queryKey: ["multi-agent"] });
       for (const queryKey of runStateQueryKeys(prId)) qc.invalidateQueries({ queryKey });
     },
   });
@@ -236,6 +239,7 @@ export function useFindingAction() {
         reply ? { reply } : undefined,
       ),
     onSuccess: (_d, { prId }) => {
+      qc.invalidateQueries({ queryKey: ["multi-agent"] });
       if (prId) {
         qc.invalidateQueries({ queryKey: reviewKeys.reviews(prId) });
         qc.invalidateQueries({ queryKey: reviewKeys.smartDiff(prId) });

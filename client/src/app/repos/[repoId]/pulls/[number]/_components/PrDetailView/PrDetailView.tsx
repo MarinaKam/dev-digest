@@ -14,7 +14,7 @@ import { DiffTab } from "../DiffTab";
 import { FindingsTab } from "../FindingsTab";
 import { OverviewTab } from "../OverviewTab";
 import { PrDetailHeader } from "../PrDetailHeader";
-import { RunTraceDrawer } from "../RunTraceDrawer";
+import { RunTraceDrawer } from "@/components/run-trace/RunTraceDrawer";
 import { usePrDetail } from "./hooks/usePrDetail";
 import { s } from "./styles";
 

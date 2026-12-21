@@ -131,6 +131,49 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     });
   }
 
+  it('persists disjoint selected-agent parents and rejects invalid selections before writes', async () => {
+    const app = await appWith(REVIEW_FIXTURE);
+    const { pr } = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const agentIds: string[] = [];
+    for (const name of ['Comparison one', 'Comparison two']) {
+      const response = await app.inject({ method: 'POST', url: '/agents', payload: {
+        name, provider: 'openai', model: 'gpt-4.1', system_prompt: 'Review the diff.', enabled: true,
+      } });
+      expect(response.statusCode).toBe(201);
+      agentIds.push(response.json().id);
+    }
+    for (const ids of [[], [agentIds[0], agentIds[0]], [agentIds[0], agentIds[0]?.toUpperCase()], ['not-a-uuid']]) {
+      const response = await app.inject({ method: 'POST', url: `/pulls/${pr.id}/multi-agent-run`, payload: { agent_ids: ids } });
+      expect(response.statusCode).toBe(400);
+    }
+    const missing = await app.inject({ method: 'POST', url: `/pulls/${pr.id}/multi-agent-run`, payload: { agent_ids: [agentIds[0], randomUUID()] } });
+    expect(missing.statusCode).toBe(404);
+    expect(await pg.handle.db.select().from(t.multiAgentRuns).where(eq(t.multiAgentRuns.prId, pr.id))).toHaveLength(0);
+    expect(await pg.handle.db.select().from(t.agentRuns).where(eq(t.agentRuns.prId, pr.id))).toHaveLength(0);
+    const launches = await Promise.all([agentIds, [agentIds[1]]].map((ids) => app.inject({
+      method: 'POST', url: `/pulls/${pr.id}/multi-agent-run`, payload: { agent_ids: ids },
+    })));
+    for (const response of launches) expect(response.statusCode).toBe(202);
+    const firstResponse = launches[0];
+    const secondResponse = launches[1];
+    if (!firstResponse || !secondResponse) throw new Error('Missing launch response');
+    const first = firstResponse.json();
+    const second = secondResponse.json();
+    expect(first.targets.map((target: { agent_id: string }) => target.agent_id)).toEqual(agentIds);
+    await waitForPrRuns(pg.handle.db, pr.id, { expected: 3 });
+    for (const launch of [first, second]) {
+      const result = await app.inject({ method: 'GET', url: `/pulls/${pr.id}/multi-agent?multi_run_id=${launch.id}` });
+      expect(result.statusCode).toBe(200);
+      expect(result.json().columns.map((column: { run_id: string }) => column.run_id).sort()).toEqual(launch.targets.map((target: { run_id: string }) => target.run_id).sort());
+    }
+    const other = await setupRepoAndPr(pg.handle.db, workspaceId);
+    const mismatch = await app.inject({ method: 'GET', url: `/pulls/${other.pr.id}/multi-agent?multi_run_id=${first.id}` });
+    expect(mismatch.statusCode).toBe(404);
+    const foreignPr = await app.inject({ method: 'GET', url: `/pulls/${randomUUID()}/multi-agent/latest` });
+    expect(foreignPr.statusCode).toBe(404);
+    await app.close();
+  });
+
   it('agents CRUD', async () => {
     const app = await appWith(REVIEW_FIXTURE);
 

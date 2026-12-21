@@ -15,6 +15,7 @@ export interface DrawerRun {
   live: boolean;
   trace: RunTrace | null | undefined;
   traceLoading: boolean;
+  retryTrace: () => void;
   /** The streamed lines while live; the persisted log once the trace has one. */
   log: LogLine[];
   /** The tab to open on until the user picks one. */
@@ -32,7 +33,7 @@ export function useDrawerRun(prId: string | null | undefined, runId: string): Dr
   const outcome = useRunOutcome(prId, runId);
   const live = outcome.status === DRAWER_STATUS.running;
   const { events, running: streaming } = useRunEvents(live ? [runId] : NO_RUNS);
-  const { data: trace, isLoading: traceLoading } = useRunTrace(runId, !live);
+  const { data: trace, isLoading: traceLoading, refetch } = useRunTrace(runId, !live);
   const refreshRuns = useRefreshPrRuns(prId);
 
   // The stream closes when the run ends; re-read the history then instead of at its next poll.
@@ -52,5 +53,5 @@ export function useDrawerRun(prId: string | null | undefined, runId: string): Dr
   // A drawer that streamed lines stays on the log when the run ends.
   const defaultTab: TraceTab = live || events.length > 0 ? "log" : "trace";
 
-  return { outcome, live, trace, traceLoading, log, defaultTab };
+  return { outcome, live, trace, traceLoading, log, defaultTab, retryTrace: () => { void refetch(); } };
 }

@@ -34,10 +34,12 @@ export function formatCompactTokens(count: number): string {
   return `${(count / 1000).toFixed(1).replace(/\.0$/, "")}k`;
 }
 
-export type DrawerRunStatus = "running" | "completed" | "failed" | "cancelled";
+export type DrawerRunStatus = "running" | "completed" | "failed" | "cancelled" | "unavailable";
 
 /** The status the drawer shows, read from the run's row in the PR's run history. */
 export function drawerRunStatus(status: RunStatus | null | undefined): DrawerRunStatus {
   // The rows are not parsed at runtime, so an unknown status from a newer server misses the map.
   return (status ? DRAWER_STATUS[status] : undefined) ?? DRAWER_STATUS_FALLBACK;
 }
+
+export { formatMultiAgentCost as formatCost } from "@/lib/utils/multiAgentEstimate";

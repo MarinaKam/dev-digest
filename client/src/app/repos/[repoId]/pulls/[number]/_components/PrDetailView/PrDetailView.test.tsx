@@ -28,7 +28,7 @@ vi.mock("../PrDetailHeader", () => ({ PrDetailHeader: () => <div /> }));
 vi.mock("../OverviewTab", () => ({ OverviewTab: () => <div data-testid="body-content" /> }));
 vi.mock("../FindingsTab", () => ({ FindingsTab: () => <div data-testid="body-content" /> }));
 vi.mock("../DiffTab", () => ({ DiffTab: () => <div data-testid="body-content" /> }));
-vi.mock("../RunTraceDrawer", () => ({ RunTraceDrawer: () => null }));
+vi.mock("@/components/run-trace/RunTraceDrawer", () => ({ RunTraceDrawer: () => null }));
 
 function body() {
   render(

@@ -3,7 +3,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { RunTrace } from "@devdigest/shared";
 import { makeRunTrace } from "@/test/fixtures/runs";
-import messages from "../../../../../../../../../../messages/en/runs.json";
+import messages from "../../../../../../messages/en/runs.json";
 import { TraceBody } from "./TraceBody";
 
 const SPECS_TEXT = '## Project context\n<untrusted source="spec:specs/arch.md">\nNo db imports from api.\n</untrusted>';

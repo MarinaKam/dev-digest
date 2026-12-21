@@ -12,6 +12,7 @@ import { loadConfig } from '../src/platform/config.js';
 import { seed } from '../src/db/seed.js';
 import * as t from '../src/db/schema.js';
 import { MockEmbedder, MockGitClient, MockLLMProvider } from '../src/adapters/mocks.js';
+import { ReviewRepository } from '../src/modules/reviews/repository.js';
 import { AgentsRepository } from '../src/modules/agents/repository.js';
 import { RepoIntelRepository } from '../src/modules/repo-intel/repository.js';
 import { runFullIndex } from '../src/modules/repo-intel/pipeline/full.js';
@@ -86,6 +87,36 @@ d('multi-statement writes are atomic', () => {
       await pg.handle.sql.unsafe(`drop trigger ${name} on ${table}; drop function ${name}();`);
     }
   }
+
+  it('rolls back the parent and first child when a later multi-run child fails', async () => {
+    const pull = await insertPull();
+    const agent = await insertAgent(new AgentsRepository(pg.handle.db));
+    const repo = new ReviewRepository(pg.handle.db);
+    await expect(repo.createMultiRun(workspaceId, pull.id, [agent, { ...agent, id: randomUUID() }])).rejects.toThrow();
+    const parents = await pg.handle.db.select().from(t.multiAgentRuns).where(eq(t.multiAgentRuns.prId, pull.id));
+    const children = await pg.handle.db.select().from(t.agentRuns).where(eq(t.agentRuns.prId, pull.id));
+    expect(parents).toHaveLength(0);
+    expect(children).toHaveLength(0);
+  });
+
+  it.each(['done', 'failed', 'cancelled'] as const)('preserves cancellation when late work reports %s', async (status) => {
+    const pull = await insertPull();
+    const agent = await insertAgent(new AgentsRepository(pg.handle.db));
+    const repo = new ReviewRepository(pg.handle.db);
+    const parent = await repo.createMultiRun(workspaceId, pull.id, [agent]);
+    const runId = parent.runIds[0];
+    if (!runId) throw new Error('Missing child');
+    expect(await repo.cancelRunIfRunning(workspaceId, runId)).toBe(true);
+    expect(await repo.getRunState(workspaceId, runId)).toEqual({ status: 'cancelled', error: 'Cancelled by user' });
+    expect(await repo.cancelRunIfRunning(workspaceId, runId)).toBe(false);
+    const updated = await repo.completeAgentRun(runId, { status, durationMs: 0,
+      tokensIn: 0, tokensOut: 0, findingsCount: 0, grounding: '0/0 passed', error: 'Diff unavailable' });
+    expect(updated).toBe(false);
+    expect(await repo.getRunState(workspaceId, runId)).toEqual({ status: 'cancelled', error: 'Cancelled by user' });
+    expect(await repo.listRunsForPull(workspaceId, pull.id)).toMatchObject([
+      { run_id: runId, status: 'cancelled', error: 'Cancelled by user' },
+    ]);
+  });
 
   function makeApp() {
     return buildApp({

@@ -40,7 +40,7 @@ export function RunTraceDrawer({
   onClose,
 }: RunTraceDrawerProps) {
   const t = useTranslations("runs");
-  const { outcome, live, trace, traceLoading, log, defaultTab } = useDrawerRun(prId, runId);
+  const { outcome, live, trace, traceLoading, log, defaultTab, retryTrace } = useDrawerRun(prId, runId);
   // Until the user picks a tab, follow the run: the log while it streams, else the trace.
   const [pickedTab, setTab] = useState<string | null>(null);
   const tab = pickedTab ?? defaultTab;
@@ -73,6 +73,8 @@ export function RunTraceDrawer({
       <Tabs tabs={[...TABS]} value={tab} onChange={setTab} pad="0" />
       <div style={s.tabBody}>
         {tab === "trace" ? (
+          <>
+          {!live && !trace && !traceLoading && <Button kind="ghost" onClick={retryTrace}>{t("drawer.retryTrace")}</Button>}
           <TracePanel
             trace={trace}
             loading={traceLoading}
@@ -80,6 +82,7 @@ export function RunTraceDrawer({
             error={outcome.error}
             findings={findings}
           />
+          </>
         ) : (
           <LiveLogStream log={log} running={live} height={LOG_HEIGHT} />
         )}
