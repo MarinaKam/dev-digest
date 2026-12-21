@@ -1,0 +1,16 @@
+{
+  "agent_id": "f5ffc7c4-3e97-4a19-8116-7391a51d6f51",
+  "agent_name": "General Reviewer",
+  "ci_fail_on": "critical",
+  "workflow_version": "d6b6ef9cc5826e7a",
+  "paths": [
+    ".devdigest/agents/general-reviewer.yaml",
+    ".devdigest/skills/repo-conventions.md",
+    ".devdigest/memory.jsonl",
+    ".devdigest/runner/300.index.js",
+    ".devdigest/runner/index.js",
+    ".devdigest/runner/package.json",
+    ".github/workflows/devdigest-review.yml",
+    ".devdigest/installation.json"
+  ]
+}
