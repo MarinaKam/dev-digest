@@ -313,12 +313,14 @@ export type AgentManifestInput = z.input<typeof AgentManifest>;
 
 /** Request body for `POST /agents/:id/export-ci`. */
 export const CiExportInput = z.object({
-  repo: z.string().min(1), // "owner/name"
+  repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/), // owner/name
   target: CiTarget.default('gha'),
   /** "open_pr" opens a PR with the files; "files" just returns/persists them. */
   action: z.enum(['open_pr', 'files']).default('open_pr'),
   post_as: z.enum(['github_review', 'pr_comment', 'none']).default('github_review'),
-  triggers: z.array(z.string()).default(['opened', 'synchronize', 'reopened']),
+  triggers: z.array(z.enum(['opened', 'synchronize', 'reopened'])).min(1).default(['opened', 'synchronize']),
+  workflow_override: z.string().max(20_000).nullish(),
+  preview_revision: z.string().nullish(),
   base: z.string().default('main'),
 });
 export type CiExportInput = z.infer<typeof CiExportInput>;
@@ -332,16 +334,30 @@ export const CiInstallation = z.object({
   repo: z.string(),
   target_type: CiTarget,
   installed_at: z.string(),
+  status: z.string().default('pending'),
+  workflow_version: z.string().nullable().default(null),
+  pr_url: z.string().nullable().default(null),
+  ci_fail_on: CiFailOn.default('critical'),
 });
 export type CiInstallation = z.infer<typeof CiInstallation>;
 
 /** Response of `POST /agents/:id/export-ci`. */
 export const CiExport = z.object({
-  installation: CiInstallation,
+  installation: CiInstallation.nullable(),
+  preview_revision: z.string(),
   files: z.array(CiFile),
   pr_url: z.string().nullable(),
 });
 export type CiExport = z.infer<typeof CiExport>;
+
+export const CiRefreshResult = z.object({
+  degraded: z.boolean(),
+  imported: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  incomplete: z.boolean(),
+  message: z.string().nullable(),
+});
+export type CiRefreshResult = z.infer<typeof CiRefreshResult>;
 
 export const CiRunStatus = z.enum(['succeeded', 'failed', 'no_findings', 'running']);
 export type CiRunStatus = z.infer<typeof CiRunStatus>;
@@ -359,6 +375,13 @@ export const CiRun = z.object({
   source: z.string().nullable(),
   agent: z.string().nullish(),
   duration_s: z.number().nullish(),
+  repo: z.string(),
+  agent_id: z.string().nullable(),
+  verdict: Verdict.nullable(),
+  reviewed_sha: z.string(),
+  actions_job_url: z.string().nullable(),
+  workflow_version: z.string().nullable(),
+  ci_fail_on: CiFailOn,
 });
 export type CiRun = z.infer<typeof CiRun>;
 

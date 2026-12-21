@@ -1,3 +1,7 @@
+import { CiRepository } from '../modules/ci/repository.js';
+import type { CiGitHub, RunnerBundleReader } from '../modules/ci/ports.js';
+import { OctokitCiGitHub } from '../adapters/github/ci.js';
+import { LocalRunnerBundleReader } from '../adapters/github/runner-bundle.js';
 import type {
   AuthProvider,
   SecretsProvider,
@@ -54,6 +58,8 @@ import type { TextFetcher } from '../modules/skills/ports.js';
  * Services depend on these interfaces, not the concrete classes.
  */
 export interface ContainerOverrides {
+  ciGithub?: CiGitHub;
+  runnerBundle?: RunnerBundleReader;
   secrets?: SecretsProvider;
   auth?: AuthProvider;
   github?: GitHubClient;
@@ -74,6 +80,7 @@ export interface ContainerOverrides {
 
 /** The repositories one unit of work may write through (see `Container.unitOfWork`). */
 export interface UnitOfWork {
+  ci: CiRepository;
   reviews: ReviewRepository;
   pulls: PullsRepository;
   repos: RepoRepository;
@@ -89,6 +96,9 @@ export class Container {
   readonly jobsRepo: JobsRepository;
   readonly runBus: RunBus;
 
+  private _ciRepo?: CiRepository;
+  private _ciGithub?: CiGitHub;
+  private _runnerBundle?: RunnerBundleReader;
   private _git?: GitClient;
   private _github?: GitHubClient;
   private _codeIndex?: CodeIndex;
@@ -127,6 +137,23 @@ export class Container {
     this.runBus = runBus;
     this.jobsRepo = new JobsRepository(db);
     this.jobs = new JobRunner(this.jobsRepo, { logger });
+  }
+
+  get ciRepo(): CiRepository {
+    this._ciRepo ??= new CiRepository(this.db);
+    return this._ciRepo;
+  }
+  get runnerBundle(): RunnerBundleReader {
+    this._runnerBundle ??= this.overrides.runnerBundle ?? new LocalRunnerBundleReader();
+    return this._runnerBundle;
+  }
+  async ciGithub(): Promise<CiGitHub> {
+    if (this.overrides.ciGithub) return this.overrides.ciGithub;
+    if (this._ciGithub) return this._ciGithub;
+    const token = await this.secrets.get('GITHUB_TOKEN');
+    if (!token) throw new ConfigError('GITHUB_TOKEN is not configured');
+    this._ciGithub = new OctokitCiGitHub(token);
+    return this._ciGithub;
   }
 
   get git(): GitClient {
@@ -206,6 +233,7 @@ export class Container {
   unitOfWork<T>(fn: (work: UnitOfWork) => Promise<T>): Promise<T> {
     return this.db.transaction((tx) =>
       fn({
+        ci: new CiRepository(tx),
         reviews: new ReviewRepository(tx),
         pulls: new PullsRepository(tx),
         repos: new RepoRepository(tx),
@@ -334,6 +362,7 @@ export class Container {
   invalidateSecretCaches(): void {
     this.llmCache.clear();
     this._github = undefined;
+    this._ciGithub = undefined;
     this._embedder = undefined;
   }
 }

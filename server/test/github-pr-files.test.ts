@@ -1,9 +1,116 @@
 import { describe, it, expect } from 'vitest';
 import { Octokit } from 'octokit';
 import { OctokitGitHubClient } from '../src/adapters/github/octokit.js';
+import { OctokitCiGitHub } from '../src/adapters/github/ci.js';
 
 const REPO = { owner: 'acme', name: 'api' };
 const BASE = 'https://api.github.com/repos/acme/api/pulls/7';
+
+describe('CI target repository access', () => {
+  it.each([403, 404])('maps GitHub %i to actionable client guidance', async (status) => {
+    const requests: string[] = [];
+    const client = new OctokitCiGitHub('test-token', new Octokit({
+      retry: { enabled: false },
+      request: { fetch: async (url: string) => {
+        requests.push(url);
+        return new Response(JSON.stringify({ message: 'Not Found', documentation_url: 'https://docs.github.com/rest/repos/repos#get-a-repository' }), {
+          status, headers: { 'content-type': 'application/json' },
+        });
+      } },
+    }));
+    // Repository lookup and the install recheck both expose the typed 4xx guidance.
+    const expected = {
+      code: 'bad_request', statusCode: 400,
+      message: "GitHub cannot find acme/api, or the DevDigest token has no access to it. Check the name and the token's repository access.",
+    };
+    // A denied target is a client problem, not an unclassified SDK exception.
+    await expect(client.repository(REPO)).rejects.toMatchObject(expected);
+    // Installation stops at the same boundary before creating a branch or commit.
+    await expect(client.install(REPO, { files: [], agentId: 'agent' })).rejects.toMatchObject(expected);
+    // No write endpoint is called after access is denied.
+    expect(requests).toEqual(['https://api.github.com/repos/acme/api', 'https://api.github.com/repos/acme/api']);
+  });
+
+  it('preserves unrelated upstream errors', async () => {
+    const client = new OctokitCiGitHub('test-token', new Octokit({
+      retry: { enabled: false },
+      request: { fetch: async () => new Response('{"message":"Unavailable"}', {
+        status: 503, headers: { 'content-type': 'application/json' },
+      }) },
+    }));
+    // A GitHub outage must not be mislabeled as a repository-access problem.
+    await expect(client.repository(REPO)).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+
+const writeStages = [
+  { method: 'POST', path: '/git/trees', existing: false },
+  { method: 'POST', path: '/git/commits', existing: false },
+  { method: 'POST', path: '/git/refs', existing: false },
+  { method: 'PATCH', path: '/git/refs/heads/devdigest/ci', existing: true },
+  { method: 'POST', path: '/pulls', existing: false },
+];
+
+function installationClient(stage: typeof writeStages[number], status: number) {
+  const requests: string[] = [];
+  const client = new OctokitCiGitHub('test-token', new Octokit({
+    retry: { enabled: false },
+    throttle: { enabled: false },
+    request: { fetch: async (url: string, init?: RequestInit) => {
+      const path = decodeURIComponent(new URL(url).pathname).replace('/repos/acme/api', '');
+      const method = init?.method ?? 'GET';
+      requests.push(`${method} ${path}`);
+      if (method === stage.method && path === stage.path && status !== 200) {
+        return new Response(JSON.stringify({ message: 'Resource not accessible by personal access token' }), {
+          status, headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (method !== 'GET') return json({ sha: 'new-sha', html_url: 'https://github.com/acme/api/pull/8', number: 8 });
+      if (path === '') return json({ id: 1, full_name: 'acme/api', default_branch: 'main' });
+      if (path === '/git/ref/heads/devdigest/ci' && !stage.existing) {
+        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+      }
+      if (path.startsWith('/git/ref/')) return json({ object: { sha: 'parent' } });
+      if (path === '/contents/.devdigest/installation.json') return json({ content: Buffer.from(JSON.stringify({ agent_id: 'agent', paths: [] })).toString('base64') });
+      if (path === '/git/commits/parent') return json({ message: 'DevDigest CI: agent', tree: { sha: 'old-tree' } });
+      if (path === '/git/trees/old-tree') return json({ tree: [], truncated: false });
+      if (path === '/pulls') return json([]);
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    } },
+  }));
+  return { client, requests };
+}
+
+const installation = { files: [{ path: '.devdigest/agents/agent.yaml', contents: 'name: agent' }], agentId: 'agent' };
+
+describe.each(writeStages)('CI installation write $method $path', (stage) => {
+  it.each([403, 404])('returns write-access guidance for %i and stops the install', async (status) => {
+    const { client, requests } = installationClient(stage, status);
+    // Every write denial, including inline blobs in createTree, reaches the caller as a typed client error.
+    await expect(client.install(REPO, installation)).rejects.toMatchObject({
+      code: 'bad_request', statusCode: 400,
+      message: 'The DevDigest GitHub token cannot write to acme/api. Give it Contents, Pull requests and Workflows read and write access, or use Copy files as a zip.',
+    });
+    // No subsequent installation operation runs after the denied write.
+    expect(requests.at(-1)).toBe(`${stage.method} ${stage.path}`);
+  });
+
+  it.each([422, 503])('preserves existing handling for unrelated %i errors', async (status) => {
+    const { client } = installationClient(stage, status);
+    const expected = stage.path.includes('/refs') || stage.path === '/pulls'
+      ? { code: 'conflict', statusCode: 409 }
+      : { status };
+    // Validation failures and outages must not become permission guidance.
+    await expect(client.install(REPO, installation)).rejects.toMatchObject(expected);
+  });
+
+  it('still completes an authorized installation', async () => {
+    const { client } = installationClient(stage, 200);
+    // New branches and managed-branch updates still return the installation PR.
+    await expect(client.install(REPO, installation)).resolves.toEqual({ url: 'https://github.com/acme/api/pull/8', number: 8 });
+  });
+});
 
 const PR = {
   number: 7,

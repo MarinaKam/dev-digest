@@ -45,6 +45,7 @@ export const NAV: NavGroup[] = [
         gKey: "c",
       },
       { key: "multi-agent", label: "Multi-Agent Review", icon: "Workflow", href: "/multi-agent-review" },
+      { key: "ci-runs", label: "CI Runs", icon: "Workflow", href: "/ci" },
       { key: "eval", label: "Eval Dashboard", icon: "FlaskConical", href: "/eval" },
     ],
   },
