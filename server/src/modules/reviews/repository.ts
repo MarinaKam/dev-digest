@@ -24,6 +24,7 @@ import type {
   RunState,
 } from './types.js';
 
+import * as ciRepo from './repository/ci.repo.js';
 import * as multiRepo from './repository/multi-agent.repo.js';
 import * as reviewRepo from './repository/review.repo.js';
 import * as runRepo from './repository/run.repo.js';
@@ -31,6 +32,10 @@ import * as pullRepo from './repository/pull.repo.js';
 
 export class ReviewRepository {
   constructor(private db: DbExecutor) {}
+
+  createCiAgentRun(input: ciRepo.NewCiAgentRun): Promise<string> {
+    return ciRepo.createCiAgentRun(this.db, input);
+  }
 
   createMultiRun(workspaceId: string, prId: string, agents: ReviewAgent[]) {
     return multiRepo.createMultiRun(this.db, workspaceId, prId, agents);

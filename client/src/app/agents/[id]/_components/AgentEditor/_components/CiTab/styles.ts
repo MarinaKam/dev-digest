@@ -1,0 +1,17 @@
+export const styles = {
+  wrap: { padding: 28, maxWidth: 900, display: "grid", gap: 20 },
+  row: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" },
+  heading: { fontSize: 15, fontWeight: 700, margin: 0 },
+  card: { padding: 16, display: "grid", gap: 12 },
+  muted: { color: "var(--text-muted)", fontSize: 13, lineHeight: 1.5, margin: 0 },
+  input: { padding: "10px 12px", border: "1px solid var(--border-strong)", borderRadius: 7, background: "var(--bg-elevated)", color: "var(--text-primary)", width: "100%", fontSize: 13 },
+  code: { width: "100%", minHeight: 280, padding: 12, background: "var(--bg-surface)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: 6, fontFamily: "var(--font-mono)", fontSize: 12, lineHeight: 1.6, resize: "vertical" },
+  dialog: { width: 820, maxWidth: "94vw", maxHeight: "90vh", padding: 0, border: "1px solid var(--border-strong)", borderRadius: 14, background: "var(--bg-elevated)", color: "var(--text-primary)", overflow: "auto", boxShadow: "var(--shadow-modal)" },
+  dialogHeader: { display: "flex", alignItems: "flex-start", gap: 14, padding: "18px 24px", borderBottom: "1px solid var(--border)" },
+  dialogBody: { padding: 24, display: "grid", gap: 24 },
+  dialogFooter: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "16px 24px", borderTop: "1px solid var(--border)", background: "var(--bg-surface)" },
+  stack: { display: "grid", gap: 16 },
+  fieldset: { border: 0, padding: 0, margin: 0, minWidth: 0, display: "grid", gap: 12 },
+  legend: { color: "var(--text-muted)", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 12 },
+  notice: { padding: "12px 16px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg-surface)", color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5 },
+} as const;

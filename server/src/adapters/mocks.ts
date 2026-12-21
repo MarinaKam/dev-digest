@@ -1,3 +1,5 @@
+import type { CiGitHub, RunnerBundleReader, CiWorkflowRun } from '../modules/ci/ports.js';
+import type { CiFile } from '@devdigest/shared';
 import type { z } from 'zod';
 import type {
   LLMProvider,
@@ -415,5 +417,33 @@ export class MockTextFetcher implements TextFetcher {
       throw new PayloadTooLargeError(`The file is larger than ${limits.maxBytes} bytes`);
     }
     return { text, finalUrl: url, contentType: 'text/plain' };
+  }
+}
+
+/** CI fixtures never invoke GitHub or read a local runner build. */
+export class MockCiGitHub implements CiGitHub {
+  identity = { id: '1', fullName: 'owner/repository', defaultBranch: 'main' };
+  runs: CiWorkflowRun[] = [];
+  result: Uint8Array | null = null;
+  config: unknown = null;
+  installed: CiFile[] = [];
+  async repository() { return this.identity; }
+  async install(_repo: RepoRef, input: { files: CiFile[]; agentId: string }) {
+    this.installed = input.files;
+    return { url: 'https://github.com/owner/repository/pull/1', number: 1 };
+  }
+  async installationState() { return 'pending' as const; }
+  async workflowRuns() { return this.runs; }
+  async artifact() { return this.result; }
+  async configuration() { return this.config; }
+}
+
+export class MockRunnerBundleReader implements RunnerBundleReader {
+  files: Record<string, string> = { 'index.js': '// fixture runner' };
+  list() { return Object.keys(this.files); }
+  read(path: string) {
+    const contents = this.files[path];
+    if (contents === undefined) throw new Error('Missing fixture bundle file');
+    return contents;
   }
 }
