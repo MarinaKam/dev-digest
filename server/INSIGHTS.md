@@ -128,6 +128,8 @@ only if it is not obvious from reading the code.
 - **2026-12-12** — To test a background eval run, subclass `MockLLMProvider` and call `super.completeStructured(req)` BEFORE `await this.gate`: the request is recorded while the call is held, so a test can wait for it, edit the agent/case/skill, then release the gate in `finally`. A response that fails its Zod schema is a bare 500 `internal_error` (the cause is only in the log): finding rows in tests need `severity` of `CRITICAL|WARNING|SUGGESTION`, not `high`. Evidence: `server/test/eval.it.test.ts` (`GatedLLM`).
 - **2026-12-19** — Postgres in Docker Desktop has its own clock, and it drifts from the host by tens of milliseconds or more. Comparing a time written by `defaultNow()` with one from `new Date()` gives the wrong order now and then: "latest run or saved test run" failed in 3 of 9 full test runs. Take both sides of a comparison from one clock. Evidence: `server/src/modules/eval/repository.ts` (`startRun`), `helpers.ts` (`chooseOutcome`).
 
+- **2026-12-20** — Guarding every `completeAgentRun` outcome with `status='running'` means the executor can no longer fill in a cancellation reason after the cancel route has changed the status. Persist the reason in `cancelRunIfRunning` itself; otherwise history loses it even though the trace says the user cancelled. The unchanged interrupted-model integration test catches this, while the preparation-failure regression must check the reason as well as status. Evidence: `src/modules/reviews/repository/run.repo.ts:132`, `test/reviews-superseded-run.it.test.ts:153`, `test/atomic-writes.it.test.ts:102`.
+
 ## Session Notes
 <!-- What a session accomplished or decided, one line per point, under a `### YYYY-MM-DD` subheading. -->
 

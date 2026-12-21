@@ -8,8 +8,11 @@ export function DisagreeBlock({ groups, onlyConflicts, onFilter, onFinding }: {
   const t = useTranslations("multiAgent");
   const shown = onlyConflicts ? groups.filter((group) => group.is_conflict) : groups;
   return <section style={{ marginTop: 24 }}>
-    <h2>{t("disagree")}</h2><p>{t("approximate")}</p>
-    <label><input type="checkbox" checked={onlyConflicts} onChange={(event) => onFilter(event.target.checked)} /> {t("onlyConflicts")}</label>
+    <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+      <h2>{t("disagree")}</h2>
+      <label><input type="checkbox" role="switch" aria-checked={onlyConflicts} checked={onlyConflicts} onChange={(event) => onFilter(event.target.checked)} /> {t("onlyConflicts")}</label>
+    </header>
+    <p>{t("approximate")}</p>
     {!shown.length && <p>{t("noGroups")}</p>}
     {shown.map((group) => <article key={group.finding_ids.join(",")} style={{ padding: 16, marginTop: 12, border: "1px solid var(--border)", borderRadius: 8, overflowWrap: "anywhere" }}>
       <h3>{group.title}</h3><code>{group.file}:{group.line}</code>

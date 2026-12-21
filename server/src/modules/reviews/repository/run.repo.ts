@@ -129,7 +129,7 @@ export async function cancelRunIfRunning(
 ): Promise<boolean> {
   const rows = await db
     .update(t.agentRuns)
-    .set({ status: 'cancelled' })
+    .set({ status: 'cancelled', error: 'Cancelled by user' })
     .where(
       and(
         eq(t.agentRuns.id, runId),

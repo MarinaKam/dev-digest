@@ -25,6 +25,7 @@ export function ResultsView({ prId, multiRunId }: { prId: string; multiRunId: st
   const openTrace = (runId: string) => query.set("trace", runId);
   return <div style={{ minWidth: 0 }}>
     <h2><Link href={multiAgentUrl(prId, run.id)}>{t("prNumber", { number: run.pr_number ?? "—" })}</Link></h2>
+    <p>{t("agentCount", { count: columns.length })}</p>
     <p>{t("maxDuration", { value: run.total_duration_ms == null ? t("unknown") : `${(run.total_duration_ms / 1000).toFixed(1)}s` })} · {t("totalCost", { value: formatMultiAgentCost(run.total_cost_usd) })}</p>
     <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
       <Button kind={tabs ? "ghost" : "primary"} aria-pressed={!tabs} onClick={() => query.set("view", "columns")}>{t("columns")}</Button>
@@ -36,7 +37,7 @@ export function ResultsView({ prId, multiRunId }: { prId: string; multiRunId: st
     </div>}
     {tabs && active && <>
       <div role="tablist" aria-label={t("tabs")} style={{ display: "flex", overflowX: "auto", gap: 8, marginBottom: 16 }}>
-        {columns.map((column) => <Button key={column.run_id} role="tab" aria-selected={column.run_id === active.run_id} kind="secondary" onClick={() => query.setMany({ agent: column.run_id, finding: null })}>{column.agent_id ? column.agent_name : t("unavailableAgent")}</Button>)}
+        {columns.map((column) => <Button key={column.run_id} role="tab" aria-selected={column.run_id === active.run_id} kind={column.run_id === active.run_id ? "primary" : "ghost"} onClick={() => query.setMany({ agent: column.run_id, finding: null })}>{column.agent_id ? column.agent_name : t("unavailableAgent")} · {column.score ?? t("unknown")}</Button>)}
       </div>
       <AgentLane key={active.run_id} column={active} prId={prId} compact onTrace={() => openTrace(active.run_id)} />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 16 }}>

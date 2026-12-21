@@ -11,6 +11,8 @@ export function ConfigureRun({ onCancel }: { onCancel: () => void }) {
   const { repos, repoId, chooseRepo, prId, setPrId, pulls, selection, unavailable } = useConfigureRun();
   return <section style={{ maxWidth: 760, margin: "0 auto", padding: "24px 28px 44px", display: "grid", gap: 20 }}>
     <h1>{t("configure")}</h1>
+    <p>{t("description")}</p>
+    <h2>{t("stepOne")}</h2>
     {repos.isLoading && <Skeleton height={40} />}
     {repos.isError && <ErrorState title={t("error")} onRetry={() => { void repos.refetch(); }} />}
     <label>{t("repo")}<select value={repoId} disabled={selection.pending} onChange={(event) => chooseRepo(event.target.value)} style={{ width: "100%" }}>
@@ -21,10 +23,11 @@ export function ConfigureRun({ onCancel }: { onCancel: () => void }) {
     </select></label>
     {repoId && pulls.isLoading && <Skeleton height={40} />}
     {pulls.isError && <ErrorState title={t("error")} onRetry={() => { void pulls.refetch(); }} />}
-    {repoId && pulls.data?.length === 0 && <EmptyState title={t("noPulls")} />}
+    {repoId && !pulls.isError && pulls.data?.length === 0 && <EmptyState title={t("noPulls")} />}
+    <h2>{t("stepTwo")}</h2>
     {selection.loading && <Skeleton height={80} />}
     {selection.error && <ErrorState title={t("error")} onRetry={selection.retry} />}
-    {selection.agents.length === 0 && !selection.loading && <EmptyState title={t("noAgents")} />}
+    {selection.agents.length === 0 && !selection.loading && !selection.error && <EmptyState title={t("noAgents")} />}
     <fieldset disabled={selection.pending} style={{ border: 0, display: "grid", gap: 12 }}>
       <legend>{t("pick")}</legend>
       {selection.agents.map((agent) => <label key={agent.id} style={{ padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
@@ -34,7 +37,7 @@ export function ConfigureRun({ onCancel }: { onCancel: () => void }) {
     </fieldset>
     <Link href="/agents">{t("configureAgents")}</Link>
     <p aria-live="polite"><Estimate value={selection.estimate} /></p><small>{t("estimateNote")}</small>
-    {!prId && <p>{t("missingPr")}</p>}{!selection.ids.length && <p>{t("missingAgents")}</p>}
+    {!prId && <p>{t("missingPr")}</p>}{!selection.loading && !selection.error && !selection.ids.length && <p>{t("missingAgents")}</p>}
     {selection.launchError && <p role="alert">{t("launchError")} <Link href="/multi-agent-review">{t("latest")}</Link></p>}
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
       <Button disabled={unavailable} onClick={() => { void selection.submit(); }}>{selection.pending ? t("pending") : t("run", { count: selection.ids.length })}</Button>

@@ -14,12 +14,19 @@ const TRACE: RunTrace = makeRunTrace();
 let traceData: RunTrace | null = TRACE;
 const traceEnabled: boolean[] = [];
 const refetchTrace = vi.fn();
-vi.mock("@/lib/hooks/trace", () => ({
-  useRunTrace: (_runId: string, enabled = true) => {
-    traceEnabled.push(enabled);
-    return { data: enabled ? traceData : undefined, isLoading: false, refetch: refetchTrace };
-  },
-}));
+vi.mock("@/lib/hooks/trace", async () => {
+  const { useReducer } = await import("react");
+  return {
+    useRunTrace: (_runId: string, enabled = true) => {
+      const [, refresh] = useReducer((value: number) => value + 1, 0);
+      traceEnabled.push(enabled);
+      return { data: enabled ? traceData : undefined, isLoading: false, refetch: () => {
+        refetchTrace();
+        refresh();
+      } };
+    },
+  };
+});
 // Overridable per test: the PR's run history (status and error of each run),
 // and the run's SSE stream. Like the real hook, the events received stay after
 // the stream closes; `running` is true only while a run id is subscribed.
@@ -52,7 +59,7 @@ afterEach(() => {
   subscribed.length = 0;
   traceEnabled.length = 0;
   refreshRuns.mockClear();
-  refetchTrace.mockClear();
+  refetchTrace.mockReset();
 });
 
 function renderWithIntl(ui: ReactElement) {
@@ -67,12 +74,22 @@ describe("A5 Run Trace drawer (smoke)", () => {
   it("offers an explicit read retry when a completed run has no trace yet", () => {
     runsData = [run("done")];
     traceData = null;
+    refetchTrace.mockImplementationOnce(() => { traceData = TRACE; });
     renderWithIntl(<RunTraceDrawer runId="r1" prId="p1" onClose={() => {}} />);
+    // Missing evidence is explicit, and raw output cannot be copied yet.
+    expect(screen.getByText("No trace available yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy raw output/i })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Retry loading trace" }));
-    // Retry refetches the existing trace; it does not start another review.
-    expect(refetchTrace).toHaveBeenCalledTimes(1);
+    // The read retry makes the stored trace visible and enables its output.
+    expect(screen.getByText("Configuration")).toBeInTheDocument();
+    expect(screen.getByText("2/2 passed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy raw output/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Retry loading trace" })).not.toBeInTheDocument();
     // Missing trace evidence must not change the persisted outcome.
     expect(screen.getByText("completed")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("log"));
+    // The recovered trace supplies the persisted log too.
+    expect(screen.getByText("Citation grounding: 2/2 passed")).toBeInTheDocument();
   });
 
   it("renders the trace tabs and stats", () => {

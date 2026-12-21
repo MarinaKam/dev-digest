@@ -160,7 +160,7 @@ d('A2 reviews + agents (Testcontainers pg)', () => {
     const first = firstResponse.json();
     const second = secondResponse.json();
     expect(first.targets.map((target: { agent_id: string }) => target.agent_id)).toEqual(agentIds);
-    await waitForPrRuns(app, pr.id);
+    await waitForPrRuns(pg.handle.db, pr.id, { expected: 3 });
     for (const launch of [first, second]) {
       const result = await app.inject({ method: 'GET', url: `/pulls/${pr.id}/multi-agent?multi_run_id=${launch.id}` });
       expect(result.statusCode).toBe(200);

@@ -15,8 +15,10 @@ export function ComparisonView() {
   return <AppShell crumb={[{ label: t("title"), href: "/multi-agent-review" }]}>
     {query.get("new") === "1" ? <ConfigureRun onCancel={() => query.set("new", null)} /> :
       <div style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 28px 44px", minWidth: 0 }}>
-        <h1>{t("title")}</h1>
-        <Button onClick={() => query.set("new", "1")}>{t("start")}</Button>{" "}
+        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 20 }}>
+          <h1>{t("title")}</h1>
+          <Button onClick={() => query.set("new", "1")}>{t("start")}</Button>
+        </header>
         <Link href="/multi-agent-review">{t("latest")}</Link>
         <ResultsView prId={id} multiRunId={query.get("multi_run_id")} />
       </div>}
