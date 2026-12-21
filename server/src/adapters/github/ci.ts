@@ -28,6 +28,17 @@ export class OctokitCiGitHub implements CiGitHub {
     }
   }
 
+  private async write<T>(repo: RepoRef, operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'status' in error && (error.status === 403 || error.status === 404)) {
+        throw new BadRequestError(`The DevDigest GitHub token cannot write to ${repo.owner}/${repo.name}. Give it Contents, Pull requests and Workflows read and write access, or use Copy files as a zip.`);
+      }
+      throw error;
+    }
+  }
+
   private async branchHead(repo: RepoRef, branch: string): Promise<string | null> {
     try {
       const { data } = await this.client.rest.git.getRef({ owner: repo.owner, repo: repo.name, ref: `heads/${branch}` });
@@ -69,19 +80,20 @@ export class OctokitCiGitHub implements CiGitHub {
     const collision = currentTree.tree.some((entry) => entry.path && entry.type !== 'tree' &&
       (paths.has(entry.path) || entry.path.startsWith('.devdigest/agents/')) && !managed.has(entry.path));
     if (collision) throw new ConflictError('Existing CI files are not owned by this installation. Review them manually.');
-    const { data: tree } = await git.createTree({
+    const { data: tree } = await this.write(repo, () => git.createTree({
       ...args, base_tree: parentCommit.tree.sha,
       tree: [
         ...files.map((file) => ({ path: file.path, mode: '100644' as const, type: 'blob' as const, content: file.contents })),
         ...oldPaths.filter((path) => !paths.has(path)).map((path) => ({ path, mode: '100644' as const, type: 'blob' as const, sha: null })),
       ],
-    });
+    }));
     if (head && tree.sha === parentCommit.tree.sha) return;
-    const { data: commit } = await git.createCommit({ ...args, message: `DevDigest CI: ${agentId}`, tree: tree.sha, parents: [parent] });
+    const { data: commit } = await this.write(repo, () => git.createCommit({ ...args, message: `DevDigest CI: ${agentId}`, tree: tree.sha, parents: [parent] }));
     try {
-      if (head) await git.updateRef({ ...args, ref: `heads/${BRANCH}`, sha: commit.sha, force: false });
-      else await git.createRef({ ...args, ref: `refs/heads/${BRANCH}`, sha: commit.sha });
-    } catch {
+      if (head) await this.write(repo, () => git.updateRef({ ...args, ref: `heads/${BRANCH}`, sha: commit.sha, force: false }));
+      else await this.write(repo, () => git.createRef({ ...args, ref: `refs/heads/${BRANCH}`, sha: commit.sha }));
+    } catch (error) {
+      if (error instanceof BadRequestError) throw error;
       throw new ConflictError('The installation branch changed concurrently. Refresh Preview and retry; no force push was made.');
     }
   }
@@ -94,9 +106,10 @@ export class OctokitCiGitHub implements CiGitHub {
     const existing = prs.find((pr) => pr.base.ref === identity.defaultBranch);
     if (existing) return { url: existing.html_url, number: existing.number };
     try {
-      const { data } = await this.client.rest.pulls.create({ ...args, title: 'Add DevDigest CI review', head: BRANCH, base: identity.defaultBranch, body: 'Installs the exported DevDigest agent and bundled runner. Configure OPENROUTER_API_KEY in Actions Secrets and require the DevDigest Review check before merging.' });
+      const { data } = await this.write(repo, () => this.client.rest.pulls.create({ ...args, title: 'Add DevDigest CI review', head: BRANCH, base: identity.defaultBranch, body: 'Installs the exported DevDigest agent and bundled runner. Configure OPENROUTER_API_KEY in Actions Secrets and require the DevDigest Review check before merging.' }));
       return { url: data.html_url, number: data.number };
-    } catch {
+    } catch (error) {
+      if (error instanceof BadRequestError) throw error;
       throw new ConflictError('Files are committed on devdigest/ci, but the PR could not be opened. Retry to reuse the branch or open the PR manually.');
     }
   }
