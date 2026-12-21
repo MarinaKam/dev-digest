@@ -1,24 +1,35 @@
 import { useTranslations } from "next-intl";
-import { Button } from "@devdigest/ui";
+import { Button, EmptyState, Toggle } from "@devdigest/ui";
 import type { Conflict } from "@devdigest/shared";
+import { RunBadge } from "../RunBadge";
+import { s } from "./styles";
+import { s as common } from "../styles";
 
-export function DisagreeBlock({ groups, onlyConflicts, onFilter, onFinding }: {
-  groups: Conflict[]; onlyConflicts: boolean; onFilter: (value: boolean) => void; onFinding: (runId: string, findingId: string) => void;
-}) {
+interface DisagreeBlockProps {
+  groups: Conflict[];
+  onlyConflicts: boolean;
+  onFilter: (value: boolean) => void;
+  onFinding: (runId: string, findingId: string) => void;
+}
+
+export function DisagreeBlock({ groups, onlyConflicts, onFilter, onFinding }: DisagreeBlockProps) {
   const t = useTranslations("multiAgent");
   const shown = onlyConflicts ? groups.filter((group) => group.is_conflict) : groups;
-  return <section style={{ marginTop: 24 }}>
-    <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-      <h2>{t("disagree")}</h2>
-      <label><input type="checkbox" role="switch" aria-checked={onlyConflicts} checked={onlyConflicts} onChange={(event) => onFilter(event.target.checked)} /> {t("onlyConflicts")}</label>
+  return <section style={s.card}>
+    <header style={s.header}>
+      <h2 style={common.sectionTitle}>{t("disagree")}</h2>
+      <div style={s.toggle}><span>{t("onlyConflicts")}</span><Toggle on={onlyConflicts} onChange={onFilter} aria-label={t("onlyConflicts")} size={16} /></div>
     </header>
-    <p>{t("approximate")}</p>
-    {!shown.length && <p>{t("noGroups")}</p>}
-    {shown.map((group) => <article key={group.finding_ids.join(",")} style={{ padding: 16, marginTop: 12, border: "1px solid var(--border)", borderRadius: 8, overflowWrap: "anywhere" }}>
-      <h3>{group.title}</h3><code>{group.file}:{group.line}</code>
-      {group.takes.map((take) => <div key={take.run_id} style={{ marginTop: 8 }}>
-        <strong>{take.agent_id ? take.persona : t("unavailableAgent")}</strong> · {t(take.verdict)}
-        {take.finding_ids.map((id) => <Button key={id} kind="ghost" size="sm" onClick={() => onFinding(take.run_id, id)}>{t("openFinding")}</Button>)}
+    <p style={common.muted}>{t("approximate")}</p>
+    {!shown.length && <EmptyState title={t("noGroups")} />}
+    {shown.map((group) => <article key={group.finding_ids.join(",")} style={s.group}>
+      <header style={s.groupHeader}>
+        <h3 style={s.groupTitle}>{group.title}</h3><code style={common.mono}>{group.file}:{group.line}</code>
+      </header>
+      {group.takes.map((take) => <div key={take.run_id} style={s.take}>
+        <strong style={s.agent}>{take.agent_id ? take.persona : t("unavailableAgent")}</strong>
+        <RunBadge value={take.verdict} />
+        <div style={s.actions}>{take.finding_ids.map((id) => <Button key={id} kind="ghost" size="sm" icon="ExternalLink" onClick={() => onFinding(take.run_id, id)}>{t("openFinding")}</Button>)}</div>
       </div>)}
     </article>)}
   </section>;

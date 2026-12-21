@@ -76,5 +76,12 @@
   "unavailableAgent": "Unavailable agent",
   "allGroups": "All matches",
   "openFinding": "Open original finding",
-  "status": "Status: {value}"
+  "status": "Status: {value}",
+  "agentEstimate": "≈ {duration}s · {cost}",
+  "scoreLabel": "Score",
+  "durationLabel": "Duration",
+  "costLabel": "Cost",
+  "durationValue": "{value}s",
+  "viewLabel": "Results layout",
+  "confidencePercent": "{value}% confidence"
 }
