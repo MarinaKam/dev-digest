@@ -201,16 +201,16 @@ export interface RunCompletion {
 }
 
 /**
- * Record how a run ended. `done` is written only over a run that is still
- * `running`: a run that was cancelled, reaped or deleted in the meantime is not
- * turned into a completed one. Returns whether a row was updated.
+ * Set a terminal outcome only while the run is still running. Preparation and
+ * provider failures obey the same guard as success: cancellation, restart recovery
+ * and deletion cannot be overwritten by late work. Returns whether a row changed.
  */
 export async function completeAgentRun(
   db: DbExecutor,
   runId: string,
   values: RunCompletion,
 ): Promise<boolean> {
-  const stillRunning = values.status === 'done' ? eq(t.agentRuns.status, 'running') : undefined;
+  const stillRunning = eq(t.agentRuns.status, 'running');
   const rows = await db
     .update(t.agentRuns)
     .set({

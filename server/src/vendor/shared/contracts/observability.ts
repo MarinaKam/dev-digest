@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Severity } from './findings.js';
+import { FindingRecord, ReviewRunTarget } from './review-api.js';
 import { RunStatus } from './trace.js';
 
 /**
@@ -21,25 +22,19 @@ import { RunStatus } from './trace.js';
 // ---------------------------------------------------------------------------
 
 /** A finding as surfaced in a multi-agent column (subset of FindingRecord). */
-export const AgentColumnFinding = z.object({
-  id: z.string(),
-  severity: Severity,
-  category: z.string(),
-  title: z.string(),
-  file: z.string(),
-  start_line: z.number().int(),
-  kind: z.string().nullish(),
-});
+export const AgentColumnFinding = FindingRecord;
 export type AgentColumnFinding = z.infer<typeof AgentColumnFinding>;
 
 /** One agent's result column in the multi-agent review. */
 export const AgentColumn = z.object({
   run_id: z.string(),
-  agent_id: z.string(),
+  agent_id: z.string().nullable(),
   agent_name: z.string(),
   provider: z.string().nullable(),
   model: z.string().nullable(),
-  status: RunStatus,
+  status: RunStatus.nullable(),
+  review_id: z.string().nullable(),
+  error: z.string().nullable(),
   verdict: z.string().nullable(),
   score: z.number().int().nullable(),
   summary: z.string().nullable(),
@@ -51,10 +46,12 @@ export type AgentColumn = z.infer<typeof AgentColumn>;
 
 /** One agent's stance on a contended file:line. */
 export const ConflictTake = z.object({
-  agent_id: z.string(),
+  agent_id: z.string().nullable(),
   persona: z.string(),
   /** Severity if the agent flagged it, or 'ignored' when it did not. */
-  verdict: z.union([Severity, z.literal('ignored')]),
+  run_id: z.string(),
+  finding_ids: z.array(z.string()),
+  verdict: z.union([Severity, z.enum(['ignored', 'running', 'failed', 'cancelled', 'unavailable'])]),
   note: z.string(),
 });
 export type ConflictTake = z.infer<typeof ConflictTake>;
@@ -69,6 +66,8 @@ export const Conflict = z.object({
   line: z.number().int(),
   title: z.string(),
   takes: z.array(ConflictTake),
+  finding_ids: z.array(z.string()),
+  is_conflict: z.boolean(),
 });
 export type Conflict = z.infer<typeof Conflict>;
 
@@ -79,12 +78,27 @@ export const MultiAgentRun = z.object({
   pr_number: z.number().int().nullish(),
   ran_at: z.string(),
   agent_count: z.number().int(),
-  total_duration_ms: z.number().int(),
+  total_duration_ms: z.number().int().nullable(),
   total_cost_usd: z.number().nullable(),
   columns: z.array(AgentColumn),
   conflicts: z.array(Conflict),
 });
 export type MultiAgentRun = z.infer<typeof MultiAgentRun>;
+
+export const MultiAgentRunRequest = z.object({
+  agent_ids: z.array(z.string().uuid().toLowerCase()).min(1).refine((ids) => new Set(ids).size === ids.length, 'Duplicate agents'),
+}).strict();
+export type MultiAgentRunRequest = z.infer<typeof MultiAgentRunRequest>;
+export const MultiAgentRunTriggerResult = z.object({ id: z.string(), pr_id: z.string(), targets: z.array(ReviewRunTarget) });
+export type MultiAgentRunTriggerResult = z.infer<typeof MultiAgentRunTriggerResult>;
+export const MultiAgentRunLatest = z.object({ id: z.string(), pr_id: z.string(), pr_number: z.number().int().nullable() }).nullable();
+export type MultiAgentRunLatest = z.infer<typeof MultiAgentRunLatest>;
+export const MultiAgentEstimate = z.object({
+  agent_id: z.string(), est_duration_ms: z.number().nullable(), est_cost_usd: z.number().nullable(), has_history: z.boolean(),
+});
+export type MultiAgentEstimate = z.infer<typeof MultiAgentEstimate>;
+export const MultiAgentEstimates = z.object({ agents: z.array(MultiAgentEstimate) });
+export type MultiAgentEstimates = z.infer<typeof MultiAgentEstimates>;
 
 // ---------------------------------------------------------------------------
 // Per-agent Stats (GET /agents/:id/stats)

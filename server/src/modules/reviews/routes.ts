@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { RunRequest } from '@devdigest/shared';
+import { z } from 'zod';
+import { MultiAgentRunRequest, MultiAgentRunTriggerResult, MultiAgentRun, MultiAgentRunLatest, MultiAgentEstimates, RunRequest } from '@devdigest/shared';
 import type { RunEvent } from '@devdigest/shared';
 import { getContext } from '../_shared/context.js';
 import { IdParams } from '../_shared/schemas.js';
-import { NotFoundError } from '../../platform/errors.js';
+import { AppError, NotFoundError } from '../../platform/errors.js';
+import { MultiAgentReviewService } from './multi-agent-service.js';
 import { ReviewService } from './service.js';
 
 /**
@@ -20,6 +22,35 @@ export default async function reviewsRoutes(appBase: FastifyInstance) {
   const app = appBase.withTypeProvider<ZodTypeProvider>();
   const { container } = app;
   const service = new ReviewService(container);
+
+  const multi = new MultiAgentReviewService(container);
+  app.post('/pulls/:id/multi-agent-run', {
+    attachValidation: true,
+    schema: { params: IdParams, body: MultiAgentRunRequest, response: { 202: MultiAgentRunTriggerResult } },
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+  }, async (req, reply) => {
+    const { workspaceId } = await getContext(container, req);
+    if (req.validationError) throw new AppError('invalid_run_request', 'Provide distinct agent UUIDs and a valid PR ID', 400);
+    return reply.code(202).send(await multi.trigger(workspaceId, req.params.id, req.body.agent_ids, req.log));
+  });
+  app.get('/pulls/:id/multi-agent', {
+    schema: { params: IdParams, querystring: z.object({ multi_run_id: z.string().uuid().optional() }), response: { 200: MultiAgentRun } },
+  }, async (req) => {
+    const { workspaceId } = await getContext(container, req);
+    return multi.read(workspaceId, req.params.id, req.query.multi_run_id);
+  });
+  app.get('/multi-agent/latest', { schema: { response: { 200: MultiAgentRunLatest } } }, async (req) => {
+    const { workspaceId } = await getContext(container, req);
+    return multi.latest(workspaceId);
+  });
+  app.get('/pulls/:id/multi-agent/latest', { schema: { params: IdParams, response: { 200: MultiAgentRunLatest } } }, async (req) => {
+    const { workspaceId } = await getContext(container, req);
+    return multi.latest(workspaceId, req.params.id);
+  });
+  app.get('/multi-agent/estimates', { schema: { response: { 200: MultiAgentEstimates } } }, async (req) => {
+    const { workspaceId } = await getContext(container, req);
+    return multi.estimates(workspaceId);
+  });
 
   // ---- Run a review (manual trigger) -------------------------------
   // Tight per-route limit: each call can fan out to expensive LLM runs.

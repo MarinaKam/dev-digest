@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { RunEvent, RunStatus, RunSummary, RunTrace } from "@devdigest/shared";
 import { makeRun, makeRunTrace } from "@/test/fixtures/runs";
-import messages from "../../../../../../../../messages/en/runs.json"; // apps/web/messages/en/runs.json
+import messages from "../../../../messages/en/runs.json"; // apps/web/messages/en/runs.json
 
 // Mock the trace hooks so the drawer renders without a query client / SSE.
 const TRACE: RunTrace = makeRunTrace();
@@ -13,10 +13,11 @@ const TRACE: RunTrace = makeRunTrace();
 // a disabled trace query returns no data; every call records whether it was enabled.
 let traceData: RunTrace | null = TRACE;
 const traceEnabled: boolean[] = [];
+const refetchTrace = vi.fn();
 vi.mock("@/lib/hooks/trace", () => ({
   useRunTrace: (_runId: string, enabled = true) => {
     traceEnabled.push(enabled);
-    return { data: enabled ? traceData : undefined, isLoading: false };
+    return { data: enabled ? traceData : undefined, isLoading: false, refetch: refetchTrace };
   },
 }));
 // Overridable per test: the PR's run history (status and error of each run),
@@ -51,6 +52,7 @@ afterEach(() => {
   subscribed.length = 0;
   traceEnabled.length = 0;
   refreshRuns.mockClear();
+  refetchTrace.mockClear();
 });
 
 function renderWithIntl(ui: ReactElement) {
@@ -62,6 +64,17 @@ function renderWithIntl(ui: ReactElement) {
 }
 
 describe("A5 Run Trace drawer (smoke)", () => {
+  it("offers an explicit read retry when a completed run has no trace yet", () => {
+    runsData = [run("done")];
+    traceData = null;
+    renderWithIntl(<RunTraceDrawer runId="r1" prId="p1" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading trace" }));
+    // Retry refetches the existing trace; it does not start another review.
+    expect(refetchTrace).toHaveBeenCalledTimes(1);
+    // Missing trace evidence must not change the persisted outcome.
+    expect(screen.getByText("completed")).toBeInTheDocument();
+  });
+
   it("renders the trace tabs and stats", () => {
     renderWithIntl(<RunTraceDrawer runId="r1" agentName="Security" prNumber={482} onClose={() => {}} />);
     expect(screen.getByText("Configuration")).toBeInTheDocument();
@@ -179,10 +192,10 @@ describe("Run Trace drawer — run status", () => {
     expect(screen.getByText("PR #4 · running")).toBeInTheDocument();
   });
 
-  it("shows a run without a status as completed", () => {
+  it("shows a run without a status as unavailable", () => {
     runsData = [makeRun({ run_id: "r1", status: null })];
     open();
-    expect(screen.getByText("PR #4 · completed")).toBeInTheDocument();
+    expect(screen.getByText("PR #4 · unavailable")).toBeInTheDocument();
   });
 
   it("shows a done run as completed", () => {

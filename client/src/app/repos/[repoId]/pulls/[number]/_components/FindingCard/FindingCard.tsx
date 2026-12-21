@@ -21,7 +21,7 @@ import type { FindingRecord, FindingActionKind } from "@devdigest/shared";
 import { SEV_COLOR, SEV_COLOR_FALLBACK } from "./constants";
 import { lineLabel } from "./helpers";
 import { githubBlobUrl } from "@/lib/github-urls";
-import { EvalCaseButton } from "./EvalCaseButton";
+import { EvalCaseButton } from "@/components/eval-case/EvalCaseButton";
 import { s } from "./styles";
 
 interface FindingCardProps {

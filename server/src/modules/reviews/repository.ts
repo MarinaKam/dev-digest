@@ -15,6 +15,7 @@ import type { Finding, Intent, IntentContext, RunSummary, RunTrace } from '@devd
  */
 
 import type {
+  ReviewAgent,
   FindingRecord,
   PrFilePatch,
   ReviewRecord,
@@ -23,12 +24,29 @@ import type {
   RunState,
 } from './types.js';
 
+import * as multiRepo from './repository/multi-agent.repo.js';
 import * as reviewRepo from './repository/review.repo.js';
 import * as runRepo from './repository/run.repo.js';
 import * as pullRepo from './repository/pull.repo.js';
 
 export class ReviewRepository {
   constructor(private db: DbExecutor) {}
+
+  createMultiRun(workspaceId: string, prId: string, agents: ReviewAgent[]) {
+    return multiRepo.createMultiRun(this.db, workspaceId, prId, agents);
+  }
+
+  latestMultiRun(workspaceId: string, prId?: string) {
+    return multiRepo.latestMultiRun(this.db, workspaceId, prId);
+  }
+
+  readMultiRun(workspaceId: string, prId: string, id: string) {
+    return multiRepo.readMultiRun(this.db, workspaceId, prId, id);
+  }
+
+  multiRunEstimates(workspaceId: string) {
+    return multiRepo.multiRunEstimates(this.db, workspaceId);
+  }
 
   // ---- PR lookup (workspace-scoped) --------------------------------------
 

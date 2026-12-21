@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, Avatar, Badge, Button, Tabs } from "@devdigest/ui";
 import type { PrDetail } from "@devdigest/shared";
-import { RunReviewDropdown } from "../RunReviewDropdown";
+import { AgentPicker } from "../AgentPicker";
 import { OPEN_STATUS_COLOR, STATUS_COLOR, TABS } from "./constants";
 import { useHeaderHeightVar } from "./hooks/useHeaderHeightVar";
 import { s } from "./styles";
@@ -83,7 +83,7 @@ export function PrDetailHeader({
           >
             {t("detail.viewOnGitHub")}
           </Button>
-          <RunReviewDropdown prId={prId} warnMerged={settled} onRunStart={onRunStart} />
+          <AgentPicker prId={prId} onRunStart={onRunStart} />
         </div>
       </div>
       {settled && (
