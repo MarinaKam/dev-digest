@@ -70,6 +70,9 @@ function templateBody(text: string): string | null {
 
 export function validateWorkflow(canonical: string, override?: string | null): string {
   if (!override) return canonical;
+  if (/[^\x20-\x7e\n]/.test(override)) {
+    throw new BadRequestError('Workflow overrides may contain only printable ASCII characters and LF newlines.');
+  }
   const body = templateBody(override);
   if (body === null || body !== templateBody(canonical)) {
     throw new BadRequestError('Only the workflow display name and leading comments are editable. Regenerate Preview after changing Configure.');

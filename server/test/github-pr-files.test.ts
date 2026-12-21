@@ -1,9 +1,47 @@
 import { describe, it, expect } from 'vitest';
 import { Octokit } from 'octokit';
 import { OctokitGitHubClient } from '../src/adapters/github/octokit.js';
+import { OctokitCiGitHub } from '../src/adapters/github/ci.js';
 
 const REPO = { owner: 'acme', name: 'api' };
 const BASE = 'https://api.github.com/repos/acme/api/pulls/7';
+
+describe('CI target repository access', () => {
+  it.each([403, 404])('maps GitHub %i to actionable client guidance', async (status) => {
+    const requests: string[] = [];
+    const client = new OctokitCiGitHub('test-token', new Octokit({
+      retry: { enabled: false },
+      request: { fetch: async (url: string) => {
+        requests.push(url);
+        return new Response(JSON.stringify({ message: 'Not Found', documentation_url: 'https://docs.github.com/rest/repos/repos#get-a-repository' }), {
+          status, headers: { 'content-type': 'application/json' },
+        });
+      } },
+    }));
+    // Repository lookup and the install recheck both expose the typed 4xx guidance.
+    const expected = {
+      code: 'bad_request', statusCode: 400,
+      message: "GitHub cannot find acme/api, or the DevDigest token has no access to it. Check the name and the token's repository access.",
+    };
+    // A denied target is a client problem, not an unclassified SDK exception.
+    await expect(client.repository(REPO)).rejects.toMatchObject(expected);
+    // Installation stops at the same boundary before creating a branch or commit.
+    await expect(client.install(REPO, { files: [], agentId: 'agent' })).rejects.toMatchObject(expected);
+    // No write endpoint is called after access is denied.
+    expect(requests).toEqual(['https://api.github.com/repos/acme/api', 'https://api.github.com/repos/acme/api']);
+  });
+
+  it('preserves unrelated upstream errors', async () => {
+    const client = new OctokitCiGitHub('test-token', new Octokit({
+      retry: { enabled: false },
+      request: { fetch: async () => new Response('{"message":"Unavailable"}', {
+        status: 503, headers: { 'content-type': 'application/json' },
+      }) },
+    }));
+    // A GitHub outage must not be mislabeled as a repository-access problem.
+    await expect(client.repository(REPO)).rejects.toMatchObject({ status: 503 });
+  });
+});
 
 const PR = {
   number: 7,

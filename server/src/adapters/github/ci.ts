@@ -1,7 +1,7 @@
 import { Octokit } from 'octokit';
 import type { CiFile, RepoRef } from '@devdigest/shared';
 import type { CiGitHub, CiRepositoryIdentity, CiWorkflowRun } from '../../modules/ci/ports.js';
-import { ConflictError } from '../../platform/errors.js';
+import { BadRequestError, ConflictError } from '../../platform/errors.js';
 
 const BRANCH = 'devdigest/ci';
 const MARKER = '.devdigest/installation.json';
@@ -12,13 +12,20 @@ const isMissing = (error: unknown) => typeof error === 'object' && error !== nul
 /** Separate CI adapter so existing GitHubClient behavior and callers are untouched. */
 export class OctokitCiGitHub implements CiGitHub {
   private readonly client: Octokit;
-  constructor(token: string) {
-    this.client = new Octokit({ auth: token, request: { timeout: 30_000 } });
+  constructor(token: string, client = new Octokit({ auth: token, request: { timeout: 30_000 } })) {
+    this.client = client;
   }
 
   async repository(repo: RepoRef, signal?: AbortSignal): Promise<CiRepositoryIdentity> {
-    const { data } = await this.client.rest.repos.get({ owner: repo.owner, repo: repo.name, request: { signal } });
-    return { id: String(data.id), fullName: data.full_name, defaultBranch: data.default_branch };
+    try {
+      const { data } = await this.client.rest.repos.get({ owner: repo.owner, repo: repo.name, request: { signal } });
+      return { id: String(data.id), fullName: data.full_name, defaultBranch: data.default_branch };
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'status' in error && (error.status === 404 || error.status === 403)) {
+        throw new BadRequestError(`GitHub cannot find ${repo.owner}/${repo.name}, or the DevDigest token has no access to it. Check the name and the token's repository access.`);
+      }
+      throw error;
+    }
   }
 
   private async branchHead(repo: RepoRef, branch: string): Promise<string | null> {

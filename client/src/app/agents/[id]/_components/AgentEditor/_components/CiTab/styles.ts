@@ -6,7 +6,7 @@ export const styles = {
   muted: { color: "var(--text-muted)", fontSize: 13, lineHeight: 1.5, margin: 0 },
   input: { padding: "10px 12px", border: "1px solid var(--border-strong)", borderRadius: 7, background: "var(--bg-elevated)", color: "var(--text-primary)", width: "100%", fontSize: 13 },
   code: { width: "100%", minHeight: 280, padding: 12, background: "var(--bg-surface)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: 6, fontFamily: "var(--font-mono)", fontSize: 12, lineHeight: 1.6, resize: "vertical" },
-  dialog: { width: 820, maxWidth: "94vw", maxHeight: "90vh", padding: 0, border: "1px solid var(--border-strong)", borderRadius: 14, background: "var(--bg-elevated)", color: "var(--text-primary)", overflow: "auto", boxShadow: "var(--shadow-modal)" },
+  dialog: { position: "fixed", inset: 0, margin: "auto", width: 820, maxWidth: "94vw", maxHeight: "90vh", padding: 0, border: "1px solid var(--border-strong)", borderRadius: 14, background: "var(--bg-elevated)", color: "var(--text-primary)", overflow: "auto", boxShadow: "var(--shadow-modal)" },
   dialogHeader: { display: "flex", alignItems: "flex-start", gap: 14, padding: "18px 24px", borderBottom: "1px solid var(--border)" },
   dialogBody: { padding: 24, display: "grid", gap: 24 },
   dialogFooter: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "16px 24px", borderTop: "1px solid var(--border)", background: "var(--bg-surface)" },

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { buildAgentManifestYaml } from '../src/modules/ci/manifest.js';
 import { buildWorkflow, validateWorkflow } from '../src/modules/ci/workflow.js';
@@ -6,12 +6,62 @@ import { readRunnerBundle } from '../src/modules/ci/bundle.js';
 import { readResultArchive } from '../src/modules/ci/archive.js';
 import { blockerCount, IngestResult, validRun } from '../src/modules/ci/helpers.js';
 import type { CiWorkflowRun } from '../src/modules/ci/ports.js';
+import { CiService } from '../src/modules/ci/service.js';
+import type { Container } from '../src/platform/container.js';
+import { BadRequestError } from '../src/platform/errors.js';
 
 const options = { triggers: ['opened', 'synchronize'] as ('opened' | 'synchronize')[], post_as: 'github_review' as const };
 const result = { agent: 'Reviewer', pr_number: 1, findings_count: 3, critical: 1, warning: 1, suggestion: 1, cost_usd: null, duration_ms: 5 };
 const run: CiWorkflowRun = { id: 1, attempt: 1, repositoryId: '2', headRepositoryId: '2', event: 'pull_request', path: '.github/workflows/devdigest-review.yml', sha: 'a'.repeat(40), headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), prNumber: 1, conclusion: 'success', url: 'https://github.com/o/r/actions/runs/1', createdAt: '2026-12-20T00:00:00Z' };
 
 describe('CI export helpers', () => {
+  it('rejects hidden separators and every non-printable ASCII byte in overrides', () => {
+    const yaml = buildWorkflow(options);
+    const forbidden = [
+      ...Array.from({ length: 32 }, (_, code) => String.fromCharCode(code)).filter((char) => char !== '\n'),
+      ...Array.from({ length: 33 }, (_, index) => String.fromCharCode(127 + index)),
+      '\u2028', '\u2029', '\ufeff', 'é', '😀',
+    ];
+    for (const char of forbidden) {
+      for (const override of [`# comment${char}permissions: write-all\n${yaml}`, `${yaml}${char}`, yaml.replaceAll('\n', `${char}\n`)]) {
+        // Hidden lines, trailing bytes and alternate line endings all fail the same boundary.
+        expect(() => validateWorkflow(yaml, override)).toThrow(BadRequestError);
+      }
+    }
+    // Printable punctuation in comments and LF newlines remain supported verbatim.
+    const printable = Array.from({ length: 95 }, (_, index) => String.fromCharCode(32 + index)).join('');
+    const allowed = `# ${printable}\n${yaml}`;
+    // The whitelist must not normalize or discard accepted edits.
+    expect(validateWorkflow(yaml, allowed)).toBe(allowed);
+  });
+
+  it.each(['files', 'open_pr'] as const)('rejects separator smuggling before the %s export consumer', async (action) => {
+    const ciGithub = vi.fn();
+    const runnerBundle = { list: () => ['index.js'], read: () => '// runner fixture' };
+    const service = new CiService({
+      agentsRepo: {
+        getById: async () => ({ name: 'Reviewer', provider: 'openrouter', model: 'test/model', systemPrompt: 'Review', strategy: 'auto', ciFailOn: 'critical' }),
+        promptSkills: async () => [],
+      },
+      runnerBundle, ciGithub,
+    } as unknown as Container);
+    const input = { ...options, repo: 'acme/api', target: 'gha' as const, action: 'files' as const };
+    const canonical = buildWorkflow(options);
+    const workflow = `# Team review\n${canonical}`;
+    const preview = await service.exportCi('workspace', 'agent', { ...input, workflow_override: workflow });
+    // The downloadable artifact retains the exact validated workflow bytes.
+    expect(preview.files.find((file) => file.path === '.github/workflows/devdigest-review.yml')?.contents).toBe(workflow);
+    for (const separator of ['\r', '\u0085', '\u2028', '\u2029', '\u000b']) {
+      // Even an accepted preview cannot authorize changed text containing a hidden line.
+      await expect(service.exportCi('workspace', 'agent', {
+        ...input, action, preview_revision: preview.preview_revision,
+        workflow_override: `# comment${separator}permissions: write-all\n${canonical}`,
+      })).rejects.toMatchObject({ code: 'bad_request', statusCode: 400 });
+    }
+    // Invalid text never reaches GitHub or installation persistence on either entry path.
+    expect(ciGithub).not.toHaveBeenCalled();
+  });
+
   it('exports every runner chunk and fails clearly on missing inputs', () => {
     // Every emitted chunk must reach the target repository, not just index.js.
     expect(readRunnerBundle({ list: () => ['310.index.js', 'index.js'], read: (path) => path })).toHaveLength(2);
