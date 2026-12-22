@@ -471,15 +471,16 @@ export const LEDGER_HEADER = [
   '',
   'One line per `/workflow-retro` run, appended by `.claude/skills/workflow-retro/scripts/retro.mjs --ledger`.',
   'Compare runs of the same workflow to see whether a change to an agent paid off.',
+  'Parallelism is the sum of agent active time divided by the workflow window: above 1 the agents overlapped, below 1 the run waited.',
   '',
-  '| Date | Workflow | Agents | Total tokens | Cost | Cache % | Resumes | Top recommendation |',
-  '|---|---|---:|---:|---:|---:|---:|---|',
+  '| Date | Workflow | Agents | Total tokens | Cost | Cache % | Resumes | Tool calls | Parallelism | Top recommendation |',
+  '|---|---|---:|---:|---:|---:|---:|---:|---:|---|',
   '',
 ].join('\n');
 
 export function ledgerLine(report, { date, label, recommendation }) {
   const t = report.totals;
-  return `| ${cell(date)} | ${cell(label)} | ${report.agents_count} | ${fmtInt(t.tokens.total)} | ${fmtUsd(t.cost_usd)} | ${fmtPct(t.cache_ratio)} | ${t.resumes} | ${cell(recommendation || '-', 200)} |\n`;
+  return `| ${cell(date)} | ${cell(label)} | ${report.agents_count} | ${fmtInt(t.tokens.total)} | ${fmtUsd(t.cost_usd)} | ${fmtPct(t.cache_ratio)} | ${t.resumes} | ${fmtInt(t.tool_calls)} | ${report.parallelism === null ? 'n/a' : report.parallelism.toFixed(2)} | ${cell(recommendation || '-', 200)} |\n`;
 }
 
 /** The only folder the ledger may live in, relative to the repository root. */
