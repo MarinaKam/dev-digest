@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
+import { parse as parseYaml } from 'yaml';
+import { AgentManifest } from '@devdigest/shared';
 import { buildAgentManifestYaml } from '../src/modules/ci/manifest.js';
 import { buildWorkflow, validateWorkflow } from '../src/modules/ci/workflow.js';
 import { readRunnerBundle } from '../src/modules/ci/bundle.js';
@@ -75,11 +77,26 @@ describe('CI export helpers', () => {
       expect(() => readRunnerBundle(reader)).toThrow(/agent-runner\/dist/);
     }
   });
-  it('serializes the shared manifest with empty skills and escaped prompt text', () => {
+  it('serializes a multi-line prompt as a readable block scalar, in a fixed key order', () => {
     const yaml = buildAgentManifestYaml({ name: 'Agent', provider: 'openrouter', model: 'model', system_prompt: 'quoted "text"\nnext', strategy: 'auto', ci_fail_on: 'critical' }, []);
-    // No skills and embedded quotes/newlines must remain valid manifest data.
-    expect(yaml).toContain('skills: []');
-    expect(yaml).toContain('system_prompt: "quoted \\"text\\"\\nnext"');
+    // The prompt stays readable in the exported file: real lines, no escaped quotes or \n.
+    expect(yaml).toBe('name: Agent\nprovider: openrouter\nmodel: model\nsystem_prompt: |-\n  quoted "text"\n  next\nskills: []\nstrategy: auto\nci_fail_on: critical\n');
+  });
+  it('round-trips every awkward prompt and name through a YAML parser unchanged', () => {
+    const longLine = `${'x'.repeat(300)} ${'y'.repeat(300)}`;
+    const prompts = [
+      'You are a reviewer.\n\n## Rules\n- one: two\n- "quoted" # not a comment\n\n```ts\nconst a = 1;\n```\n',
+      '  leading spaces\nnext', 'trailing spaces   \nnext  ', 'crlf\r\nline', longLine, '\n\nstarts blank\n\n\n',
+      'tab\tinside\n\tindented', '---\ndoc marker\n...', 'true', '123', ' ', 'emoji 🚀\nукраїнська', 'line\n# hash\n: colon',
+    ];
+    for (const system_prompt of prompts) {
+      const source = { name: 'Agent: #1', provider: 'openrouter' as const, model: '123', system_prompt, strategy: 'auto' as const, ci_fail_on: 'critical' as const };
+      const yaml = buildAgentManifestYaml(source, ['sql-injection', 'null']);
+      // What the runner parses in CI is exactly what the studio exported, whatever the text holds.
+      expect(AgentManifest.parse(parseYaml(yaml))).toEqual({ ...source, skills: ['sql-injection', 'null'] });
+    }
+    // A long line is never folded: one prompt line stays one line of the file.
+    expect(buildAgentManifestYaml({ name: 'A', provider: 'openrouter', model: 'm', system_prompt: longLine, strategy: 'auto', ci_fail_on: 'critical' }, [])).toContain(`system_prompt: ${longLine}\n`);
   });
   it('emits base-only execution, exact permissions, fork exclusion and pinned supporting actions', () => {
     const yaml = buildWorkflow(options);

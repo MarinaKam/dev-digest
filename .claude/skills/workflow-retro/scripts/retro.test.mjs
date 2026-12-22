@@ -205,8 +205,19 @@ test('paths are shown relative to the repository or the home folder, and never c
 test('ledger line and header', () => {
   const r = analyseSession(session());
   const line = ledgerLine(r, { date: '2026-12-01', label: 'run-plan a|b', recommendation: 'merge a1+a2\nnow' });
-  assert.equal(line, '| 2026-12-01 | run-plan a b | 2 | 9,674 | n/a | 80.6% | 2 | merge a1+a2 now |\n');
-  assert.match(LEDGER_HEADER, /\| Date \| Workflow \| Agents \| Total tokens \| Cost \| Cache % \| Resumes \| Top recommendation \|/);
+  assert.equal(line, '| 2026-12-01 | run-plan a b | 2 | 9,674 | n/a | 80.6% | 2 | 15 | 1.17 | merge a1+a2 now |\n');
+  const cells = line.slice(2, -3).split(' | ');
+  assert.equal(cells.length, 10);
+  assert.equal(cells[7], '15', 'tool calls');
+  assert.equal(cells[8], '1.17', 'parallelism');
+  assert.match(LEDGER_HEADER, /\| Date \| Workflow \| Agents \| Total tokens \| Cost \| Cache % \| Resumes \| Tool calls \| Parallelism \| Top recommendation \|/);
+  assert.match(LEDGER_HEADER, /\n\|---\|---\|---:\|---:\|---:\|---:\|---:\|---:\|---:\|---\|\n/);
+});
+
+test('a ledger line without a workflow window prints n/a for parallelism', () => {
+  const r = { ...analyseSession(session()), parallelism: null };
+  const line = ledgerLine(r, { date: '2026-12-01', label: 'l', recommendation: 'x' });
+  assert.equal(line, '| 2026-12-01 | l | 2 | 9,674 | n/a | 80.6% | 2 | 15 | n/a | x |\n');
 });
 
 test('a cell cannot carry a Markdown link or image, and the recommendation is cut at 200 characters', () => {

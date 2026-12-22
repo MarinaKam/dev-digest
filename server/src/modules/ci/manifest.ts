@@ -1,3 +1,4 @@
+import { stringify } from 'yaml';
 import { AgentManifest } from '@devdigest/shared';
 import type { AgentManifestInput } from '@devdigest/shared';
 
@@ -6,13 +7,9 @@ import type { AgentManifestInput } from '@devdigest/shared';
  * fields + its linked skills (already resolved to slugs by the caller — T5
  * owns skill-slug resolution/collision handling), and serializes it to YAML.
  *
- * No `yaml` package is a declared dependency of `server/` (only present
- * transitively via `docker-compose`/testcontainers — a phantom dependency
- * that must not be relied on). YAML is therefore emitted by hand below,
- * using double-quoted, JSON-escaped scalars throughout: this keeps the
- * output deterministic, trivially and unambiguously parseable (JSON string
- * escaping is a strict subset of YAML double-quoted scalar escaping), and
- * still fully valid YAML for the runner (T8) to consume with a real parser.
+ * The `yaml` library serializes it, so long prompts become block scalars and
+ * the text round-trips through the runner's parser (`agent-runner/src/manifest.ts`
+ * uses `parse` from the same library).
  */
 
 /** The subset of the `Agent` DTO needed to build a manifest. */
@@ -43,41 +40,24 @@ export function buildAgentManifest(agent: AgentManifestSource, skillSlugs: strin
   return AgentManifest.parse(input);
 }
 
-/** Escape a string as a JSON string body (without surrounding quotes). */
-function escapeScalarBody(value: string): string {
-  return JSON.stringify(value).slice(1, -1);
-}
-
-/** Render a plain (non-array) field as `key: "value"`. */
-function scalarLine(key: string, value: string): string {
-  return `${key}: "${escapeScalarBody(value)}"`;
-}
-
 /**
- * Serialize a validated `AgentManifest` to deterministic YAML text.
- * Every scalar is double-quoted (JSON-escaped); `skills` is a flow array
- * (`[]`) when empty, otherwise a block sequence of quoted strings.
+ * Serialize a validated `AgentManifest` to deterministic YAML text: the key
+ * order is fixed here, multi-line strings become block literals, and
+ * `lineWidth: 0` turns off folding so one prompt line stays one file line.
  */
 export function serializeAgentManifestYaml(manifest: AgentManifest): string {
-  const lines: string[] = [];
-  lines.push(scalarLine('name', manifest.name));
-  lines.push(scalarLine('provider', manifest.provider));
-  lines.push(scalarLine('model', manifest.model));
-  lines.push(scalarLine('system_prompt', manifest.system_prompt));
-
-  if (manifest.skills.length === 0) {
-    lines.push('skills: []');
-  } else {
-    lines.push('skills:');
-    for (const skill of manifest.skills) {
-      lines.push(`  - "${escapeScalarBody(skill)}"`);
-    }
-  }
-
-  lines.push(scalarLine('strategy', manifest.strategy));
-  lines.push(scalarLine('ci_fail_on', manifest.ci_fail_on));
-
-  return `${lines.join('\n')}\n`;
+  return stringify(
+    {
+      name: manifest.name,
+      provider: manifest.provider,
+      model: manifest.model,
+      system_prompt: manifest.system_prompt,
+      skills: manifest.skills,
+      strategy: manifest.strategy,
+      ci_fail_on: manifest.ci_fail_on,
+    },
+    { lineWidth: 0 },
+  );
 }
 
 /** Build the manifest and serialize it to YAML text in one call. */
