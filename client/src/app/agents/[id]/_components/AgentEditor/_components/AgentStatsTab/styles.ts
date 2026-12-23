@@ -10,6 +10,7 @@ export const s = {
     gap: 12,
     overflowWrap: 'anywhere',
   },
+  metricValue: { fontSize: 22, whiteSpace: 'nowrap' },
   disclosures: { borderLeft: '2px solid var(--border)', paddingLeft: 14 },
   note: { margin: '4px 0', color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 },
   sample: { color: 'var(--warn)' },

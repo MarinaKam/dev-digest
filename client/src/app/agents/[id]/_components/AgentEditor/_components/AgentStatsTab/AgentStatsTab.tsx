@@ -26,10 +26,10 @@ export function AgentStatsTab({ agentId }: { agentId: string }) {
     {period && query.isPending && <div role="status" aria-label={t('loading')}><Skeleton height={100} /></div>}
     {period && data && <>
       <div style={s.metrics}>
-        <MetricCard label={t('summary.totalRuns')} value={data.runs} />
-        <MetricCard label={t('summary.avgCost')} value={formatMultiAgentCost(data.avg_cost_usd)} />
-        <MetricCard label={t('summary.avgDuration')} value={data.avg_latency_ms === null ? '—' : `${(data.avg_latency_ms / 1000).toFixed(1)}s`} />
-        <MetricCard label={t('table.accept_rate')} value={data.accept_rate === null ? '—' : `${Math.round(data.accept_rate * 100)}%`} />
+        <MetricCard label={t('summary.totalRuns')} value={<span style={s.metricValue}>{data.runs}</span>} />
+        <MetricCard label={t('summary.avgCost')} value={<span style={s.metricValue}>{formatMultiAgentCost(data.avg_cost_usd)}</span>} />
+        <MetricCard label={t('summary.avgDuration')} value={<span style={s.metricValue}>{data.avg_latency_ms === null ? '—' : `${(data.avg_latency_ms / 1000).toFixed(1)}s`}</span>} />
+        <MetricCard label={t('table.accept_rate')} value={<span style={s.metricValue}>{data.accept_rate === null ? '—' : `${Math.round(data.accept_rate * 100)}%`}</span>} />
       </div>
       <div style={s.disclosures}>
         <p style={s.note}>{t('costCoverage', { count: data.coverage.cost_runs, missing: data.coverage.missing_cost_runs })} · {t('durationCoverage', { count: data.coverage.duration_runs })}</p>
