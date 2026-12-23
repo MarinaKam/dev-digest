@@ -37,3 +37,20 @@ export function performanceSearch(period: Pick<PerformancePeriod, 'from' | 'to'>
 export function agentStatsHref(id: string, period: PerformancePeriod): string {
   return `/agents/${id}?tab=stats&${performanceSearch(period)}`;
 }
+
+/** Fixed UTC formatting keeps server/browser locale and timezone out of the label. */
+export function formatPerformanceDate(value: string, full = false): string {
+  const date = new Date(value);
+  const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(date);
+  const clock = date.toISOString().slice(11, 16);
+  return full ? `${month} ${date.getUTCDate()}, ${date.getUTCFullYear()} ${clock}` : `${month} ${date.getUTCDate()}, ${clock}`;
+}
+export function appliedPreset(period: PerformancePeriod | null): number | null {
+  if (!period) return null;
+  return ([1, 7, 30, 90] as const).find((days) => presetPeriod(days, new Date(period.to)).from === period.from) ?? null;
+}
+export function periodDates(period: PerformancePeriod | null) {
+  if (!period) return { start: '', end: '' };
+  // Custom end dates are inclusive, whereas the persisted upper bound is exclusive.
+  return { start: period.from.slice(0, 10), end: new Date(Date.parse(period.to) - 1).toISOString().slice(0, 10) };
+}

@@ -32,13 +32,17 @@ export function usePerformancePeriod() {
   const params = useQueryParams();
   const from = params.get('from');
   const to = params.get('to');
-  const [initial] = useState(() => presetPeriod(30, new Date()));
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => { setNow(new Date()); }, []);
   const missing = from === null && to === null;
-  const period = missing ? initial : urlPeriod(from, to, new Date());
+  const period = now && !missing ? urlPeriod(from, to, new Date()) : null;
   const { setMany } = params;
   useEffect(() => {
-    if (missing) setMany({ from: initial.from, to: initial.to });
-  }, [missing, initial, setMany]);
+    if (missing && now) {
+      const initial = presetPeriod(30, now);
+      setMany({ from: initial.from, to: initial.to });
+    }
+  }, [missing, now, setMany]);
   const apply = (next: PerformancePeriod) => setMany({ from: next.from, to: next.to, page: null, trace: null });
-  return { period, apply };
+  return { period, apply, resolving: !now || missing };
 }

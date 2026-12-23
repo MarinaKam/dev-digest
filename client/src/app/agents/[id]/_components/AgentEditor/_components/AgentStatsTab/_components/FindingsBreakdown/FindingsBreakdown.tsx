@@ -1,6 +1,7 @@
 import { useTranslations } from 'next-intl';
 import type { AgentStats } from '@devdigest/shared';
-import { BarRow, Card } from '@devdigest/ui';
+import { Card } from '@devdigest/ui';
+import { PerformanceBar } from '@/components/agent-performance/PerformanceBar';
 import { s } from './styles';
 
 export function FindingsBreakdown({ stats }: { stats: AgentStats }) {
@@ -10,7 +11,7 @@ export function FindingsBreakdown({ stats }: { stats: AgentStats }) {
       {(['severity', 'category'] as const).map((kind) => <Card key={kind}>
         <h3 style={s.title}>{t(kind)}</h3>
         <ul style={s.list}>{Object.entries(stats[`findings_by_${kind}`]).map(([label, count]) => <li key={label}>
-          <BarRow label={t(`findingLabels.${label}`)} value={count} max={Math.max(1, stats.findings_total)} suffix={String(count)} />
+          <PerformanceBar label={t(`findingLabels.${label}`)} value={count} max={Math.max(1, stats.findings_total)} suffix={String(count)} />
         </li>)}</ul>
       </Card>)}
     </div>

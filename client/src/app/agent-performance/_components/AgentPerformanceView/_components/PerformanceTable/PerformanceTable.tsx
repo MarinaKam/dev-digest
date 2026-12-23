@@ -1,3 +1,4 @@
+import { formatPerformanceDate } from '@/lib/agent-performance-period';
 import { Fragment, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -47,7 +48,7 @@ function PerformanceRow({ row, period, open, onToggle }: {
             <td style={s.cell} className="tnum">{row.avg_latency_ms === null ? '—' : `${(row.avg_latency_ms / 1000).toFixed(1)}s`}</td>
             <td style={s.cell}><div>{row.accept_rate === null ? '—' : `${Math.round(row.accept_rate * 100)}%`} · {t('decisions', { accepted: row.accepted, count: row.decisions })}</div>
               {row.decisions < 20 && <span style={s.sample}>{t(row.decisions === 0 ? 'noDecisions' : 'smallSample')}</span>}</td>
-            <td style={s.cell}><time dateTime={row.last_run_at ?? undefined}>{row.last_run_at?.replace('T', ' ').replace('.000Z', ' UTC') ?? '—'}</time></td>
+            <td style={s.cell}><time dateTime={row.last_run_at ?? undefined} title={row.last_run_at ?? undefined}>{row.last_run_at ? formatPerformanceDate(row.last_run_at) : '—'}</time></td>
             <td style={s.cell}>{row.agent_id ? <Link style={s.link} href={agentStatsHref(row.agent_id, period)}>{t('table.view')}</Link>
               : <span title={t('orphanReason')}><Button size="sm" disabled aria-label={t('orphanReason')}>{t('table.view')}</Button></span>}</td>
           </tr>

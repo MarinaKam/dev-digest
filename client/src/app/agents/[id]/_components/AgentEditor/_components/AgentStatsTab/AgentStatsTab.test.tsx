@@ -1,5 +1,7 @@
+import { renderToString } from 'react-dom/server';
+import { hydrateRoot } from 'react-dom/client';
 import { useSyncExternalStore } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +18,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: (url: string) => { nav.search = url.split('?')[1] ?? ''; nav.listeners.forEach((fn) => { fn(); }); } }),
   useSearchParams: () => new URLSearchParams(useSyncExternalStore((fn) => {
     nav.listeners.add(fn); return () => { nav.listeners.delete(fn); };
-  }, () => nav.search)),
+  }, () => nav.search, () => nav.search)),
 }));
 let client: QueryClient;
 let historyError = false;
@@ -49,6 +51,8 @@ describe('AgentStatsTab', () => {
     render(view());
     await screen.findByText('Avg cost / run');
     const table = await screen.findByRole('table', { name: 'Run history' });
+    // Table dates are minute precision with the original ISO timestamp available.
+    expect(within(table).getAllByText('Jan 20, 00:00')[0]).toHaveAttribute('title', '2026-01-20T00:00:00.000Z');
     // Metrics keep cost precision, decision samples and all finding labels.
     expect(screen.getAllByText('$0.00005')).toHaveLength(2);
     expect(screen.getByText(/1 \/ 2 decisions/)).toBeInTheDocument();
@@ -108,3 +112,29 @@ function historyResponse(page: number) {
         run_id: '00000000-0000-4000-8000-000000000101', source: 'ci', pr_number: 42, pr_id: null, repo_id: null, trace_available: false, cost_usd: null,
       })] : [makePerformanceRun({ run_id: '00000000-0000-4000-8000-000000000102', findings_count: 17, trace_available: false })] })));
 }
+
+it('hydrates missing bounds without mismatch when the browser clock differs', async () => {
+  nav.search = '';
+
+  const container = document.createElement('div');
+  container.innerHTML = renderToString(view());
+  document.body.append(container);
+  vi.setSystemTime(new Date('2026-12-23T00:12:34.567Z'));
+  const mismatch = vi.fn();
+  const consoleError = vi.spyOn(console, 'error');
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  try {
+    await act(async () => { root = hydrateRoot(container, view(), { onRecoverableError: mismatch }); });
+    await waitFor(() => {
+      // Default bounds are resolved by the mounted client, not server render time.
+      expect(nav.search).toContain('to=2026-12-23T00%3A12%3A34.567Z');
+    });
+    // Hydration must neither recover from a mismatch nor warn about mismatched attributes.
+    expect(mismatch).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root?.unmount());
+    container.remove();
+    consoleError.mockRestore();
+  }
+});

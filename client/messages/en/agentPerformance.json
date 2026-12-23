@@ -14,6 +14,7 @@
     "avgDuration": "Avg duration"
   },
   "period": {
+    "to": "to",
     "utc": "Period \u00b7 UTC",
     "days": "{days, plural, one {1 day} other {# days}}",
     "custom": "Custom dates",
@@ -50,6 +51,7 @@
   "sourceCoverage": "{local} local runs \u00b7 {ci} CI runs",
   "runCount": "{count} runs",
   "noAgents": "No agents or runs in this workspace.",
+  "noRunsHint": "Choose a wider period or different dates to see stored runs.",
   "noRuns": "No runs in this period.",
   "orphan": "Deleted / unknown agent",
   "orphanReason": "This agent no longer exists; Stats is unavailable.",

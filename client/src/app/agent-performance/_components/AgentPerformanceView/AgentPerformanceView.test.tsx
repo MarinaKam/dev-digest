@@ -1,3 +1,5 @@
+import { renderToString } from 'react-dom/server';
+import { hydrateRoot } from 'react-dom/client';
 import { useSyncExternalStore } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -20,7 +22,7 @@ vi.mock('next/navigation', () => ({
   } }),
   useSearchParams: () => new URLSearchParams(useSyncExternalStore((fn) => {
     nav.listeners.add(fn); return () => { nav.listeners.delete(fn); };
-  }, () => nav.search)),
+  }, () => nav.search, () => nav.search)),
 }));
 let client: QueryClient;
 const requests: { path: string; method: string }[] = [];
@@ -30,11 +32,12 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-function mount() {
-  return render(<QueryClientProvider client={client}><NextIntlClientProvider locale="en" messages={{ agentPerformance: messages, shell }}>
+function view() {
+  return (<QueryClientProvider client={client}><NextIntlClientProvider locale="en" messages={{ agentPerformance: messages, shell }}>
     <RepoProvider><AgentPerformanceView /></RepoProvider>
   </NextIntlClientProvider></QueryClientProvider>);
 }
+function mount() { return render(view()); }
 function respond(value: ReturnType<typeof makePerformance>) {
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
@@ -52,6 +55,8 @@ describe('AgentPerformanceView', () => {
     // Initial loading must never be represented as metric zeros.
     expect(screen.getByRole('status', { name: 'Loading performance…' })).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'Agent Performance' });
+    // Table dates are minute precision with the original ISO timestamp available.
+    expect(within(table).getAllByText('Jan 20, 00:00')[0]).toHaveAttribute('title', '2026-01-20T00:00:00.000Z');
     // Navigation is global and independent of a selected repository.
     expect(screen.getByRole('link', { name: 'Agent Performance' })).toHaveAttribute('href', '/agent-performance');
     expect(screen.getByText('GLOBAL')).toBeInTheDocument();
@@ -97,6 +102,9 @@ describe('AgentPerformanceView', () => {
     respond({ ...empty, agents: [makePerformanceRow({ runs: 0 })] });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText('No runs in this period.');
+    // Period emptiness includes actionable guidance before the retained table.
+    const hint = screen.getByText('Choose a wider period or different dates to see stored runs.');
+    expect(hint.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('AC-5 distinguishes 0, 1, 19 and 20 decision samples', async () => {
     respond(makePerformance({ agents: [0, 1, 19, 20].map((count) => makePerformanceRow({
@@ -131,4 +139,30 @@ describe('AgentPerformanceView', () => {
       expect(screen.getByText('No agents or runs in this workspace.')).toBeInTheDocument();
     });
   });
+});
+
+it('hydrates missing bounds without mismatch when the browser clock differs', async () => {
+  nav.search = '';
+  respond(makePerformance());
+  const container = document.createElement('div');
+  container.innerHTML = renderToString(view());
+  document.body.append(container);
+  vi.setSystemTime(new Date('2026-12-23T00:12:34.567Z'));
+  const mismatch = vi.fn();
+  const consoleError = vi.spyOn(console, 'error');
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  try {
+    await act(async () => { root = hydrateRoot(container, view(), { onRecoverableError: mismatch }); });
+    await waitFor(() => {
+      // Default bounds are resolved by the mounted client, not server render time.
+      expect(nav.search).toContain('to=2026-12-23T00%3A12%3A34.567Z');
+    });
+    // Hydration must neither recover from a mismatch nor warn about mismatched attributes.
+    expect(mismatch).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root?.unmount());
+    container.remove();
+    consoleError.mockRestore();
+  }
 });

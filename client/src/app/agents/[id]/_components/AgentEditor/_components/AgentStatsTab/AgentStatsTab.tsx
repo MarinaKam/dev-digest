@@ -13,7 +13,7 @@ import { s } from './styles';
 
 export function AgentStatsTab({ agentId }: { agentId: string }) {
   const t = useTranslations('agentPerformance');
-  const { period, apply } = usePerformancePeriod();
+  const { period, apply, resolving } = usePerformancePeriod();
   const query = useAgentStats(agentId, period);
   const data = query.isError ? undefined : query.data;
   return <div style={s.root}>
@@ -21,7 +21,7 @@ export function AgentStatsTab({ agentId }: { agentId: string }) {
       <Link style={s.link} href={period ? `/agent-performance?${performanceSearch(period)}` : '/agent-performance'}>{t('back')}</Link>
       <Button size="sm" icon="RefreshCw" disabled={!period || query.isFetching} onClick={() => query.refetch()}>{t('refresh')}</Button>
     </div>
-    <PerformancePeriod period={period} onApply={apply} />
+    {resolving ? <Skeleton height={80} /> : <PerformancePeriod period={period} onApply={apply} />}
     {period && query.isError && <ErrorState title={t('loadError')} onRetry={() => query.refetch()} />}
     {period && query.isPending && <div role="status" aria-label={t('loading')}><Skeleton height={100} /></div>}
     {period && data && <>
@@ -39,7 +39,7 @@ export function AgentStatsTab({ agentId }: { agentId: string }) {
         <p style={s.note}>{t('sourceCoverage', { local: data.coverage.local_runs, ci: data.coverage.ci_runs })}</p>
         <p style={s.note}>{t('costBasis')}</p>
       </div>
-      {data.runs === 0 && <EmptyState icon="Activity" title={t('noRuns')} />}
+      {data.runs === 0 && <EmptyState icon="Activity" title={t('noRuns')} body={t('noRunsHint')} />}
       <FindingsBreakdown stats={data} />
     </>}
     {period && <PerformanceRunHistory key={`${agentId}:${period.from}:${period.to}`} agentId={agentId} period={period} agentName={data?.agent_name} />}
