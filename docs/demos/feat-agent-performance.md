@@ -3,27 +3,24 @@
 Scenario for `demo-video`, branch `feat/agent-performance`.
 Flow: `demo/feat-agent-performance/01-agent-performance.flow.json` (git-ignored).
 One video, 16 story steps compiled into 23 atomic flow entries (commands and captions).
-Setup: 1440x900, dark theme, English UI. Target duration: under 50 seconds;
-configured holds and pointer pauses total about 20 seconds, excluding command and load time.
-Duration must be measured when recorded; it is not yet verified.
+Setup: 1440x900, dark theme, English UI. Recorded length: 21 seconds.
 
 ## Video 1 — Agent Performance: every agent in one place
 
-**Status:** ✅ recorded 2026-12-22 · [01-agent-performance.mp4](../../demo/feat-agent-performance/01-agent-performance.mp4) · 21 s
+**Status:** ✅ recorded 2026-12-22 · [video in pull request 53](https://github.com/user-attachments/assets/6eaaa7d5-72c1-4e79-b6af-54d9396dfc6d) · 21 s
 
 **Preconditions:** The existing default period contains runs and counted costs.
 Security Reviewer (`b407e233-6821-432c-9663-cade02f085e4`) exists, has recent
 completed runs with findings counts, and its first available **View trace** opens
 a completed run with a stored trace. At least one agent has 1–19 decisions so
 **Small sample** is visible. Both cost breakdowns contain data. The **1 day**
-period has no runs across the workspace. Trace content must be safe to film.
-These data conditions have not been checked against the app or API; no data
-creation or adjustment is authorized by this draft.
+period has no runs across the workspace. All of this held when the video was recorded.
+**Setup** selects the public repository, so no private repository name is on screen.
 
 **Changes data:** Nothing. Sorting, expansion, navigation, drawer visibility and
 period selection change only UI/URL state. No new run or model call is started.
 
-Start at `/agent-performance`; `startWait` is `wait --text "Total runs"`.
+Start at `/agent-performance`; `startWait` is `wait --text "General Reviewer"`.
 
 1. Show the ready Agent Performance page.
    Caption: Agent Performance: every agent in one place
@@ -58,15 +55,13 @@ Start at `/agent-performance`; `startWait` is `wait --text "Total runs"`.
   `client/messages/en/runs.json`, PerformanceSummary, PerformanceTable,
   PerformanceRunHistory and RunTraceDrawer. RunTraceDrawer uses the shared
   Drawer, whose close IconBtn has the accessible label **Close**.
-- Section labels are uppercase only through CSS. Scroll targets use their
+- Section labels are uppercase through CSS. Scroll targets use their
   actual mixed-case text, with searches scoped to `main`; scrollIntoView
   scrolls the enclosing main element. No window scroll or `:has-text` is used.
 - The first button in the Run history table body is **View trace**; pagination
   controls are outside the table. This uses flow.md's `find first` form.
 - The View link preserves the period for Stats. Cost breakdown captions refer
   to unrounded recorded totals; displayed rounding can differ.
-- Static JSON, command shape and caption-length checks only. Captions are
-  English and at most 60 characters. No browser, API call, dry run or recording
-  was performed. Runtime timing, data, scrolling and layout remain unverified.
-- Recording gates (package checks, pr-self-review, UI walkthrough and user diff
-  review) remain prerequisites for a later recording. Status remains pending.
+- The dry run passed all 23 entries before the recording. The frames were checked: no error page,
+  no secret, no private repository name.
+- The table header button is named `ACCEPT RATE` in the accessibility tree.
