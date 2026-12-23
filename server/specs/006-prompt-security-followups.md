@@ -77,12 +77,18 @@ recommended; option 1 is built. Only issues of the PR's own repository are read.
 - The text of the skipped issue never appears in the classifier prompt.
 
 **Not covered.**
-- An intent stored before the fix keeps what it was built from until it is
-  recomputed for that PR.
-- GitHub redirects the number of a *transferred* issue to its new repository.
-  An own-repo number whose issue was moved to a private repository can still
-  return text from there, in the intent and in the brief. It needs a maintainer
-  to have moved the issue first, so the author cannot pick the target.
+- Data stored before the fix. A stored intent is reused by every new run until
+  someone presses Recompute for that PR. The brief built from it must then be
+  generated again (it is not marked stale), and old run traces and reviews keep
+  the text until they are deleted.
+- *Transferred* issues. GitHub redirects the number of a transferred issue to
+  its new repository, and the client follows it. An own-repo number whose issue
+  was moved to a private repository can still return text from there: in the
+  intent, the brief and `GET /pulls/:id` (`linked_issue`). The author cannot
+  choose the repository, but can name any issue already moved out of this one.
+  A fix belongs in `OctokitGitHubClient.getIssue`: refuse an answer from another
+  repository than the one asked for. Its cost: a repository renamed on GitHub
+  loses its linked issues until the stored name is updated.
 
 ### #6 — Model text goes unescaped into the GitHub review (LOW, LLM05)
 
