@@ -9,7 +9,7 @@ A security-reviewer audit of the prompt path (PR text and model output going
 into and out of the LLM) found issues. Some are fixed on branch
 `feat/l03-mentor-followups`. This spec records the ones that are **not fixed**,
 so each can be decided and built on its own. Items keep the audit's numbers
-(#5, #6, #7).
+(#5, #6, #7). #5 was fixed later, on 2026-12-23; #6 and #7 are open.
 
 Frame of reference: OWASP Top 10 for LLM Applications 2025 (LLM01 prompt
 injection, LLM02 sensitive information disclosure, LLM05 improper output
@@ -27,47 +27,62 @@ handling, LLM07 system prompt leakage), and Anthropic's guardrail guides
 
 ## Open items
 
-### #5 — Cross-repo issue links are fetched with the workspace token (MEDIUM, LLM02)
+### #5 — Cross-repo issue links are fetched with the workspace token (MEDIUM, LLM02) — FIXED 2026-12-23
 
-**Problem.** A PR body that contains a GitHub issue URL of another repository
-makes the intent classifier fetch that issue with the workspace's GitHub token.
-Its title and body reach the classifier, the stored intent, every review prompt
-and the UI.
-
-**Evidence.**
-- `server/src/modules/intent/helpers.ts:67-79`: any `github.com` item URL is
-  turned into a `github_issue` ref with its own `owner` and `repo`.
-- `server/src/modules/intent/sources.ts:51-54`: the comment says a cross-repo
-  link "is fetched under its own owner/repo, best effort", then calls
-  `gh.getIssue({ owner: ref.owner, name: ref.repo }, ref.number)`.
-- `server/src/modules/intent/prompt.ts:49-52`: the fetched text is put in the
-  "Linked context" section (wrapped as untrusted, cut to `MAX_SOURCE_BYTES`).
+**Problem.** A PR body that contained a GitHub issue URL of another repository
+made the intent classifier fetch that issue with the workspace's GitHub token.
+Its title and body reached the classifier, the stored intent, every review
+prompt and the UI.
 
 **Threat.** A PR author names a private repository that the token can read but
 the author cannot. The server reads it on the author's behalf (confused
 deputy) and shows its text in the UI and in later prompts. The untrusted
 wrapper limits instruction injection; it does not limit disclosure.
 
-**Proposed fix.** Decide where a link may point. Options:
-1. Same repository only. Any other owner/repo gets a skip reason and is listed
-   under "Missing context".
+**Decision (2026-12-23).** The owner asked to close the hole after option 1 was
+recommended; option 1 is built. Only issues of the PR's own repository are read.
+1. **Same repository only (chosen).** Any other owner/repo gets a skip reason
+   and is listed under "Missing context".
 2. Cross-repo only when the linked repository is imported into the same
-   workspace (look it up through `reposRepo` by workspace; no GitHub call
-   otherwise).
+   workspace (rejected, see the first objection).
 
-**Acceptance tests.**
-- A link to a repository that is not the PR's repository (option 1) or not in
-  the workspace (option 2) triggers no `getIssue` call and yields an
-  unavailable source with a reason.
-- A same-repo link still fetches (regression).
-- Option 2 only: a link to a repository imported in the same workspace
-  fetches; the same repository imported in another workspace does not.
-- The skipped link text never appears in the classifier prompt.
+**Rules.**
+- `parseLinkedRefs` marks a github.com issue or pull link to another
+  repository with `issues of another repository are not read`. Names are
+  compared without letter case, as GitHub does.
+- `resolveSources` takes the repository of the read from the PR, never from the
+  link. A reference has no owner or repository field, so a parser mistake
+  cannot reopen the hole.
+- A skipped link does not count towards the limit of five references.
 
-**Open decision (owner).** Option 1 or 2. Also listed as pending in the intent
-follow-ups (stated by the requester; no repo file records it).
-`[rationale not found — human input required]` for which option the product
-wants.
+**Objections considered.**
+- *Option 2 keeps useful context for a team with several repositories.* An
+  imported repository is one the workspace may read, not one the PR author may
+  read. The leak would stay for exactly the private repositories the workspace
+  works with.
+- *A public issue is harmless, so allow public repositories.* It needs one more
+  GitHub call per link to learn the visibility, and a rule for the case where
+  that call fails. Not worth it for best-effort context; the author can paste
+  the text into the description.
+- *The intent gets weaker.* Yes: such a PR now has confidence `low` and the
+  card shows the link with its reason. That is the accepted cost.
+- *The brief reads issues too.* `resolveLinkedIssue` in
+  `server/src/adapters/github/octokit.ts` takes only a number and reads the
+  PR's own repository. No change needed.
+
+**Acceptance tests** (`server/test/intent-sources.test.ts`).
+- A link to another repository triggers no `getIssue` call and yields an
+  unavailable source with the reason.
+- A same-repo link still fetches, in any letter case (regression).
+- The text of the skipped issue never appears in the classifier prompt.
+
+**Not covered.**
+- An intent stored before the fix keeps what it was built from until it is
+  recomputed for that PR.
+- GitHub redirects the number of a *transferred* issue to its new repository.
+  An own-repo number whose issue was moved to a private repository can still
+  return text from there, in the intent and in the brief. It needs a maintainer
+  to have moved the issue first, so the author cannot pick the target.
 
 ### #6 — Model text goes unescaped into the GitHub review (LOW, LLM05)
 

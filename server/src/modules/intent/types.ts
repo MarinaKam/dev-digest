@@ -16,9 +16,7 @@ export interface LinkedRef {
   kind: IntentSourceKind;
   /** Display and de-duplication key: `owner/repo#N`, a repo path, or a URL. */
   ref: string;
-  /** github_issue only. */
-  owner?: string;
-  repo?: string;
+  /** github_issue only: a number in the PR's own repository, unless `skipReason` is set. */
   number?: number;
   /** repo_file only; normalised, relative, no `..`. */
   path?: string;
