@@ -1,3 +1,4 @@
+import agentPerformance from './agent-performance/routes.js';
 import type { FastifyPluginAsync } from 'fastify';
 import settings from './settings/routes.js';
 import repos from './repos/routes.js';
@@ -38,6 +39,7 @@ export const modules: Record<string, FastifyPluginAsync> = {
   polling,
   workspace,
   agents,
+  agentPerformance,
   skills,
   reviews,
   repoIntel,

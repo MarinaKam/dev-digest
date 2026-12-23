@@ -49,6 +49,10 @@ export const NAV: NavGroup[] = [
       { key: "eval", label: "Eval Dashboard", icon: "FlaskConical", href: "/eval" },
     ],
   },
+  {
+    section: "GLOBAL",
+    items: [{ key: "agent-performance", label: "Agent Performance", icon: "Activity", href: "/agent-performance" }],
+  },
 ];
 
 export const SETTINGS_ITEM: NavItemDef = {

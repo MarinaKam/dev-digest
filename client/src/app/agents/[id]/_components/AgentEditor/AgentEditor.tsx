@@ -11,11 +11,12 @@ import { SkillsTab } from "./_components/SkillsTab";
 import { ContextTab } from "./_components/ContextTab";
 import { CiTab } from "./_components/CiTab";
 import { EvalsTab } from "./_components/EvalsTab";
+import { AgentStatsTab } from "./_components/AgentStatsTab";
 import { TABS } from "../constants";
 import { s } from "./styles";
 
 /** Tabs that replace the Config form; any other value falls back to it. */
-const SIDE_TABS = new Set(["skills", "context", "evals", "ci"]);
+const SIDE_TABS = new Set(["skills", "context", "evals", "ci", "stats"]);
 
 interface AgentEditorProps {
   agent: Agent;
@@ -37,6 +38,7 @@ export function AgentEditor({ agent, tab, onTab }: AgentEditorProps) {
         {tab === "context" && <ContextTab key={agent.id} agentId={agent.id} />}
         {tab === "ci" && <CiTab key={agent.id} agent={agent} />}
         {tab === "evals" && <EvalsTab key={agent.id} agent={agent} />}
+        {tab === "stats" && <AgentStatsTab key={agent.id} agentId={agent.id} />}
         {!SIDE_TABS.has(tab) && <ConfigTab key={agent.id} agent={agent} />}
       </div>
     </div>

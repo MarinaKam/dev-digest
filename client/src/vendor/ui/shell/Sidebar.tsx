@@ -1,4 +1,4 @@
-import React from "react";
+import { useTranslations } from "next-intl";
 import { Icon } from "../icons";
 import { NAV, SETTINGS_ITEM } from "../nav";
 import { DefaultLink } from "./DefaultLink";
@@ -7,6 +7,7 @@ import { NavItem } from "./NavItem";
 import { RepoSwitcher } from "./RepoSwitcher";
 
 export function Sidebar({ ctx }: { ctx: ShellContext }) {
+  const t = useTranslations("shell");
   const Link = ctx.Link ?? DefaultLink;
   return (
     <aside
@@ -54,12 +55,12 @@ export function Sidebar({ ctx }: { ctx: ShellContext }) {
                 marginBottom: 8,
               }}
             >
-              {grp.section}
+              {grp.section === "GLOBAL" ? t("globalGroup") : grp.section}
             </div>
             {grp.items.map((it) => (
               <NavItem
                 key={it.key}
-                item={it.key === "pulls" && ctx.prCount != null ? { ...it, badge: String(ctx.prCount) } : it}
+                item={it.key === "pulls" && ctx.prCount != null ? { ...it, badge: String(ctx.prCount) } : it.key === "agent-performance" ? { ...it, label: t("nav.agent-performance") } : it}
                 active={ctx.activeKey === it.key}
                 repoId={ctx.repoId}
                 Link={Link}

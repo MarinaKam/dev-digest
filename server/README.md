@@ -99,6 +99,14 @@ flowchart TB
 
 Route notes:
 
+- Agent Performance: read-only `GET /agents/performance`, `GET /agents/:id/stats`,
+  and `GET /agents/:id/performance-runs`. Require RFC3339 `from`/`to` (half-open,
+  ≤366 days); a future `to` within five minutes is clamped to server now.
+  History accepts `page` (default 1), 50 rows per page. Invalid inputs are 400;
+  missing/foreign agents are 404. Each response uses a read-only repeatable-read
+  snapshot. Costs cover eligible completed runs, decisions cover linked local
+  findings, and costs are recorded/unreconciled. No model, provider or CI calls.
+
 - Project Context (eight routes: `GET /repos/:id/context`, `POST /repos/:id/context/reindex`,
   `GET` and `PUT /repos/:id/context/file`, `GET` and `PUT /agents/:id/context`,
   `GET` and `PUT /skills/:id/context`). The list answers `{ state, globs, docs,

@@ -49,5 +49,6 @@
     "authFailed": "token rejected",
     "network": "unreachable",
     "unknown": "sync failed"
-  }
+  },
+  "globalGroup": "GLOBAL"
 }

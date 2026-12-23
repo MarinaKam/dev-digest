@@ -1,0 +1,122 @@
+import { useSyncExternalStore } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NextIntlClientProvider } from 'next-intl';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makePerformance, makePerformanceRow, PERFORMANCE_PERIOD } from '@/test/fixtures/agent-performance';
+import { performanceSearch } from '@/lib/agent-performance-period';
+import messages from '../../../../../messages/en/agentPerformance.json';
+import shell from '../../../../../messages/en/shell.json';
+import { AgentPerformanceView } from './AgentPerformanceView';
+import { sortRows } from './helpers';
+
+const nav = vi.hoisted(() => ({ search: '', listeners: new Set<() => void>() }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/agent-performance',
+  useRouter: () => ({ push: vi.fn(), replace: (url: string) => {
+    nav.search = url.split('?')[1] ?? ''; nav.listeners.forEach((fn) => { fn(); });
+  } }),
+  useSearchParams: () => new URLSearchParams(useSyncExternalStore((fn) => {
+    nav.listeners.add(fn); return () => { nav.listeners.delete(fn); };
+  }, () => nav.search)),
+}));
+let client: QueryClient;
+const requests: string[] = [];
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T12:00:00Z'));
+  nav.search = performanceSearch(PERFORMANCE_PERIOD); requests.length = 0;
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+function mount() {
+  return render(<QueryClientProvider client={client}><NextIntlClientProvider locale="en" messages={{ agentPerformance: messages, shell }}>
+    <AgentPerformanceView />
+  </NextIntlClientProvider></QueryClientProvider>);
+}
+function respond(value: ReturnType<typeof makePerformance>) {
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    requests.push(init?.method ?? 'GET');
+    if (!url.includes('/agents/performance')) throw new Error(`Unexpected request ${url}`);
+    return Promise.resolve(Response.json(value));
+  });
+}
+describe('AgentPerformanceView', () => {
+  it('AC-1 AC-3 AC-4 AC-6 AC-10 renders the styled dashboard, sorts, expands and links without writes', async () => {
+    respond(makePerformance({ agents: [makePerformanceRow(), makePerformanceRow({ agent_id: null, agent_name: 'Deleted', runs: 0, avg_cost_usd: null })] }));
+    mount();
+    // Initial loading must never be represented as metric zeros.
+    expect(screen.getByRole('status', { name: 'Loading performance…' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Agent Performance' });
+    // Navigation is global and independent of a selected repository.
+    expect(screen.getByRole('link', { name: 'Agent Performance' })).toHaveAttribute('href', '/agent-performance');
+    expect(screen.getByText('GLOBAL')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'By agent' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'By model' })).toBeInTheDocument();
+    expect(within(table).getByText('$0.00005')).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'View' })).toHaveAttribute('href', expect.stringContaining(performanceSearch(PERFORMANCE_PERIOD)));
+    expect(within(table).getByRole('button', { name: /no longer exists/ })).toBeDisabled();
+    fireEvent.click(within(table).getByRole('button', { name: 'Expand Security' }));
+    // Expansion discloses the bounded trend and its denominators.
+    expect(within(table).getByRole('button', { name: 'Collapse Security' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(table).getByText(/Latest 2 completed runs/)).toBeInTheDocument();
+    expect(within(table).getByText(/2 cost samples/)).toBeInTheDocument();
+    fireEvent.click(within(table).getByRole('button', { name: /Avg cost/ }));
+    // Sorting is accessible, linkable, and keeps the selected bounds.
+    expect(within(table).getByRole('columnheader', { name: /Avg cost/ })).toHaveAttribute('aria-sort', 'descending');
+    expect(nav.search).toContain('from=2026-01-01');
+    expect(requests.every((method) => method === 'GET')).toBe(true);
+  });
+  it('AC-9 shows error/retry and workspace/period emptiness without stale metrics', async () => {
+    respond(makePerformance()); mount();
+    await screen.findByRole('table');
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('{}', { status: 500 })));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByRole('alert');
+    // A failed refetch must not leave fresh-looking metric data.
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const empty = makePerformance();
+    empty.agents = []; empty.summary.runs = 0; empty.summary.total_cost_usd = null;
+    empty.cost_by_agent = []; empty.cost_by_model = [];
+    respond(empty);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('No agents or runs in this workspace.');
+    // Unknown cost is explicitly absent, rather than a zero-cost chart.
+    expect(screen.getAllByText('No counted cost in this period.')).toHaveLength(2);
+    respond({ ...empty, agents: [makePerformanceRow({ runs: 0 })] });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('No runs in this period.');
+  });
+  it('AC-5 distinguishes 0, 1, 19 and 20 decision samples', async () => {
+    respond(makePerformance({ agents: [0, 1, 19, 20].map((count) => makePerformanceRow({
+      agent_id: `00000000-0000-4000-8000-${String(count).padStart(12, '0')}`, agent_name: `Sample ${count}`,
+      accepted: count, dismissed: 0, decisions: count, accept_rate: count ? 1 : null,
+    })) }));
+    mount(); const table = await screen.findByRole('table');
+    // Zero has no decision rate, 1–19 is small, and 20 is no longer flagged.
+    expect(within(table).getAllByText('Small sample')).toHaveLength(2);
+    expect(within(table).getAllByText('No decisions')).toHaveLength(1);
+    expect(within(table).getByText('100% · 20 / 20 decisions')).toBeInTheDocument();
+  });
+  it('AC-6 sorts nulls last in both directions and breaks ties by identity', () => {
+    const a = makePerformanceRow({ agent_id: '00000000-0000-4000-8000-000000000001', avg_cost_usd: 0 });
+    const b = makePerformanceRow({ agent_id: '00000000-0000-4000-8000-000000000002', avg_cost_usd: 0 });
+    const unknown = makePerformanceRow({ agent_id: null, avg_cost_usd: null });
+    for (const ascending of [false, true]) {
+      // Null order and tie-break do not reverse with the primary column.
+      expect(sortRows([unknown, b, a], 'avg_cost_usd', ascending).map((row) => row.agent_id)).toEqual([a.agent_id, b.agent_id, null]);
+    }
+  });
+  it('AC-12 changing period hides old metrics until the matching request completes', async () => {
+    respond(makePerformance()); mount(); await screen.findByRole('table');
+    let resolve: ((value: Response) => void) | undefined;
+    vi.stubGlobal('fetch', () => new Promise<Response>((done) => { resolve = done; }));
+    fireEvent.click(screen.getByRole('button', { name: '1 day' }));
+    // Previous-period rows cannot flash under the new range label.
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    act(() => resolve?.(Response.json(makePerformance({ agents: [] }))));
+    await waitFor(() => {
+      // Only the new response is shown after the range transition.
+      expect(screen.getByText('No agents or runs in this workspace.')).toBeInTheDocument();
+    });
+  });
+});

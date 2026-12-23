@@ -1,32 +1,101 @@
 {
   "title": "Agent Performance",
-  "subtitle": "Accept-rate is the headline quality signal · cost shown as a breakdown",
-  "loadError": "Could not load agent performance.",
+  "subtitle": "Which agents earn their keep \u2014 acceptance is based on current local decisions.",
+  "loadError": "Could not load performance. Displayed data is unavailable or stale.",
+  "loading": "Loading performance\u2026",
+  "retry": "Retry",
+  "refresh": "Refresh",
   "summary": {
     "totalRuns": "Total runs",
-    "avgAcceptRate": "Avg accept-rate",
+    "avgAcceptRate": "Avg accept rate",
     "totalCost": "Total cost",
-    "mostActive": "Most active"
+    "mostActive": "Most active agent",
+    "avgCost": "Avg cost / run",
+    "avgDuration": "Avg duration"
   },
-  "costByAgent": "Cost by agent",
-  "costByModel": "Cost by model",
-  "noCost": "No cost recorded yet.",
-  "sort": {
-    "acceptRate": "accept-rate",
-    "runs": "runs",
-    "cost": "cost"
+  "period": {
+    "utc": "Period \u00b7 UTC",
+    "days": "{days, plural, one {1 day} other {# days}}",
+    "custom": "Custom dates",
+    "start": "Start date (UTC)",
+    "end": "End date (UTC)",
+    "apply": "Apply",
+    "cancel": "Cancel",
+    "invalid": "Choose real dates, oldest first, up to today and at most 366 days."
   },
   "table": {
-    "agent": "Agent",
-    "accept": "Accept",
+    "agent_name": "Agent",
     "runs": "Runs",
-    "findings": "Findings",
+    "avg_cost_usd": "Avg cost",
+    "avg_latency_ms": "Avg duration",
+    "accept_rate": "Accept rate",
+    "last_run_at": "Last run (UTC)",
+    "view": "View",
+    "expand": "Expand {agent}",
+    "collapse": "Collapse {agent}"
+  },
+  "costByAgent": "By agent",
+  "costByModel": "By model",
+  "costBreakdown": "Cost breakdown",
+  "noCost": "No counted cost in this period.",
+  "rounding": "Display rounding may differ; totals use unrounded recorded values.",
+  "costBasis": "Recorded run cost \u00b7 may include DevDigest estimates \u00b7 billing not reconciled",
+  "costCoverage": "{count} cost samples \u00b7 {missing} runs without counted cost",
+  "durationCoverage": "{count} duration samples",
+  "decisions": "{accepted} / {count} decisions",
+  "smallSample": "Small sample",
+  "noDecisions": "No decisions",
+  "localFindings": "Based on {count} local findings",
+  "decisionDetails": "{pending} pending \u00b7 {invalid} invalid decisions",
+  "sourceCoverage": "{local} local runs \u00b7 {ci} CI runs",
+  "runCount": "{count} runs",
+  "noAgents": "No agents or runs in this workspace.",
+  "noRuns": "No runs in this period.",
+  "orphan": "Deleted / unknown agent",
+  "orphanReason": "This agent no longer exists; Stats is unavailable.",
+  "trend": "Latest {count} completed runs with recorded findings counts in this period (oldest first)",
+  "back": "Back to Agent Performance",
+  "severity": "Findings by severity",
+  "category": "Findings by category",
+  "ciDetail": "Detailed findings cover local reviews only; CI detail is unavailable.",
+  "findingLabels": {
+    "CRITICAL": "Critical",
+    "WARNING": "Warning",
+    "SUGGESTION": "Suggestion",
+    "Other": "Other",
+    "bug": "Bug",
+    "security": "Security",
+    "perf": "Performance",
+    "style": "Style",
+    "test": "Test"
+  },
+  "history": {
+    "title": "Run history",
+    "total": "{total} period runs \u00b7 page {page}",
+    "ranAt": "Timestamp (UTC)",
+    "pr": "Pull request",
+    "tokens": "Tokens in / out",
     "cost": "Cost",
-    "trend": "Trend"
+    "findings": "Findings",
+    "source": "Source",
+    "status": "Status",
+    "trace": "View trace",
+    "unavailable": "Trace unavailable",
+    "noPr": "PR unavailable",
+    "error": "Could not load history. Metrics are still available.",
+    "previous": "Previous",
+    "next": "Next",
+    "empty": "No stored runs in this period."
   },
-  "empty": {
-    "title": "No agent runs yet",
-    "body": "Run a review (manually) to populate per-agent performance."
+  "sources": {
+    "local": "Local",
+    "ci": "CI"
   },
-  "perAgent": "Per-agent"
+  "statuses": {
+    "done": "Done",
+    "running": "Running",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "unknown": "Unknown"
+  }
 }

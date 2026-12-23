@@ -19,6 +19,12 @@ dashboard screens.)
 - **Run:** `pnpm dev` (`:3000`). **Test:** `pnpm test` (vitest + jsdom, fetch
   mocked — no API needed). **Typecheck:** `pnpm typecheck`. **Lint:** `pnpm lint`.
 
+`/agent-performance` is the Global dashboard. It and `/agents/:id?tab=stats`
+share resolved UTC `from`/`to` URL bounds. `useAgentPerformance`, `useAgentStats`,
+and `usePerformanceRuns` in `lib/hooks/agent-performance.ts` read stored aggregates
+and paged history; they never start reviews or synchronize CI. Missing data is
+explicit and recorded costs are not represented as reconciled billing.
+
 ## UI route map
 
 Routes (`src/app/**/page.tsx`) and the API surface each leans on (via

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PerformanceMetrics } from './agent-performance.js';
 import { Severity } from './findings.js';
 import { FindingRecord, ReviewRunTarget } from './review-api.js';
 import { RunStatus } from './trace.js';
@@ -108,28 +109,10 @@ export type MultiAgentEstimates = z.infer<typeof MultiAgentEstimates>;
 export const StatPoint = z.object({ label: z.string(), value: z.number() });
 export type StatPoint = z.infer<typeof StatPoint>;
 
-export const AgentStats = z.object({
-  agent_id: z.string(),
-  agent_name: z.string(),
-  runs: z.number().int(),
-  findings_total: z.number().int(),
-  /** accept-rate is the headline quality signal. 0..1 over acted findings. */
-  accepted: z.number().int(),
-  dismissed: z.number().int(),
-  pending: z.number().int(),
-  accept_rate: z.number().nullable(),
-  dismiss_rate: z.number().nullable(),
-  avg_findings_per_run: z.number().nullable(),
-  total_cost_usd: z.number().nullable(),
-  avg_cost_usd: z.number().nullable(),
-  avg_latency_ms: z.number().nullable(),
-  findings_by_severity: z.object({
-    CRITICAL: z.number().int(),
-    WARNING: z.number().int(),
-    SUGGESTION: z.number().int(),
-  }),
-  /** recent runs for a small trend chart (oldest→newest). */
-  trend: z.array(StatPoint),
+export const AgentStats = PerformanceMetrics.extend({
+  agent_id: z.string().uuid(), agent_name: z.string(),
+  /** Latest <=20 completed runs with recorded findings_count, oldest first. */
+  trend: z.array(StatPoint).max(20),
 });
 export type AgentStats = z.infer<typeof AgentStats>;
 
