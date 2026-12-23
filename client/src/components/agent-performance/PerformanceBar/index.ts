@@ -1,0 +1,1 @@
+export { PerformanceBar } from './PerformanceBar';

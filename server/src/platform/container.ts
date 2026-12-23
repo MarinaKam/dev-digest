@@ -1,3 +1,4 @@
+import { AgentPerformanceRepository } from '../modules/agent-performance/repository.js';
 import { CiRepository } from '../modules/ci/repository.js';
 import type { CiGitHub, RunnerBundleReader } from '../modules/ci/ports.js';
 import { OctokitCiGitHub } from '../adapters/github/ci.js';
@@ -108,6 +109,7 @@ export class Container {
   // Shared repositories for cross-cutting entities (agents, reviews/pulls,
   // runs). Constructed here, in the composition root, so consuming modules use
   // `container.agentsRepo` instead of reaching into another module's folder.
+  private _agentPerformanceRepo?: AgentPerformanceRepository;
   private _agentsRepo?: AgentsRepository;
   private _reviewRepo?: ReviewRepository;
   private _pullsRepo?: PullsRepository;
@@ -164,6 +166,11 @@ export class Container {
       token: () => this.secrets.get('GITHUB_TOKEN'),
     });
     return this._git;
+  }
+
+  get agentPerformanceRepo(): AgentPerformanceRepository {
+    this._agentPerformanceRepo ??= new AgentPerformanceRepository(this.db);
+    return this._agentPerformanceRepo;
   }
 
   get agentsRepo(): AgentsRepository {
