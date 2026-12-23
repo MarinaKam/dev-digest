@@ -10,6 +10,7 @@ import {
   MAX_LINKED_REFS,
   MAX_PARSE_CHARS,
   REASON_EXTERNAL_URL,
+  REASON_OTHER_REPO,
   REASON_OUTSIDE_DOC_FOLDERS,
   REASON_OVER_LIMIT,
   REASON_UNSAFE_PATH,
@@ -37,6 +38,16 @@ export function isSafeRepoPath(path: string): boolean {
   return path.split('/').every((segment) => segment !== '..' && segment !== '' && segment !== '.');
 }
 
+/** GitHub owner and repository names are case-insensitive. */
+function isSameRepo(
+  a: { owner: string; name: string },
+  b: { owner: string; name: string },
+): boolean {
+  return (
+    a.owner.toLowerCase() === b.owner.toLowerCase() && a.name.toLowerCase() === b.name.toLowerCase()
+  );
+}
+
 interface Found {
   index: number;
   ref: LinkedRef;
@@ -47,7 +58,9 @@ interface Found {
  * duplicates: GitHub issue or pull links (`#N`, `closes #N`, a github.com URL),
  * repo-relative document paths, and any other http(s) URL. The first
  * `MAX_LINKED_REFS` stay fetchable; the rest carry `skipReason`. An external
- * URL always carries one: it is never fetched.
+ * URL and a GitHub link to another repository always carry one: they are never
+ * fetched. The author of a PR may not be allowed to read what the workspace's
+ * token can read (specs/006, item 5).
  */
 export function parseLinkedRefs(
   body: string | null | undefined,
@@ -66,16 +79,14 @@ export function parseLinkedRefs(
       scrubbed.slice(0, index) + ' '.repeat(match[0].length) + scrubbed.slice(index + match[0].length);
     const gh = GITHUB_ITEM_RE.exec(url);
     if (gh) {
-      const [, owner, name, num] = gh;
+      const [, owner = '', name = '', num] = gh;
       found.push({
         index,
         ref: {
           kind: 'github_issue',
           ref: `${owner}/${name}#${num}`,
-          owner,
-          repo: name,
           number: Number(num),
-          skipReason: null,
+          skipReason: isSameRepo(repo, { owner, name }) ? null : REASON_OTHER_REPO,
         },
       });
     } else {
@@ -90,8 +101,6 @@ export function parseLinkedRefs(
       ref: {
         kind: 'github_issue',
         ref: `${repo.owner}/${repo.name}#${num}`,
-        owner: repo.owner,
-        repo: repo.name,
         number: num,
         skipReason: null,
       },

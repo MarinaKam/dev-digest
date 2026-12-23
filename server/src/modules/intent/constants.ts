@@ -43,5 +43,6 @@ export const CLASSIFIER_REASONING: { effort: ReasoningEffort } = { effort: 'none
 
 export const REASON_OVER_LIMIT = 'over the limit';
 export const REASON_EXTERNAL_URL = 'external URLs are not fetched';
+export const REASON_OTHER_REPO = 'issues of another repository are not read';
 export const REASON_UNSAFE_PATH = 'path outside the repository is not read';
 export const REASON_OUTSIDE_DOC_FOLDERS = 'only files under docs/, specs/ or plans/ are read';

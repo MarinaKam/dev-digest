@@ -91,9 +91,10 @@ structured intent.
    with the reason `over the limit`.
 4. **Sources.** `resolveSources` (`sources.ts`) turns each reference into a
    `used` or `unavailable` source:
-   - A GitHub reference goes through `container.github().getIssue`, under the
-     reference's own owner and repository, so a link to another repository is
-     fetched best-effort with the same token.
+   - A GitHub reference goes through `container.github().getIssue`, always in
+     the PR's own repository. A link to another repository is never read: it is
+     recorded as unavailable with the reason
+     `issues of another repository are not read` (see "Why these choices").
    - A repo file goes through `container.git.readFile`, which reads the clone.
    - An external URL is never fetched: it is recorded as unavailable with the
      reason `external URLs are not fetched`.
@@ -223,3 +224,7 @@ text.
   its deviation 2, `docs/plans/intent-layer.md`), so that only plan and spec
   documents reach the model, not configuration or code files. The plan records
   this as a user decision and gives no further reason.
+- Why an issue of another repository is not read: the PR author writes the link,
+  but the read uses the workspace's token, so the author could make the server
+  show a private issue they cannot open. `specs/006-prompt-security-followups.md`,
+  item 5, holds the decision, the objections and what it does not cover.

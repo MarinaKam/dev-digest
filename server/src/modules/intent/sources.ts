@@ -19,7 +19,8 @@ function unavailable(ref: LinkedRef, reason: string): ResolvedSource {
 
 /**
  * Turn parsed references into sources. A reference with `skipReason` is only
- * recorded, never fetched (external URLs, unsafe paths, over the limit).
+ * recorded, never fetched (external URLs, other repositories, unsafe paths, over
+ * the limit).
  * GitHub items go through the GitHub client, repo files through `git.readFile`
  * (the symlink-guarded clone read). Every failure becomes an `unavailable`
  * source with a fixed reason: error text and fetched content are never logged
@@ -46,11 +47,12 @@ export async function resolveSources(
     let raw: string | undefined;
     let failure = REASON_NOT_IN_CLONE;
     try {
-      if (ref.kind === 'github_issue' && ref.owner && ref.repo && ref.number !== undefined) {
+      if (ref.kind === 'github_issue' && ref.number !== undefined) {
         failure = REASON_ISSUE;
-        // A cross-repo link is fetched under its own owner/repo, best effort.
+        // Always the PR's own repository: a link must not choose what the
+        // workspace's token reads.
         const gh = await container.github();
-        const issue = await gh.getIssue({ owner: ref.owner, name: ref.repo }, ref.number);
+        const issue = await gh.getIssue({ owner: repo.owner, name: repo.name }, ref.number);
         raw = `${issue.title}\n\n${issue.body ?? ''}`.trim();
       } else if (ref.kind === 'repo_file' && ref.path) {
         raw = await container.git.readFile({ owner: repo.owner, name: repo.name }, ref.path);
