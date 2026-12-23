@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePerformance, makePerformanceRow, PERFORMANCE_PERIOD } from '@/test/fixtures/agent-performance';
+import { RepoProvider } from '@/lib/repo-context';
+import { makeRepo, REPO_ID } from '@/test/fixtures/repos';
 import { performanceSearch } from '@/lib/agent-performance-period';
 import messages from '../../../../../messages/en/agentPerformance.json';
 import shell from '../../../../../messages/en/shell.json';
@@ -21,7 +23,7 @@ vi.mock('next/navigation', () => ({
   }, () => nav.search)),
 }));
 let client: QueryClient;
-const requests: string[] = [];
+const requests: { path: string; method: string }[] = [];
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T12:00:00Z'));
   nav.search = performanceSearch(PERFORMANCE_PERIOD); requests.length = 0;
@@ -30,12 +32,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 function mount() {
   return render(<QueryClientProvider client={client}><NextIntlClientProvider locale="en" messages={{ agentPerformance: messages, shell }}>
-    <AgentPerformanceView />
+    <RepoProvider><AgentPerformanceView /></RepoProvider>
   </NextIntlClientProvider></QueryClientProvider>);
 }
 function respond(value: ReturnType<typeof makePerformance>) {
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-    requests.push(init?.method ?? 'GET');
+    const path = new URL(url).pathname;
+    requests.push({ path, method: init?.method ?? 'GET' });
+    if (path === '/repos') return Promise.resolve(Response.json([makeRepo()]));
+    if (path === `/repos/${REPO_ID}/pulls`) return Promise.resolve(Response.json([]));
     if (!url.includes('/agents/performance')) throw new Error(`Unexpected request ${url}`);
     return Promise.resolve(Response.json(value));
   });
@@ -64,7 +69,14 @@ describe('AgentPerformanceView', () => {
     // Sorting is accessible, linkable, and keeps the selected bounds.
     expect(within(table).getByRole('columnheader', { name: /Avg cost/ })).toHaveAttribute('aria-sort', 'descending');
     expect(nav.search).toContain('from=2026-01-01');
-    expect(requests.every((method) => method === 'GET')).toBe(true);
+    // A cold PR cache exercises the inherited shell badge with an active repository.
+    await waitFor(() => expect(requests).toContainEqual({ path: `/repos/${REPO_ID}/pulls`, method: 'GET' }));
+    const featureRequests = requests.filter(({ path }) => path === '/agents/performance');
+    // The feature reads metrics, and never starts a review, run, sync or billing request.
+    expect(featureRequests.length).toBeGreaterThan(0);
+    expect(featureRequests.every(({ method }) => method === 'GET')).toBe(true);
+    expect(requests.filter(({ path }) => !['/agents/performance', '/repos', `/repos/${REPO_ID}/pulls`].includes(path))).toEqual([]);
+    expect(requests.some(({ path }) => /\/(reviews?|runs?)(\/|$)/.test(path))).toBe(false);
   });
   it('AC-9 shows error/retry and workspace/period emptiness without stale metrics', async () => {
     respond(makePerformance()); mount();

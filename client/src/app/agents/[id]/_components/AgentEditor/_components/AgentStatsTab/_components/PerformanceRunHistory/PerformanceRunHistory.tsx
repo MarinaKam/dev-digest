@@ -31,7 +31,7 @@ export function PerformanceRunHistory({ agentId, agentName, period }: Performanc
           <thead><tr>{(['ranAt', 'pr', 'tokens', 'cost', 'findings', 'source', 'status', 'trace'] as const).map((key) => <th key={key} scope="col" style={s.th}>{t(`history.${key}`)}</th>)}</tr></thead>
           <tbody>{data.items.map((run) => <tr key={run.run_id}>
             <td style={s.cell}><time dateTime={run.ran_at}>{run.ran_at.replace('T', ' ').replace('.000Z', '')}</time></td>
-            <td style={s.cell}>{run.pr_id && run.repo_id && run.pr_number !== null ? <Link style={s.link} href={`/repos/${run.repo_id}/pulls/${run.pr_number}`}>#{run.pr_number}</Link> : t('history.noPr')}</td>
+            <td style={s.cell}>{run.pr_id && run.repo_id && run.pr_number !== null ? <Link style={s.link} href={`/repos/${run.repo_id}/pulls/${run.pr_number}`}>#{run.pr_number}</Link> : run.pr_number !== null ? `#${run.pr_number}` : t('history.noPr')}</td>
             <td style={s.cell} className="mono">{run.tokens_in ?? '—'} / {run.tokens_out ?? '—'}</td>
             <td style={s.cell} className="mono">{formatMultiAgentCost(run.cost_usd)}</td>
             <td style={s.cell}>{run.findings_count ?? '—'}</td>

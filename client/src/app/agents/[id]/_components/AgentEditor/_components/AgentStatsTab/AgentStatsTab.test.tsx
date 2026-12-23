@@ -57,6 +57,9 @@ describe('AgentStatsTab', () => {
     expect(screen.getAllByText('Other')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Back to Agent Performance' })).toHaveAttribute('href', `/agent-performance?${performanceSearch(PERFORMANCE_PERIOD)}`);
     expect(within(table).getByText('Trace unavailable')).toBeInTheDocument();
+    // Stored CI identity remains visible without inventing a local navigation target.
+    expect(within(table).getByRole('cell', { name: '#42' })).toBeInTheDocument();
+    expect(within(table).queryByRole('link', { name: '#42' })).not.toBeInTheDocument();
     fireEvent.click(within(table).getByRole('button', { name: 'View trace' }));
     const drawer = await screen.findByRole('dialog');
     await within(drawer).findByText('Configuration');
@@ -102,6 +105,6 @@ describe('AgentStatsTab', () => {
 function historyResponse(page: number) {
 
       return Promise.resolve(Response.json(makePerformanceRuns({ total: 51, page, items: page === 1 ? [makePerformanceRun(), makePerformanceRun({
-        run_id: '00000000-0000-4000-8000-000000000101', source: 'ci', trace_available: false, cost_usd: null,
+        run_id: '00000000-0000-4000-8000-000000000101', source: 'ci', pr_number: 42, pr_id: null, repo_id: null, trace_available: false, cost_usd: null,
       })] : [makePerformanceRun({ run_id: '00000000-0000-4000-8000-000000000102', findings_count: 17, trace_available: false })] })));
 }

@@ -17,4 +17,20 @@ describe('performance mapping', () => {
     expect(dashboard.agents[1]?.coverage).toMatchObject({ cost_runs: 1, missing_cost_runs: 1 });
     expect(performanceRows(snapshot, period)[0]?.row.avg_findings_per_run).toBeNull();
   });
+  it('AC-3 resolves positive most-active ties by ID regardless of input order or name', () => {
+    for (const ids of [['b', 'a'], ['a', 'b']]) {
+      const snapshot: PerformanceSnapshot = {
+        agents: ids.map((id) => ({ id, name: id === 'a' ? 'Zulu' : 'Alpha', provider: null, model: null })),
+        findings: [], trends: [], models: [],
+        runs: [...ids, null].map((agentId) => ({ agentId, runs: 2, costRuns: 0, durationRuns: 0,
+          localRuns: 2, ciRuns: 0, completedLocalRuns: 2, totalCost: null, avgCost: null,
+          avgDuration: null, lastRun: period.from })),
+      };
+      // Equal positive counts choose the lowest real agent ID, independent of labels and orphan totals.
+      expect(performanceDashboard(snapshot, period).summary).toMatchObject({
+        most_active_agent_id: 'a', most_active_agent: 'Zulu', most_active_runs: 2,
+      });
+    }
+  });
+
 });

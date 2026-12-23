@@ -19,6 +19,7 @@ The course's Sync CI button, skill screens, weekly/hourly severity charts and co
 ## Decisions and defaults
 The build brief approves this spec and its implementation plan; the owner reviews the result in the pull request.
 All six clarification categories are resolved here: scope (Goals), domain (metric rules), interaction (ACs), quality (NFRs), integration (Contracts), failure handling (Edge cases); no unanswered requirement blocks planning.
+- Decision (2026-12-22, owner-approved review clarification): the course restriction applies to the performance feature, not the shared shell. Its own requests are GET only and start no review, model call, CI sync or billing request. The existing AppShell PR badge may refresh the PR list from GitHub on any screen, as before this change; this inherited behavior is unchanged.
 - Default range: 30 UTC calendar days, including today, from midnight 29 days ago to captured now. “1 day” means today's UTC midnight to captured now, matching the video’s calendar-day presentation; label UTC explicitly.
 - Custom dates include both selected UTC dates, encoded as `[start midnight, midnight after end)`; when the end date is today, clamp the upper bound to captured now. Require real dates, start ≤ end, no future date, and ≤366 calendar days. This bounds requests without timezone/DST ambiguity.
 - Encode resolved `from`/`to` instants in the URL, retain them across dashboard → Stats → back and agent switching. Reload preserves that exact period; selecting a preset again captures a new end instant.
@@ -64,8 +65,8 @@ All six clarification categories are resolved here: scope (Goals), domain (metri
   Observable: newest-first history pages contain at most 50 rows with stable ID ties; total period run count is separate from page size. CI/missing traces and deleted PR links show unavailable states; failure of history/trace does not erase successful metric data.
 - AC-9: WHILE data is loading or has failed, the system shall show loading/error states instead of invented metric zeros; WHEN no runs exist, it shall distinguish workspace/period emptiness from a zero-run agent in a populated dashboard. Covers: US-1, US-2.
   Observable: retry, no agents, agents with no runs, one zero-run row, no decisions, no cost and unavailable details are separately testable; failed refetch is visibly stale/error, never fresh-looking previous-period data.
-- AC-10: WHEN opening, reloading, retrying, sorting, changing range, expanding or viewing traces, the feature shall only read stored data and shall start no review, model call, CI synchronization or billing request. Covers: US-1, US-2.
-  Observable: only GET requests for this workflow; adapter call counters and stored records remain unchanged; statistics panels add no Sync CI or Run action. Existing editor controls remain outside this read-only workflow.
+- AC-10: WHEN opening, reloading, retrying, sorting, changing range, expanding or viewing traces, the feature's own requests shall be GET only, read stored data, and start no review, model call, CI sync or billing request. Covers: US-1, US-2.
+  Observable: feature requests are GET only and call no review/run endpoint; feature endpoints use no external adapters or writes. Statistics panels add no Sync CI or Run action. The existing AppShell PR badge may refresh the PR list from GitHub on any screen, as before this change. Existing editor controls remain outside this read-only workflow.
 - AC-11: WHEN any statistics/history request resolves data, the system shall scope every contributing entity to the caller's workspace; IF an agent is missing or foreign, THEN the per-agent endpoints shall return 404. Covers: US-1, US-2.
   Observable: foreign agent/run/review/PR/CI-metadata IDs disclose neither totals nor names/links; malformed IDs/ranges return 400.
 - AC-12: WHEN a response is assembled or a filter changes during a request, the system shall keep its metrics internally consistent and prevent outdated responses from replacing the current selection. Covers: US-1, US-2.
@@ -80,12 +81,12 @@ EC-5: disappeared PR/trace, more than 50 runs, history failure, stale responses,
 EC-6: guessed foreign IDs and inconsistent cross-workspace links → AC-11; no new trust or ingestion path is introduced.
 
 ## Non-functional requirements
-NFR-1 (AC-10): zero model/provider/GitHub/billing calls and zero feature-triggered writes per read workflow.
+NFR-1 (AC-10): the feature's own requests are GET only and start no review, model call, CI sync or billing request; its stored-data endpoints perform no writes or external adapter calls. The existing AppShell PR badge may refresh the PR list from GitHub on any screen, as before this change.
 NFR-2 (AC-8): at most 50 history rows per request; aggregate results cover the full period, never only the first history page. Database statement count is independent of agent/run count (no N+1).
 NFR-3 (AC-1/2/6/8/9): all controls are keyboard-operable with accessible names; sort uses `aria-sort`, expansion uses `aria-expanded`, errors are announced, and charts have textual values so color is not the only signal.
 
 ## Cross-module interactions
-The client requests performance, Stats and history from the Fastify API; the server reads persisted agents/runs/reviews/findings and optional PR/CI identity metadata. Both aggregates share one service definition. Trace inspection reuses the existing stored-trace endpoint. Validation errors are 400, absent/foreign agents 404, storage failure the existing sanitized 5xx envelope; UI shows retry without fabricated data. No external service participates.
+The client requests performance, Stats and history from the Fastify API; the server reads persisted agents/runs/reviews/findings and optional PR/CI identity metadata. Both aggregates share one service definition. Trace inspection reuses the existing stored-trace endpoint. Validation errors are 400, absent/foreign agents 404, storage failure the existing sanitized 5xx envelope; UI shows retry without fabricated data. No external service participates in the performance endpoints; the inherited AppShell PR badge refresh remains as documented in AC-10.
 
 ## Provenance
 | Input | Source / producer | Freshness and missing/degraded behavior |

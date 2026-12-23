@@ -120,6 +120,51 @@ suite('agent performance read model', () => {
     expect(await getRunTrace(pg.handle.db, id(1), id(100))).toEqual({});
   });
 
+  it('AC-5 later and reversed decisions change the rate for the original run period', async () => {
+    const read = async () => ({
+      dashboard: (await app.inject(`/agents/performance?${query}`)).json<AgentPerf>(),
+      stats: (await app.inject(`/agents/${id(10)}/stats?${query}`)).json<AgentStats>(),
+    });
+    const before = await read();
+    expect(before.dashboard.summary.avg_accept_rate).toBe(0.5);
+    expect(before.stats.accept_rate).toBe(0.5);
+    try {
+      // The decision is later than the requested run period, but is current stored state.
+      await pg.handle.sql`update findings set accepted_at = '2026-03-01', dismissed_at = null where id = ${id(301)}`;
+      const accepted = await read();
+      expect(accepted.dashboard.summary).toMatchObject({ accepted: 2, dismissed: 0, decisions: 2, avg_accept_rate: 1 });
+      expect(accepted.stats).toMatchObject({ accepted: 2, dismissed: 0, decisions: 2, accept_rate: 1 });
+      await pg.handle.sql`update findings set accepted_at = null, dismissed_at = '2026-03-02' where id = ${id(301)}`;
+      const reversed = await read();
+      expect(reversed.dashboard.summary.avg_accept_rate).toBe(0.5);
+      expect(reversed.stats.accept_rate).toBe(0.5);
+    } finally {
+      await pg.handle.sql`update findings set accepted_at = null, dismissed_at = ${from} where id = ${id(301)}`;
+    }
+  });
+
+  it('AC-8 AC-11 exposes only same-workspace CI metadata for the matching run', async () => {
+    const read = async () => (await app.inject(`/agents/${id(11)}/performance-runs?${query}`)).json<PerformanceRuns>();
+    expect((await read()).items[0]).toMatchObject({ run_id: id(103), pr_number: null });
+    try {
+      await pg.handle.sql`insert into ci_run_metadata(id, workspace_id, run_id, repository_id, repo,
+        actions_run_id, attempt, reviewed_sha, pr_number, actions_job_url, agent_name, workflow_version, ci_fail_on, fingerprint)
+        values (${id(400)}, ${id(1)}, ${id(103)}, 'repository', 'owner/repo', 'action', 1, 'sha', 42,
+          'https://example.test/job', 'CI agent', 'v1', 'critical', 'fixture')`;
+      expect((await read()).items[0]).toMatchObject({ run_id: id(103), pr_number: 42, pr_id: null, repo_id: null });
+      // Mutate authority independently: a matching run ID must not disclose foreign metadata.
+      await pg.handle.sql`update ci_run_metadata set workspace_id = ${id(2)}, pr_number = 999 where id = ${id(400)}`;
+      expect((await read()).items[0]).toMatchObject({ run_id: id(103), pr_number: null, pr_id: null, repo_id: null });
+      // Mutate linkage independently: owned metadata on a different run cannot be substituted.
+      await pg.handle.sql`update ci_run_metadata set workspace_id = ${id(1)}, run_id = ${id(106)} where id = ${id(400)}`;
+      expect((await read()).items[0]).toMatchObject({ run_id: id(103), pr_number: null });
+      const local = (await app.inject(`/agents/${id(10)}/performance-runs?${query}`)).json<PerformanceRuns>();
+      expect(local.items.some((run) => run.run_id === id(106) || run.pr_number === 999)).toBe(false);
+    } finally {
+      await pg.handle.sql`delete from ci_run_metadata where id = ${id(400)}`;
+    }
+  });
+
   it('AC-8 bounds history pages and trend with stable timestamp ties', async () => {
     const db = pg.handle.sql;
     await db`insert into agent_runs(id, workspace_id, agent_id, ran_at, status, findings_count)
