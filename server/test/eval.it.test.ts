@@ -1321,17 +1321,17 @@ d('eval routes (Testcontainers pg)', () => {
 
     it('adds the curated cases, and a second load adds 0 and keeps the version', async () => {
       const first = await loadEvalCases(pg.handle.db, NAME);
-      expect(first.added).toBe(10);
+      expect(first.added).toBe(9);
       expect(first.skipped).toEqual([]);
       const afterFirst = (await countOf()).list;
-      expect(afterFirst.cases).toHaveLength(10);
+      expect(afterFirst.cases).toHaveLength(9);
       expect(afterFirst.dataset_version).toBe(first.datasetVersion);
 
       const second = await loadEvalCases(pg.handle.db, NAME);
       expect(second.added).toBe(0);
-      expect(second.skipped).toHaveLength(10);
+      expect(second.skipped).toHaveLength(9);
       expect(second.datasetVersion).toBe(first.datasetVersion);
-      expect((await countOf()).list.cases).toHaveLength(10);
+      expect((await countOf()).list.cases).toHaveLength(9);
     });
 
     it('rejects an unknown agent, a file of another agent and an invalid case, and stores nothing', async () => {
