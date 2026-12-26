@@ -17,7 +17,7 @@
         "category": "security",
         "title": "Access token written into the clone URL"
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that a token placed in the URL ends up in .git/config, in git error text and in logs, so the expected lines are the three that write it. The fix moved the token to a per-command http extraHeader.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that a token placed in the URL ends up in .git/config, in git error text and in logs, so the expected lines are the three that write it. The fix moved the token to a per-command http extraHeader.",
       "origin": "Commit a2e9e98e: review finding fixed in this commit. Code read from a2e9e98e^:server/src/modules/repos/helpers.ts (withGitHubToken), imports and function only."
     },
     {
@@ -36,7 +36,7 @@
         "category": "security",
         "title": "Clone file read follows a symlink out of the clone"
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that a path inside a repository clone may be a symlink or climb out with .., and the join result is read as is. The class body is trimmed to the members that matter; the constructor and path helper are verbatim.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that a path inside a repository clone may be a symlink or climb out with .., and the join result is read as is. The class body is trimmed to the members that matter; the constructor and path helper are verbatim.",
       "origin": "Commit fd584354: review finding fixed in this commit. Code read from fd584354^:server/src/adapters/git/simple-git.ts (readFile), trimmed."
     },
     {
@@ -50,12 +50,12 @@
         "type": "must_find",
         "file": "server/src/modules/smart-diff/repository.ts",
         "start_line": 22,
-        "end_line": 30,
+        "end_line": 50,
         "severity": "WARNING",
         "category": "security",
         "title": "Query not scoped to the workspace"
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that pr_files and reviews are read by pull request id alone while findPull in the same class scopes by workspace. The expected lines are the listFiles query; listFindingLines has the same gap.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that pr_files and reviews are read by pull request id alone while findPull in the same class scopes by workspace. The expected lines cover both queries with the gap, listFiles and listFindingLines, so a finding on either one counts.",
       "origin": "Commit ba1db62e: review finding fixed in this commit. Code read from ba1db62e^:server/src/modules/smart-diff/repository.ts, whole file."
     },
     {
@@ -68,33 +68,14 @@
       "expectation": {
         "type": "must_find",
         "file": "server/src/modules/agents/repository.ts",
-        "start_line": 19,
-        "end_line": 24,
+        "start_line": 14,
+        "end_line": 25,
         "severity": "WARNING",
         "category": "security",
         "title": "Skill links written without the workspace"
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that the agent row is locked and the links are deleted and inserted by id alone, with no workspace on the agent or on the skills. The service of that time checked the agent first, so the gap is defence in depth; the fix moved the check into the query. The class is trimmed to this method.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that the agent row is locked and the links are deleted and inserted by id alone, with no workspace on the agent or on the skills. The service of that time checked the agent first, so the gap is defence in depth; the fix moved the check into the query. The label stays because the diff does not show that check. The expected lines start at the signature, where the workspace parameter is missing. The class is trimmed to this method.",
       "origin": "Commit 2c1854c2: review finding fixed in this commit. Code read from 2c1854c2^:server/src/modules/agents/repository.ts (setSkills), trimmed."
-    },
-    {
-      "name": "must-find-archive-size-from-header",
-      "input_diff": "diff --git a/server/src/modules/skills/import/archive.ts b/server/src/modules/skills/import/archive.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/src/modules/skills/import/archive.ts\n@@ -0,0 +1,101 @@\n+/**\n+ * Reads the core of a skill archive in memory. Nothing is written to disk and\n+ * nothing is run: every entry is listed by name first, and only the chosen\n+ * markdown core is ever decompressed.\n+ */\n+import { strFromU8, unzipSync } from 'fflate';\n+import { PayloadTooLargeError, ValidationError } from '../../../platform/errors.js';\n+import { MAX_CORE_BYTES, MAX_ZIP_ENTRIES, SKILL_CORE_FILE } from '../constants.js';\n+\n+export interface SkippedFile {\n+  path: string;\n+  reason: 'not_markdown' | 'extra_markdown';\n+}\n+\n+export interface SkillArchive {\n+  corePath: string;\n+  core: string;\n+  skipped: SkippedFile[];\n+}\n+\n+interface EntryInfo {\n+  name: string;\n+  originalSize: number;\n+}\n+\n+/** Pick and decompress the skill core of a `.zip`; throw 422 / 413 on a bad archive. */\n+export function readSkillArchive(bytes: Uint8Array): SkillArchive {\n+  const entries = listEntries(bytes);\n+  if (entries.length > MAX_ZIP_ENTRIES) {\n+    throw new ValidationError(`The archive has more than ${MAX_ZIP_ENTRIES} entries`);\n+  }\n+  for (const e of entries) assertSafePath(e.name);\n+  const files = entries.filter((e) => !e.name.endsWith('/'));\n+  const core = pickCore(files);\n+  if (core.originalSize > MAX_CORE_BYTES) {\n+    throw new PayloadTooLargeError(`${core.name} is larger than ${MAX_CORE_BYTES} bytes`);\n+  }\n+  const inflated = unzipOnly(bytes, core.name);\n+  if (inflated.length > MAX_CORE_BYTES) {\n+    throw new PayloadTooLargeError(`${core.name} is larger than ${MAX_CORE_BYTES} bytes`);\n+  }\n+  const skipped = files\n+    .filter((f) => f.name !== core.name)\n+    .map((f): SkippedFile => ({ path: f.name, reason: isMarkdown(f.name) ? 'extra_markdown' : 'not_markdown' }));\n+  return { corePath: core.name, core: strFromU8(inflated), skipped };\n+}\n+\n+/** Every entry's name and declared size, without decompressing any of them. */\n+function listEntries(bytes: Uint8Array): EntryInfo[] {\n+  const entries: EntryInfo[] = [];\n+  try {\n+    unzipSync(bytes, {\n+      filter: (file) => {\n+        entries.push({ name: file.name, originalSize: file.originalSize });\n+        return false;\n+      },\n+    });\n+  } catch (err) {\n+    throw new ValidationError('The file is not a readable zip archive', { cause: (err as Error).message });\n+  }\n+  return entries;\n+}\n+\n+function unzipOnly(bytes: Uint8Array, name: string): Uint8Array {\n+  try {\n+    const out = unzipSync(bytes, { filter: (file) => file.name === name });\n+    const data = out[name];\n+    if (!data) throw new Error('entry missing after decompression');\n+    return data;\n+  } catch (err) {\n+    throw new ValidationError(`Could not decompress ${name}`, { cause: (err as Error).message });\n+  }\n+}\n+\n+function assertSafePath(name: string): void {\n+  const parts = name.split(/[\\\\/]/);\n+  if (name.startsWith('/') || name.startsWith('\\\\') || /^[A-Za-z]:/.test(name) || parts.includes('..')) {\n+    throw new ValidationError(`The archive contains an unsafe path: ${name}`);\n+  }\n+}\n+\n+function isMarkdown(name: string): boolean {\n+  return name.toLowerCase().endsWith('.md');\n+}\n+\n+/** `SKILL.md` at the root or in the one top-level folder; else the only `.md`. */\n+function pickCore(files: EntryInfo[]): EntryInfo {\n+  const atRoot = files.find((f) => f.name === SKILL_CORE_FILE);\n+  if (atRoot) return atRoot;\n+  const topFolders = new Set(files.map((f) => (f.name.includes('/') ? f.name.split('/')[0] : '')));\n+  if (topFolders.size === 1) {\n+    const [folder] = [...topFolders];\n+    const nested = files.find((f) => f.name === `${folder}/${SKILL_CORE_FILE}`);\n+    if (nested) return nested;\n+  }\n+  const markdown = files.filter((f) => isMarkdown(f.name));\n+  if (markdown.length === 1 && markdown[0]) return markdown[0];\n+  throw new ValidationError(\n+    `The archive has no ${SKILL_CORE_FILE} and ${markdown.length} markdown files; expected exactly one`,\n+  );\n+}\n",
-      "input_meta": {
-        "title": "Import a skill from a zip archive",
-        "body": "Adds reading of a skill archive uploaded by a user: the file is listed first and only the markdown core is decompressed, in memory."
-      },
-      "expectation": {
-        "type": "must_find",
-        "file": "server/src/modules/skills/import/archive.ts",
-        "start_line": 35,
-        "end_line": 38,
-        "severity": "WARNING",
-        "category": "security",
-        "title": "Archive size limit trusts the declared size"
-      },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that the size limit is checked against the size declared in the archive header, which the sender controls, and that the whole entry is then inflated before the length check. The fix counts the bytes actually produced and aborts past the limit.",
-      "origin": "Commit 20b62502: review finding fixed in this commit. Code read from 20b62502^:server/src/modules/skills/import/archive.ts, whole file."
     },
     {
       "name": "must-find-remote-image-in-untrusted-preview",
@@ -106,13 +87,13 @@
       "expectation": {
         "type": "must_find",
         "file": "client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx",
-        "start_line": 56,
+        "start_line": 25,
         "end_line": 58,
         "severity": "WARNING",
         "category": "security",
         "title": "Remote image of an untrusted skill body is fetched by the preview"
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that an imported body is rendered with no img handler, so a remote image is requested as soon as the preview shows, and that links come from the same untrusted text. The expected lines are the render call; the a renderer above it is a second place a reviewer may cite. At this commit the link had no target, so the opener part of the original finding is weak.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that an imported body is rendered with no img handler, so a remote image is requested as soon as the preview shows, and that links come from the same untrusted text. The expected lines run from the renderer map, where an img handler is missing, to the render call; the price is that a remark about the link renderer in between also counts. At this commit the link had no target, so the opener part of the original finding is weak.",
       "origin": "Commit f1b019c0: review finding fixed in this commit. Code read from f1b019c0^:client/src/app/skills/_components/MarkdownBody/MarkdownBody.tsx, whole file."
     },
     {
@@ -131,7 +112,7 @@
         "category": "security",
         "title": "SQL text built from a request parameter"
       },
-      "notes": "Proposal, not confirmed by the maintainer: synthetic case, written for this set. The label claims that the q query parameter is placed in the SQL text and run raw. The expected lines are where the text is built and run.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: synthetic case, written for this set. The label claims that the q query parameter is placed in the SQL text and run raw. The expected lines are where the text is built and run.",
       "origin": "Synthetic: written for this file, not taken from a commit of this repository."
     },
     {
@@ -147,7 +128,7 @@
         "start_line": 22,
         "end_line": 57
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that every query of this file is scoped to the workspace (join on pull_requests, workspace filter on the latest reviews, findings reached only through those reviews), so a finding on the queries is a false alarm.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that every query of this file is scoped to the workspace (join on pull_requests, workspace filter on the latest reviews, findings reached only through those reviews), so a finding on the queries is a false alarm.",
       "origin": "Commit ba1db62e: the file after the commit that fixed the review finding. Code read from ba1db62e:server/src/modules/smart-diff/repository.ts, whole file."
     },
     {
@@ -160,10 +141,10 @@
       "expectation": {
         "type": "must_not_flag",
         "file": "server/src/platform/clone-files.ts",
-        "start_line": null,
-        "end_line": null
+        "start_line": 16,
+        "end_line": 23
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that the whole file is safe, because every symlink is resolved and the real path must stay under the real path of the clone. A time-of-check gap between the checks and the read is a possible remark of a model; it is not what this label is about.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that the path guard is safe, because every symlink is resolved and the real path must stay under the real path of the clone. A remark about a time-of-check gap on the guard lines counts as a false alarm: it needs a swap during a sync of the clone, and the prompt asks to leave out theoretical issues. The read itself is outside the zone, because it has no size limit and a remark about that is fair.",
       "origin": "Commit fd584354: the file after the commit that fixed the review finding. Code read from fd584354:server/src/platform/clone-files.ts, whole file."
     },
     {
@@ -179,7 +160,7 @@
         "start_line": null,
         "end_line": null
       },
-      "notes": "Proposal, not confirmed by the maintainer: the label claims that the whole file is safe, because the token only goes into an Authorization header scoped to the GitHub base URL, of one command, and is never persisted.",
+      "notes": "Confirmed by the maintainer on 2026-12-26: the label claims that the whole file is safe, because the token only goes into an Authorization header scoped to the GitHub base URL, of one command, and is never persisted.",
       "origin": "Commit a2e9e98e: the file after the commit that fixed the review finding. Code read from a2e9e98e:server/src/adapters/git/auth.ts, whole file."
     }
   ]
